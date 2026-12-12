@@ -1373,3 +1373,303 @@ Comparison is a repository inspection, not a comprehensive implementation audit 
 ### Portion 6 completion status
 
 12 approved decisions, all MVP v1 Partial; 66 minimum validation scenarios. Design approval complete; publication and implementation separate. After verified append-only publication, cumulative design will comprise 6 of 20 portions and 87 approved decisions (4 MVP v1, 78 MVP v1 Partial, 5 Future). Earlier canonical text shall be preserved byte-for-byte. Next design portion: Charts, Indicators and Analytics.
+
+
+---
+
+# Portion 7 — Charts, Indicators and Analytics
+
+**Objective:** Provide a consistent, reliable market charting and technical analysis experience across Kanasu's approved workspaces, using the existing TradingView Lightweight Charts foundation and the common market data facilities approved in Portion 6. Preserve the accepted instrument identities, data provenance, strategy execution, replay, historical research and walk-forward semantics. Live market data visualization does not authorize actual trading. Detailed strategy creation, execution and performance reporting remain subject to their respective portions.
+
+## 7.1 — Chart Purpose and Placement
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** One common reusable charting facility, not separate charting systems for each workspace. Integrate charts where applicable, using the common instrument selector and common market data facilities. Retain TradingView Lightweight Charts as the existing foundation, subject to implementation assessment; no commercial charting library or paid subscription is required. Chart usage must be possible independently of creating or running a strategy.
+
+**MVP v1:** Common appearance, application theme, instrument/timeframe controls and interaction behaviour wherever applicable; ability to expand the chart within the application; historical, live-market and replay modes. Identify the instrument, timeframe, mode, source and freshness. Use charts in relevant workspaces as follows, subject to their respective approved functional scope:
+
+| Workspace | Purpose |
+|---|---|
+| Market Data | Historical and current instrument analysis, independently of strategy execution |
+| Strategy Creation | Visual reference for indicators and conditions |
+| Historical Backtesting | Historical prices, signals and simulated trades |
+| Market Replay | Progressive market observations |
+| Forward Testing | Subsequent market data and strategy behaviour |
+| Paper Trading | Simulated entries, exits and positions |
+| Dashboard | Previously approved compact market charts |
+| Portfolio and Reports | Performance visualization only within their respective approved scope |
+
+Chart preferences and viewing actions shall not modify strategy parameters or execution. Preserve original historical dataset references and replay observation boundaries. No actual order submission from charts. No new main navigation destination for advanced charts in MVP v1.
+
+**Future:** Dedicated advanced charting workspace, multiple simultaneous synchronized instrument charts, custom multi-chart layouts, advanced drawings and annotations, chart-based scanners and advanced analytics.
+
+## 7.2 — Chart Types and Timeframes
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Candlestick (default), OHLC bar, line (closing price) and area (closing price with shaded area). All four use the same applicable authorized underlying market observations. Eight previously approved timeframes: 1m, 3m, 5m, 10m, 15m, 30m, 1h and 1d. Independently acquire and store one-minute and daily data; derive supported intermediate intraday timeframes using the common session-aware aggregation rules of 6.7. Do not manufacture finer data from coarser observations.
+
+Switch chart types and timeframes without application reload, preserving the selected instrument and applicable viewing period. Remember preferred chart type and timeframe where appropriate. Distinguish forming, completed and incomplete candles; identify unavailable resolutions without silently substituting another. Chart type and timeframe remain independent of strategy timeframe and execution resolution; viewing changes do not restart, modify or interrupt backtesting, forward testing, paper trading or other running strategies. Retain original historical references and never reveal the future high, low or close of a higher-timeframe replay candle before availability.
+
+**Future:** Hollow candlesticks, Heikin Ashi, Renko, range bars, Point and Figure, Kagi, footprint and other advanced chart types; seconds, ticks, custom intervals, weekly, monthly, quarterly, half-yearly and yearly chart resolutions. Synthetic or transformed prices shall never be treated as actual executable market prices. No expansion of approved strategy timeframes or strategy types is implied.
+
+## 7.3 — Chart Interaction and Viewing Controls
+
+**Classification: MVP v1 Partial.**
+
+**Approved simplified design (supersedes the earlier unapproved detailed 7.3 proposal):** Retain the existing TradingView Lightweight Charts library and maximize reuse of its native interaction capabilities. Do not independently recreate the TradingView toolbar, interaction engine or other functionality already available through the library. Advanced Charts is not selected; no reliance on eligibility for its free licensing for a private personal application.
+
+**MVP v1:** Reuse the library's native chart interactions rather than duplicate functionality. Add only necessary Kanasu-specific controls and market data integration. Preserve previously approved common chart behaviour (2.11), independent chart viewing, strategy execution and replay restrictions. Load historical data efficiently as required. Retain applicable native zoom, pan, crosshair, scale adjustment, mouse/touch and responsive sizing capabilities, using existing APIs wherever appropriate. The simplified decision does not reinstate every separately proposed custom navigation control from the earlier unapproved proposal.
+
+**Future:** Additional interaction capabilities beyond the existing library only where justified by actual user requirements. No attempt to reproduce the complete TradingView experience.
+
+## 7.4 — Technical Indicators
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** A common indicator calculation facility with one authoritative calculation definition per indicator, reusable across charting and applicable strategy execution. Identical data, parameters, initialization and observation boundaries must produce consistent values. Preserve recorded strategy decision values when visualizing historical research. Avoid independently implemented inconsistent formulas in separate workspaces. Lightweight Charts provides rendering, not a complete built-in calculation catalogue.
+
+**MVP v1 initial indicator catalogue:** Defaults are editable starting settings, not trading recommendations.
+
+| Category | Indicator | Default parameters |
+|---|---|---|
+| Trend | Simple Moving Average (SMA) | 20 periods |
+| Trend | Exponential Moving Average (EMA) | 20 periods |
+| Trend | Supertrend | 10, 3 |
+| Trend strength | ADX / DMI | 14 periods |
+| Momentum | RSI | 14 periods |
+| Momentum | MACD | 12, 26, 9 |
+| Momentum | Stochastic Oscillator | 14, 3, 3 |
+| Volatility | Bollinger Bands | 20, 2 |
+| Volatility | ATR | 14 periods |
+| Volume | Session VWAP | Session-based |
+| Volume | On-Balance Volume (OBV) | Cumulative |
+| Volume | Volume Moving Average | 20 periods |
+
+Ordinary traded volume and open interest are additional data series, not additional indicators in the count of 12. Display them only where valid observations exist. Search and add indicators, configure applicable parameters, input source where supported, colour, visibility, and remove indicators. Permit multiple instances of the same indicator (e.g. EMA 9/21/50/200). Chart indicator changes do not change a saved or running strategy. The specific strategy builder capabilities remain subject to later portions.
+
+Use adequate warm-up data, consistent formulas, initialization and smoothing, and no future observations. Do not fabricate values when input data is missing or inadequate. Distinguish provisional forming-candle values from completed-candle values; preserve calculation versions and parameters associated with recorded research. Volume-dependent indicators require appropriate volume data. Evaluate reusable open-source indicator libraries if appropriate during implementation; no new dependency selected.
+
+**Future:** Additional indicators, Ichimoku Cloud, Fibonacci-based analysis, Volume Profile, anchored VWAP, user-created indicators, indicator-on-indicator calculations and multi-timeframe indicators.
+
+## 7.5 — Indicator Panels, Overlays and Chart Organization
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Use existing Lightweight Charts panel and series capabilities. Automatically place price-compatible overlays on the price chart and other series in appropriate panels with correct scales and units. Multiple indicators on the main chart; separate indicator panels with common synchronized time axis and candle inspection; show, hide, configure and remove individual indicators; basic panel resizing using the library; responsive desktop/tablet/mobile display; clear indicator names, parameters and applicable values.
+
+| Series | Default placement |
+|---|---|
+| SMA, EMA, Supertrend, Bollinger Bands, Session VWAP | Price overlay |
+| ADX / DMI, RSI, MACD, Stochastic Oscillator, ATR, OBV | Separate appropriate indicator panels |
+| Volume Moving Average | Within volume panel |
+| Traded volume | Separate panel |
+| Open interest | Separate panel where applicable |
+
+Indicators of incompatible units shall not distort the price scale. Showing, hiding or removing indicators must not change strategy calculations or execution.
+
+**Future:** Arbitrary panel rearrangement, merging unrelated indicators, advanced scale customization, independent panel maximization and sophisticated custom layouts. Avoid unnecessary custom panel management.
+
+## 7.6 — Trade Markers, Signals and Chart Annotations
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Retain and extend the existing chart marker and trade zone foundation. Use distinguishable labels and symbols as well as colour. Render actual recorded signal, simulated execution and protective-level information, not inferred fills. A buy/sell signal is not necessarily an executed trade. Use respective recorded timestamps and prices; if an index generates a signal and an option is executed, place execution prices against the actual execution instrument, not the index.
+
+| Event | Visual representation |
+|---|---|
+| Buy signal | Labelled upward marker |
+| Sell signal | Labelled downward marker |
+| Long entry | Distinguishable entry marker |
+| Short entry | Distinguishable entry marker |
+| Position exit | Exit marker |
+| Stop-loss | Applicable price line and exit marker |
+| Take-profit | Applicable price line and exit marker |
+| Trailing stop-loss | Applicable recorded price levels |
+| Open position | Entry price and applicable protective levels |
+
+Protective levels only where supported by the strategy and recorded data; no new order type, fill timing or execution rule is approved here. Selecting a marker provides access to applicable recorded instrument, strategy, signal/entry/exit timestamps, direction, execution price, quantity, reason, protective levels, and realized/unrealized profit or loss as appropriate. Show/hide markers and trade zones without altering results. During replay, show only signals, executions and protective levels known at the current position; do not reveal later exits, results or future levels.
+
+**Future:** Manual trendlines, support/resistance lines, Fibonacci retracement, rectangles, text annotations and advanced measurement/drawing tools. Do not reproduce the full TradingView drawing toolkit in MVP v1.
+
+## 7.7 — Historical, Live and Replay Chart Modes
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Common chart types, timeframes, indicators, historical navigation and applicable recorded markers across all three modes, subject to data availability and replay limits.
+
+- **Historical:** Display authorized stored observations independently of broker connectivity when complete usable data exists. Saved backtests retain their original data references and recorded results even after archive corrections.
+- **Live market:** Historical context followed by incoming authorized current market observations using the shared market data service. Distinguish forming and completed candles, last received timestamp and interruptions. After session close, retain the latest valid observations without representing them as actively updating. Requires an appropriate current-data provider connection; initially Angel One. This is live market data, not actual trading.
+- **Replay:** Preserve existing accepted replay semantics. Progressively reveal historical observations at the current replay position. All chart series, indicators, markers, tooltips and numerical tables respect the observation boundary. Higher-timeframe candles contain only observations available at that point; do not expose future completed values. Where adequate stored authorized data exists, broker connectivity is unnecessary.
+
+| Workspace | Default chart mode |
+|---|---|
+| Market Data | Historical or live according to selected data context |
+| Strategy Creation | Historical |
+| Completed Backtest Results | Historical |
+| Market Replay | Replay |
+| Active Forward Testing | Live market |
+| Active Paper Trading | Live market |
+
+Where appropriate inspect historical data while ongoing activities continue independently. Opening, closing or switching a chart shall not automatically start, stop or modify any strategy or simulated trading activity. Preserve approved replay, walk-forward and paper reconciliation rules.
+
+**Future:** Tick-by-tick replay subject to genuine tick availability, synchronized multi-chart replay and advanced replay scenario management.
+
+## 7.8 — Chart Data Quality, Freshness and Source Information
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Obtain quality and provenance information from the common market data facility approved in Portion 6, not an independent chart validation system. Concise chart status and accessible detailed data information, including instrument/timeframe, provider, acquisition source (historical API, live feed, CSV as applicable), original resolution, independently acquired/aggregated origin, last observation in IST, coverage, price adjustment basis (adjusted, unadjusted or unknown), dataset revision, completed/forming/incomplete candle condition. Provider-specific freshness thresholds depend on verified source and session semantics.
+
+| Status | Meaning |
+|---|---|
+| Live | Current observations with verified freshness |
+| Delayed | Known provider delay |
+| Stale | Expected updates stopped or exceeded applicable freshness limits |
+| Market closed | Applicable session ended |
+| Historical | Stored observations |
+| Replay | Observations limited to replay position |
+| Incomplete | Missing required observations |
+| Unavailable | No usable data for selection |
+| Unknown | Condition cannot be reliably established |
+
+Conditions may coexist; e.g. historical plus incomplete. Do not manufacture candles or indicators to conceal gaps. Distinguish missing observations from verified closures, holidays and no-trade periods. Avoid misleading line connections across unresolved gaps; validate rendering for each supported chart type. Provide access to the relevant Market Data workspace for recovery. Preserve original saved research datasets; later corrections must not silently change old results.
+
+**Future:** Advanced quality visualizations, side-by-side provider comparisons, graphical correction comparisons and detailed quality reports.
+
+## 7.9 — Chart Preferences, Saving and Restoration
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Reuse common application preference management and previously approved startup/restore behaviour. Remember applicable chart type, timeframe, selected instrument, added indicators, parameters, colours and visibility, marker visibility, volume/OI visibility and basic panel sizes. Application Light/Dark/System theme applies to charts. Save preferred configuration as default for a new chart without an applicable saved configuration. Restore applicable saved preferences when reopening according to approved startup settings.
+
+Named reusable indicator templates contain indicator selections and settings, not duplicated market data. Allow save, apply, update, rename and delete (with confirmation), and reset chart preferences to standard settings. Applying a template changes only applicable indicator settings, not the instrument, timeframe or running strategy. Identify unavailable instruments/unsupported indicators on restoration. Keep strategy settings and saved research results separate; do not start execution on restoration or template application. Apply previously approved Save/Discard/Stay safeguards where applicable.
+
+**Future:** Advanced chart layouts, exact zoom/scroll viewport restoration, independent chart themes, template sharing, multi-chart configurations and advanced synchronization.
+
+## 7.10 — Chart-Based Analytics and Instrument Comparison
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Basic single-instrument analysis for the selected candle and applicable selected historical period: OHLC, absolute and percentage price change, period high, low and price range, traded volume where available, open interest and OI change where applicable, technical indicator values, and underlying numerical data table. Use valid corresponding observations, consistent period/price basis, units and applicable availability boundaries. Identify incomplete coverage and do not treat missing observations as zero. During replay, use only available observations. Price appreciation is not necessarily investment return or strategy profitability (which can involve dividends, quantities, transaction costs and other factors). No separate multi-instrument analytics system required.
+
+**Future:** Multi-instrument chart comparison, normalized relative performance, correlation, market breadth, sector heatmaps, Volume Profile, advanced scanners, options chain analytics and implied-volatility charts. Strategy equity curves, drawdown, benchmark comparisons and risk-adjusted performance metrics remain for respective later portions; this decision does not approve additional performance metrics.
+
+## 7.11 — Chart Performance, Reliability and Testing
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Initially load suitable data amounts and retrieve additional stored history as needed. Update affected candles incrementally when appropriate instead of unnecessary whole-dataset reloads. Avoid unnecessary repeated indicator calculations; release unused chart resources. Remain usable on supported desktop and mobile devices. Retain valid observations during interruption, identify failures and recover without duplicates/conflicts. Chart activity must not interrupt ongoing strategies. Establish realistic performance targets during implementation using representative datasets and actual deployment environment. No new infrastructure or paid monitoring service required.
+
+Normal development unit, integration, browser, performance and regression testing shall cover at least 60 scenarios across ten categories (six each), as detailed below. Use controlled datasets and mocked inputs as appropriate; verify actual provider integration separately where required. Critical acceptance conditions: correct reproducible values of all 12 indicators; all eight timeframes follow common rules; chart values match underlying observations; no replay future leakage; chart settings independent of strategy execution; no fabricated missing data; unchanged saved research results; existing backtest, replay and paper trading semantics preserved. This is normal implementation testing, not a separate independent review gate.
+
+**Future:** Advanced performance diagnostics, extensive cross-device benchmarking, specialized rendering optimizations and advanced resource monitoring where justified.
+
+### Minimum validation scenarios (60)
+
+The following scenarios elaborate the approved ten categories and six scenarios each; they test approved scope without adding new functional requirements.
+
+#### A. Common chart facility and workspace integration (6)
+1. Reusable chart displays correctly in Market Data without starting a strategy.
+2. Applicable workspace uses the correct chart context and shared instrument identity.
+3. Dashboard compact charts respect earlier Dashboard scope and data availability.
+4. Expanded chart preserves context and does not modify any active activity.
+5. Common theme and responsive layout work consistently across applicable workspaces.
+6. Authentication and navigation safeguards hold; opening or closing charts does not execute actual or simulated orders.
+
+#### B. Chart types and timeframes (6)
+7. Candlestick default and all four chart types represent correct underlying prices.
+8. All eight approved intervals are supported subject to data, using approved independent 1m/1d and derived intraday rules.
+9. Type/timeframe switching preserves instrument and applicable viewing period without reload.
+10. Chart timeframe changes do not alter running strategy timeframe or execution resolution.
+11. Unavailable interval is identified without silent substitution or fabricated finer candles.
+12. Session boundaries, shortened final intervals and forming/completed/incomplete conditions are correct, including higher-timeframe replay restrictions.
+
+#### C. Native chart interaction and performance (6)
+13. Native zoom, pan and crosshair inspect correct values without altering data/results.
+14. Native scale and applicable reset/fit behaviour respect common chart requirements.
+15. Mouse/touch and responsive sizing work on representative supported screens.
+16. Large stored datasets load suitable subsets and retrieve additional history as required.
+17. Incremental updates and repeated interaction avoid unnecessary reloads and repeated calculations.
+18. Closing/reopening releases unused resources and does not interrupt running activities.
+
+#### D. Indicator calculation accuracy (6)
+19. SMA and EMA match declared reference calculations with appropriate initialization.
+20. Supertrend and ADX/DMI match declared formulas and smoothing references.
+21. RSI, MACD and Stochastic match reference values and parameter combinations.
+22. Bollinger Bands and ATR match reference values, including warm-up and volatility inputs.
+23. Session VWAP, OBV and Volume Moving Average match their declared basis; missing/invalid volume does not fabricate values.
+24. Chart and strategy values match for identical inputs/version/boundaries; multiple instances, warm-up, gaps, provisional candles and replay limits behave correctly.
+
+#### E. Indicator panels and overlays (6)
+25. Price overlays use appropriate main chart scale and default placement.
+26. Non-price indicators use appropriate separate panels and scales.
+27. Volume moving average shares volume panel; OI uses its applicable separate scale.
+28. Panel time axis and candle inspection agree for corresponding observations.
+29. Show/hide/configure/remove and basic panel resizing work without affecting strategy calculations.
+30. Names, parameters, values and units remain readable on supported devices with multiple indicators.
+
+#### F. Trade markers and signal visualization (6)
+31. Recorded buy/sell signals are visually distinguishable from simulated fills.
+32. Long/short entry and exit markers match recorded timestamps, actual execution instrument and prices.
+33. Stop, target, trailing and open-position levels appear only when supported and recorded.
+34. Selecting a marker accesses correct recorded details and applicable P&L without inventing a fill or reason.
+35. Marker/zone visibility changes do not modify underlying strategy or recorded results.
+36. Replay hides future markers, exits, protective levels and outcome-dependent trade zones until available.
+
+#### G. Historical, live and replay modes (6)
+37. Authorized complete stored history displays without broker connectivity.
+38. Live chart receives authorized updates and distinguishes completed/forming candles.
+39. Market closure and interruptions retain latest valid data without mislabelling freshness.
+40. Replay bars, indicators, tooltips, tables and timeframes respect current observation boundary.
+41. Applicable default mode follows workspace; historical inspection does not interrupt active tests/trading simulation.
+42. Recovery and mode switching preserve accepted replay and gap-reconciliation rules; no retrospective invented executions.
+
+#### H. Data quality and source information (6)
+43. Live, delayed, stale, market-closed, historical, replay and unknown states reflect actual conditions.
+44. Incomplete/unavailable data is labelled without treating missing values as zero or fabricating candles.
+45. Missing intervals are distinguished from verified closures/no-trade periods; line/area and OHLC charts do not conceal gaps.
+46. Provider, acquisition source, original resolution, origin, adjustment basis and revision match authoritative records.
+47. Data gap recovery access opens relevant Market Data context without unintended activity initiation.
+48. Later data corrections do not change original saved research charts or recorded indicator results.
+
+#### I. Preferences, templates and restoration (6)
+49. Save and restore applicable default chart preferences under approved startup rules.
+50. Named template create, apply and update preserve indicator parameters and appearance.
+51. Rename and confirmed deletion/reset behave as intended without affecting unrelated settings.
+52. Applying a template does not alter instrument, timeframe, strategy or start execution.
+53. Restoration identifies unavailable instruments/unsupported indicators and respects applicable Save/Discard/Stay rules.
+54. Theme, indicator/marker/volume/OI visibility and basic panel sizes restore appropriately without modifying historical results.
+
+#### J. Analytics and existing functionality regression (6)
+55. OHLC, price change, percentage change, high/low and range match the defined selected period and data basis.
+56. Volume, OI/OI change, indicator values and numerical table match available data with correct units and missing-data treatment.
+57. Analytics obey replay boundary and identify incomplete coverage; price changes are not misrepresented as strategy returns.
+58. Representative large datasets, incremental updates and recovery remain usable without duplicates/conflicts or unnecessary reloads.
+59. Existing historical backtest, replay, walk-forward and paper trading behaviour remains unchanged within accepted semantics.
+60. Saved research references, reproducibility and historical results survive chart preference, mode, indicator and data archive changes.
+
+### Repository implementation comparison — Portion 7
+
+Read-only inspection of `kanasu-01/kanasu-trading-system`, branch `m9-v1-research-platform`, verified HEAD `e5b459d3b18e4a22d503bdfea80373e311ac77d0`, canonical blob `f6c65bc3ddb4563b2160e2459505f8d03bedccbd`. The existing repository is the starting point for incremental implementation. Observations below are static, not a complete audit or runtime validation.
+
+| Decision | Inspected repository foundation and remaining work |
+|---|---|
+| 7.1 | `frontend/package.json` declares `lightweight-charts` `^5.1.0`; `frontend/src/App.tsx` routes home/backtest/replay/paper/portfolio. `frontend/src/components/CandleChart.tsx` and `frontend/src/pages/ReplayPage.tsx` provide replay chart foundation. Extend reusable chart placement; no dedicated Market Data route in inspected App. Backtest equity is tabular; paper view has snapshot metrics; Portfolio is a placeholder. Do not claim other chart integrations already exist. |
+| 7.2 | `frontend/src/chart/core/createChart.ts` creates candlestick and two line series; `api/application_catalog.py` exposes only 5m/15m and RELIANCE/NSE in inspected catalogue. Implement chart choices and common eight-resolution data support under prior specifications. |
+| 7.3 | Existing library is the foundation. Chart creation uses container width/height at initialization; component removes the chart on cleanup. Native controls, resizing and common chart behaviour need verification; avoid duplicate interaction engine. |
+| 7.4 | `frontend/src/chart/indicators/sma.ts` projects recorded `decision_snapshot.fast_sma` and `slow_sma` for cursor-limited records. Existing catalogue exposes SMA crossover only. Preserve recorded values and implement/verify approved broader shared calculations, without assuming a complete indicator engine exists. |
+| 7.5 | Chart creation has two fixed SMA overlay line series; `frontend/src/chart/core/chartTheme.ts` is empty and chart creator has fixed dark colours. Extend theme, indicator configuration, panels, scales and visibility using existing library. |
+| 7.6 | `frontend/src/chart/markers/tradeMarkers.ts` renders BUY/SELL signals within cursor. `frontend/src/chart/overlays/tradeZones.ts` currently pairs BUY/SELL signals and compares bar close values to colour completed zones. This is not evidence of actual simulated fills or P&L. Extend or correct display to use recorded execution events, prices and protective levels; distinguish signal and execution and preserve replay bounds. |
+| 7.7 | `ReplayPage.tsx` uses replay controller controls, current decision snapshot and cursor-limited chart; candle and SMA projection explicitly slice to cursor. Retain semantics and verify all display paths, higher-timeframe boundaries and common historical/live modes. Full no-look-ahead assurance not established by static inspection. |
+| 7.8 | Existing chart projection maps records to OHLC; source/quality status, gap-aware rendering and revision details are not established in inspected chart code. Use approved common data facilities rather than separate validation. |
+| 7.9 | Inspected chart has fixed series settings and no template management in the component. Extend common preference facility and verify restoration independence. |
+| 7.10 | Existing replay chart and decision/performance panels provide foundation; selected-period analytics are not established by inspected chart component. Keep strategy performance requirements in later portions. |
+| 7.11 | `CandleChart.tsx` calls `setData` on visible bars and SMA series on record/cursor changes and creates marker updates; trade zones remove and recreate series. Assess incremental update, lifecycle and performance improvements while preserving correctness; implement and run the approved normal test scenarios. |
+
+Source paths above are relative to the verified repository branch; `frontend/src/pages/BacktestPage.tsx`, `PaperTradingPage.tsx` and `PortfolioPage.tsx` were also inspected. Prior canonical constraints remain authoritative. No code changed, no dependencies installed, no runtime tests or performance benchmarks performed, and no paid service selected. Actual data availability/rights, indicator numerical conventions and representative performance targets still require implementation verification. The proposed trade visualization must not equate signals or candle closes with executions. The three persistent Project control files `KANASU_PROJECT_CONTEXT.md`, `KANASU_AUTOMATION_RUNNER_PROTOCOL.md` and `M9_4_INDEPENDENT_REVIEW_PROMPT.md` remain unavailable through file search; live canonical specification and Global SOP (blob `606ebadeeb9c296662491c26a204608bfa9efb6a`) consulted. This is product design documentation only, not M9.5 implementation or evidence of the independent M9.4 audit. Stage, commit and push require separate explicit human approvals. Earlier portions must remain byte-for-byte unchanged.
+
+### Portion 7 completion status
+
+11 approved decisions, all MVP v1 Partial; 60 minimum validation scenarios. Functional design approved; publication and implementation are separate. After verified append-only publication, cumulative product design will comprise 7 of 20 portions and 98 approved decisions (4 MVP v1, 89 MVP v1 Partial, 5 Future). Earlier canonical text shall remain unchanged. Next design portion: Strategy Creation.
