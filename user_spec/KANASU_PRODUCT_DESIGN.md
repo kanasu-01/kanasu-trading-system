@@ -788,3 +788,272 @@ No framework replacement, new provider, paid service or specific Dashboard refre
 ### Portion 4 completion status
 
 13 approved decisions: 11 MVP v1 Partial, 2 Future (4.3 and 4.7), 0 fully MVP v1. Design approval complete; publication and implementation separate. After verified append-only publication, cumulative design will comprise 4 of 20 portions and 64 approved decisions (4 MVP v1, 55 MVP v1 Partial, 5 Future). Earlier canonical text shall be preserved byte-for-byte. Next design portion: Market and Instrument Selection.
+
+# Portion 5 — Market and Instrument Selection
+
+**Status:** Human design approved on 12 Dec 2026; implementation and publication are separate. All eleven decisions are classified MVP v1 Partial. This is a human-language specification, not an implementation or an authorization to change application code. It is to be appended to `user_spec/KANASU_PRODUCT_DESIGN.md` without changing any earlier content.
+
+**Objective:** Provide consistent selection of markets, exchanges, individual instruments, derivative contracts, reusable instrument groups and historically applicable research universes across Market Data, Charts, Strategy Creation, Historical Backtesting, Forward Testing, Paper Trading and relevant Portfolio functionality. Preserve previously accepted instrument, provider-binding, research lineage, historical coverage, replay and walk-forward semantics. No actual market order submission in MVP v1. All market coverage is conditional on verified instrument identities, authorized data, applicable specifications and supported simulation capabilities.
+
+## 5.1 — Supported Markets and Asset Classes
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** Indian-market-first, globally extensible architecture. A common hierarchy distinguishes market/country, exchange, segment or asset class, and individual instruments. Additional markets and asset classes must be introducible without invalidating existing saved strategies and research results.
+
+**MVP v1:** NSE and BSE partial coverage: cash equities, market indices, index futures, index options, stock futures and stock options, where actually listed and supported. Market indices support observation, analysis and strategy signals, not direct order execution. Identical company symbols on different exchanges must remain distinguishable. Derivative contracts must identify the underlying, expiry, strike and option type as applicable. Historical research may select expired and delisted instruments wherever reliable records exist. Catalogue membership is not proof of data availability. Unimplemented instruments must not appear as selectable execution options. No actual market orders.
+
+**Future:** MCX commodity derivatives (including gold, silver, crude oil and natural gas), NCDEX agricultural derivatives, international markets, ETFs, currency derivatives, commodity futures and options, bonds and fixed income, REITs/InvITs, international equities and derivatives, forex, cryptocurrencies, and comprehensive additional asset-class coverage. No unsupported Future options presented as operational in MVP v1.
+
+**Comparative design references:** NSE market and contract classification, Zerodha Kite instrument master, QuantConnect multi-asset architecture, SEBI exchange/segment classification. Exact production coverage and data acquisition remain subject to verification.
+
+## 5.2 — Instrument Identification and Master Catalogue
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** One authoritative, provider-independent instrument master catalogue shared by all workspaces. Permanent Kanasu instrument identities must remain independent of trading symbols and provider-specific identifiers. Reuse existing canonical registry and effective-dated provider bindings; do not create a competing identity system.
+
+**MVP v1:** Each record includes a unique Kanasu ID, name, trading symbol, country/market, exchange, exchange segment, instrument type, currency, lifecycle status, information source and update timestamp. Exchange identifier or ISIN where applicable and available; derivative underlying and expiry, option strike and Call/Put; applicable lot size, tick size, contract multiplier, listing/expiry dates where available; applicable provider instrument mappings. Distinguish unavailable fields from not-applicable fields. Historical specifications must be effective-dated and preserved. Provider identifiers may be reused and shall not be used as permanent canonical IDs.
+
+**Lifecycle:** Active instruments may be eligible for historical research and current simulation, subject to data and activity checks. Suspended instruments may be historically researched but are ineligible for new execution while suspended; expired and delisted instruments may be historically researched but cannot be used for current execution; not-yet-listed instruments cannot be used before listing or for current execution; unknown lifecycle requires verification and blocks current execution. Indices remain non-executable. Historical eligibility is evaluated for the historical period, not today's lifecycle.
+
+**Changes:** Verified symbol changes preserve identity; exchange-specific listings remain separate; expired contracts are retained; new contracts receive distinct identities; changes in lot/tick sizes preserve their historically applicable values; provider token changes update effective-dated mappings. Mergers/restructuring require authoritative evidence of identity continuity and must not assume equivalence. Updated records shall not retrospectively change research results. Preserve accepted gap, overlap and ambiguity handling.
+
+**Future:** Comprehensive global security master, cross-market relationships, corporate relationship mapping, sector/industry/market-capitalization and fundamental classifications, advanced corporate-action automation, comprehensive historical coverage, multi-provider reconciliation and instrument data-quality analytics.
+
+**Comparative design references:** QuantConnect permanent security identifiers; Zerodha Kite instrument catalogue; NSE contract specifications. Acquisition, synchronization and storage design belongs to Portion 6.
+
+## 5.3 — Market and Instrument Search Interface
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** A reusable, searchable selector across workspaces, with contextual eligibility restrictions. Users may search directly without selecting an exchange or asset class first; filters are optional.
+
+**MVP v1:** Name and symbol search, partial and case-insensitive matching, suggestions while typing, exact name/symbol priority, exchange and asset-class filters, derivative underlying/expiry/strike/Call-Put filters, historical search, single/multiple selection where supported. Search results originate from the authoritative catalogue and display name, symbol, exchange, type, relevant derivative specifications, historical/expired/delisted status, analysis-only or execution eligibility, and verified data availability. Distinct exchange listings stay distinguishable. Selections reference canonical IDs; duplicate selections are prevented, filters do not silently remove existing selections, selections can be cleared. Distinguish loading, no matches and failures; keyboard, mouse and touch accessibility. Selecting instruments never starts a test or submits an order.
+
+**Workspace behaviour:** Market Data browses supported current and historical instruments; Charts selects instruments for analysis; Strategy Creation selects signal, execution or underlying instruments; Historical Backtesting includes verified expired/delisted instruments for applicable dates; Forward Testing selects eligible subsequent observation/simulation instruments; Paper Trading distinguishes current eligible execution instruments from signal instruments; Portfolio searches instruments in recorded positions/transactions. Historical date/period is respected. Preparing a configuration with unavailable data is permitted where appropriate, but execution requires satisfied prerequisites. Multiple selection alone does not authorize simultaneous or portfolio-level execution.
+
+**Future:** Recent searches, favourites/frequently used instruments, typo-tolerant/fuzzy and natural-language search, advanced fundamental/technical filters, advanced option-chain search, saved searches, personalized preferences and AI-assisted discovery.
+
+**Comparative design references:** TradingView symbol search; Zerodha Kite derivative search; QuantConnect historical selection.
+
+## 5.4 — Futures and Options Contract Selection
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** Both fixed contract selection (one specific contract identity) and rule-based selection (resolve at a configured time) are supported. Contract selection is distinct from order execution. Historical resolution uses only information and contracts available at the applicable decision time.
+
+**MVP v1 futures:** Specific expiry contracts, near-month, next-month, far-month where listed, and expired historical contracts. **MVP v1 options:** Specific expiry, nearest available expiry, current/next weekly expiry where actually listed, current/next monthly expiry, fixed strike, Call/Put, ATM, ITM and OTM strike offsets. No assumption of universal weekly listings, expiry weekdays, strike intervals or lot sizes. Use actual applicable exchange listings, expiry calendar and contract specifications.
+
+**Strike selection:** Underlying spot price is the reference for equity/index options. ATM means the closest listed strike; when equally close select the higher listed strike. ITM/OTM offsets are measured in steps along the applicable listed strike ladder from selected ATM: calls ITM toward lower strikes and OTM toward higher; puts ITM toward higher and OTM toward lower. Selection timing at entry or configured session time. The reference price and listed strikes must be known at the selection time. Never silently substitute an unavailable required expiry or strike.
+
+**Historical and operational rules:** Distinguish underlying and resolved contract; validate at selection/execution time; record the rule, reference price, selection timestamp and resolved canonical ID. Today's catalogue is not a substitute for historical listings. Preserve expired contract identities and saved results. Distinguish selection failure from data failure. Changing ATM does not replace an open position; monitor its original contract until explicit strategy adjustment, exit or rollover rules apply. Selecting a contract never submits an order. No look-ahead bias.
+
+**Future:** Continuous futures analytics (never directly executable), volume/open-interest-based selection, advanced rollover, premium/Delta/percentage-distance/implied-volatility/liquidity-based selection, futures or synthetic-futures strike references, advanced option-chain analytics, multi-leg optimization and dynamic adjustments. Detailed multi-leg strategies, expiry settlement, margin, rollover and simulation rules belong to their respective later portions.
+
+**Comparative design references:** AlgoTest expiry and strike selection; QuantConnect contract filtering; Zerodha Kite master; NSE contract specifications.
+
+## 5.5 — Instrument Groups and Research Universes
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** Distinguish manually selected reusable custom groups, historically applicable index-based universes, and Future rule-based dynamic universes. A group defines available instruments, not execution model or authorization to initiate execution.
+
+**MVP v1:** Create named groups, select instruments, prevent duplicates, edit membership into a new revision, rename without changing group identity, duplicate into independent groups, delete without losing references required by saved results, reuse in supported workspaces. Each group has permanent identity; membership uses canonical IDs. Predefined NIFTY 50, NIFTY BANK and SENSEX constituent universes, subject to reliable authorized membership records. Use effective-dated historical membership and knowledge available at the applicable decision time, including changes during a historical test. Missing historical membership shall not be replaced by current constituents. Clearly distinguish present-day manually selected groups used for past research from historically reconstructed universes. Preserve group revisions, resolved membership, existing universe snapshots, provenance and research semantics. Edits do not change completed results or silently modify running activities. Membership changes do not themselves close positions or initiate orders.
+
+**Execution models remain separate:** Independent per-instrument backtests, shared-capital portfolio tests, multi-instrument decision logic and separate signal/execution instruments are distinct concepts; detailed support is decided in Strategy Creation and Historical Backtesting. Group selection is not an approval of every execution model.
+
+**Future:** NIFTY 100, NIFTY 500, other sectoral indices, all eligible F&O stocks, market-cap and liquidity universes, technical/fundamental screening, automated dynamic selection, universe comparison and scheduled custom rebalancing.
+
+**Comparative design references:** QuantConnect static/dynamic and historical universes; TradingView reusable lists; NSE Indices constituent and reconstitution information. Historical membership data availability, rights and acquisition remain unverified.
+
+## 5.6 — Signal Instruments and Execution Instruments
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** Three explicit roles: signal instrument supplies data and indicators for entry/exit signals; contract selection reference instrument supplies the reference price for rule-based derivative resolution; execution instrument is the contract/security used for simulated fills, orders, positions and P&L. Roles may coincide where appropriate. Preserve spot-based strike reference from 5.4.
+
+**MVP v1 combinations:** Stock signal to same stock or corresponding stock futures/options; spot index signal to corresponding index futures/options; futures signal to same futures or related options; options signal to same options contract. No direct index execution. Detailed strategy and multi-leg execution models are separately designed. P&L uses execution instrument simulated fills, quantity and applicable costs, never underlying price movement as a proxy for derivative price movement.
+
+**Data synchronization:** Validate signal, reference and execution data separately. Missing signal data does not produce unsupported new signals; missing execution data does not produce invented fills; missing reference price prevents new rule-based contract resolution. Chronologically synchronize different timestamps without look-ahead. Apply approved expiry/settlement rules. Preserve role configuration with strategy revisions; record signal instrument/timestamp, contract reference and resolved execution ID. Continue monitoring existing positions using their original contract identities. Changing a signal instrument does not silently modify an active strategy. Missing data does not automatically close positions or disable applicable protective exits; follow approved recovery and execution rules. Preserve existing single-instrument behaviour.
+
+**Future:** Combined option premiums, synthetic futures, multiple independent signal instruments, unrelated cross-asset signals, advanced intermarket analysis/dependency networks, advanced multi-instrument processing and portfolio-level signal generation.
+
+**Comparative design references:** AlgoTest underlying/futures/premium signals; QuantConnect derivative underlying and contract execution; TradingView cross-symbol data.
+
+## 5.7 — Instrument Timeframe Selection
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** Common timeframe selector distinguishing visual chart timeframe, primary strategy timeframe, and execution data resolution. Chart changes never change a running strategy. Historical execution observations may be finer than strategy evaluation, provided data and alignment are compatible. Coarser or incompatible resolution must not be silently used in place of required finer data. Verified live market updates for paper trading are not unnecessarily limited by historical resolution.
+
+**MVP v1:** Eight standard timeframes: 1, 3, 5, 10, 15, 30 minutes, 1 hour, 1 day. Single primary strategy timeframe, independently selected chart timeframe, finer compatible execution resolution, session-aware aggregation, completed-candle evaluation and timeframe validation/traceability. Aggregate compatible finer data to larger intervals with open = first open, high = maximum high, low = minimum low, close = last close, volume summed where applicable; open interest follows its own semantics. No artificial finer candles derived from coarser candles. Respect actual exchange session boundaries, trading dates, holidays and missing/incomplete data; daily is a trading-session interval, not a hardcoded count of minutes. Distinguish completed and forming candles; ordinary strategy signals use completed candles. Do not silently substitute unavailable intervals; prevent look-ahead; preserve settings with saved revisions and research results. Preserve historical, replay and walk-forward semantics. One-minute OHLC cannot determine intraminute price sequence; ambiguous fills follow the later approved execution model.
+
+**Future:** 2-hour, 4-hour, weekly, monthly, custom, second-based, tick-based and non-time-based bars (including Renko/range), multi-timeframe strategy conditions, independently configured indicator timeframes, advanced synchronization, timeframe favourites and tick-level historical simulation.
+
+**Comparative design references:** TradingView intervals; QuantConnect resolution/consolidation; Zerodha Kite historical candle intervals.
+
+## 5.8 — Market Trading Sessions and Calendars
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** One authoritative historically aware calendar shared throughout the application, with exchange, segment and instrument-specific restrictions, time zones and effective-dated revisions. Do not assume weekdays are always trading days, weekends always closed, or a universal closing time.
+
+**MVP v1:** Regular opening/closing times, exchange trading days and holidays, special and Muhurat sessions, early closures/delayed openings, historical calendars, contract-specific trading cutoffs and exchange time zones. Distinguish trading from settlement holidays. Identify pre-open, closing auction and post-market sessions separately; auction/post-market execution simulation deferred. Support regular continuous and verified special continuous sessions subject to data and execution rules. Identify interruptions and restrict affected simulated executions. Closed or unknown sessions do not authorize unsupported fills. Historical calendars reflect the historical period; strategies must not benefit from future knowledge of unexpected interruptions. Record calendar source, applicable effective dates and version used in research.
+
+**Scheduling:** Fixed IST times, minutes after market opening or before market closing, trading-day selection and expiry-day-specific scheduling. Market-relative timing follows applicable sessions. Scheduled exits are not guaranteed fills; detailed scheduling controls are decided in Strategy Creation.
+
+**Workspace use:** Dashboard market status; Market Data expected coverage; Charts candle boundaries; Strategies scheduling; Historical Backtesting historical dates/session boundaries; Forward Testing expected observations; Paper Trading execution eligibility; Portfolio closed-market vs missing-data valuations. Distinguish market closure from data interruption; do not treat expected non-trading periods as gaps or fabricate closed-session candles. Respect expiry/final trading cutoffs. Ending a session does not itself cancel orders or close positions; preserve positions and protective rules across sessions. Block unsupported execution if session eligibility cannot be established.
+
+**Future:** International calendars, advanced auctions/post-market execution, cross-market scheduling/session analytics, settlement calendars, recurring event and economic-event schedules, advanced calendar automation. Calendar acquisition/update methods remain to be designed.
+
+**Comparative design references:** NSE trading hours and calendars; Zerodha segment-specific timings; QuantConnect exchange calendars.
+
+## 5.9 — Instrument Eligibility and Data Availability
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** Reusable activity-specific readiness checks separate configuration validity from execution readiness. Master catalogue membership is not proof of data availability. Permit preparing and saving configurations without ready execution data; required prerequisites must be satisfied before starting an activity.
+
+**MVP v1 checks:** Canonical identity; lifecycle and applicable date; activity eligibility; historical coverage and warm-up periods; signal/reference/execution data separately; timeframe availability; contract specifications; market calendar; authorized provider access; required simulation capability. Dynamically selected contracts must be revalidated when resolved. Server-side validation before starting prevents bypass. Preserve accepted historical coverage and provider-binding semantics. Distinguish legitimate no-trade periods and holidays from missing required data. Existence of some records is not complete coverage.
+
+**Availability presentation:** Available (verified for requested activity); Partially available (missing required information/data); Download required (not stored but verified obtainable from authorized source); Unavailable; Analysis only; Historical only; Unsupported (required functionality not implemented); Unknown (not verified). These labels describe applicable dimensions and must not conflate identity, eligibility or data access. Explain material failures and appropriate recovery: acquire authorized data in Market Data, select eligible contract, select compatible timeframe, configure authorized connection, verify specifications, modify unsupported configuration or retry unknown checks. Never silently change instrument, timeframe, contract or period. No invented prices, fills or substituted instruments. Record material failures. During execution, interruptions follow approved recovery rules, not automatic liquidation. Selection and validation never initiate trading.
+
+**Activity scope:** Charts checks identity and chart data; Strategy Creation checks roles/configuration compatibility; Historical Backtesting checks historical eligibility, coverage, warm-up, specs and simulation; Forward Testing checks applicable eligibility and data/strategy needs; Paper Trading checks current execution eligibility, market data, specs and simulation.
+
+**Future:** Advanced quality scoring, predictive availability, provider comparison, alternative suggestions, automated multi-provider gap recovery, readiness analytics, automated remediation and continuous quality monitoring. No new provider subscription or software dependency approved.
+
+**Comparative design references:** QuantConnect instrument/data eligibility; Zerodha Kite historical derivative data limitations; NautilusTrader instrument/data validation.
+
+## 5.10 — Instrument Selection Persistence and Reuse
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** Preserve instrument selection within existing strategy/research configurations and execution records; no separate instrument configuration management workspace for MVP v1. Restore saved intent without automatically initiating any activity.
+
+**MVP v1:** Persist market/exchange, canonical instrument IDs, signal and execution instruments, contract reference, fixed/rule-based selections, expiry/strike rules, group identity/revision, strategy timeframe, execution resolution, applicable historical contract specifications and actual resolved execution identities. Save rule intent separately from actual resolved contracts. Restore fixed instruments exactly even if expired; never replace expired contracts silently. Preserve rule and resolve at applicable new selection time. Restore referenced group revision; use verified historical index membership. Reopen saved strategy, duplicate as independently editable, repeat historical run with original configuration and verified inputs, reuse compatible forward/paper selections with current readiness checks, display original completed-run instruments/specifications, reopen active session using actual server configuration/positions. Distinguish reproducing a run with original inputs from a new run with updated data/specifications.
+
+**Revision and safety:** Material changes receive identifiable revisions via existing mechanisms where suitable. Completed results remain unchanged; edits do not silently modify active strategies. Keep historical references even when groups are deleted. Revalidate eligibility/data before new execution. Respect Save/Discard/Stay. Preserve research lineage, universe snapshots and execution records. Restoring a configuration never starts trading/testing.
+
+**Future:** Independent templates, frequently/recently used instruments, favourites, sharing, personalized defaults, advanced configuration comparison and recommendations. Storage and revision implementation remain development decisions.
+
+**Comparative design references:** QuantConnect saved configurations/results; NautilusTrader configuration-driven backtesting; TradingView reusable layouts/lists.
+
+## 5.11 — Market and Instrument Selection Validation and Regression Testing
+
+**Classification:** MVP v1 Partial. **Human approval:** 12 Dec 2026.
+
+**Approved design:** Incorporate the following 51 minimum validation scenarios into normal development. Reuse suitable existing tests and controlled datasets; do not unnecessarily depend on live broker connections. No separate independent review, testing milestone or additional testing approval procedure introduced by this decision. These are design requirements, not completed tests.
+
+### Minimum validation scenarios (51)
+
+**Supported markets and asset classes (4)**
+
+1. NSE and BSE instruments are correctly classified.
+2. Approved equities, indices, futures and options are supported.
+3. Future asset classes are not presented as available.
+4. Indices cannot be used as directly executable instruments.
+
+**Instrument identification and master catalogue (5)**
+
+5. Identical symbols across exchanges have distinct identities.
+6. Verified symbol changes preserve instrument identity.
+7. Provider token changes do not change canonical identities.
+8. Historical lot sizes and tick sizes are preserved.
+9. Expired and delisted instruments remain historically identifiable.
+
+**Instrument search and selection (5)**
+
+10. Name, symbol and partial-text searches return correct results.
+11. Exchange and asset-class filters operate correctly.
+12. Derivative filters identify applicable contracts.
+13. Single and multiple selection work as required.
+14. Historical search and current execution eligibility remain distinct.
+
+**Futures and options selection (6)**
+
+15. Fixed contract selection preserves the exact contract.
+16. Rule-based expiry selection uses historically applicable listings.
+17. ATM, ITM and OTM strike selection operates correctly.
+18. ATM tie-breaking follows the approved higher-strike rule.
+19. Unavailable contracts are not silently substituted.
+20. Changing ATM strikes does not modify existing positions.
+
+**Instrument groups and research universes (5)**
+
+21. Custom groups can be created, edited and reused.
+22. Duplicate instrument membership is prevented.
+23. Historical index membership uses applicable effective dates and available knowledge.
+24. Missing historical membership is not replaced with current membership.
+25. Group edits preserve existing research and running activities.
+
+**Signal and execution instruments (5)**
+
+26. Same-instrument and separate-instrument configurations work correctly.
+27. Contract reference instruments are identified separately.
+28. Simulated execution prices and P&L use the execution instrument.
+29. Missing required data does not generate unsupported signals or fills.
+30. Chronological processing prevents use of future information.
+
+**Timeframe selection (5)**
+
+31. All eight approved timeframe choices are supported.
+32. Chart timeframe changes do not affect running strategies.
+33. Compatible candle aggregation produces correct OHLCV values.
+34. Incomplete candles are distinguished from completed candles.
+35. Unsupported resolutions cannot generate fabricated finer-resolution candles.
+
+**Market sessions and calendars (5)**
+
+36. Exchange holidays and regular sessions are correctly identified.
+37. Special sessions and modified trading hours are respected.
+38. Historical calendars and contract cutoffs are applied correctly.
+39. Market-relative strategy schedules adapt to applicable sessions.
+40. Closed-market periods are distinguished from data gaps.
+
+**Instrument eligibility and data availability (5)**
+
+41. Required historical coverage and warm-up periods are validated.
+42. Signal, reference and execution data are checked independently.
+43. Unsupported instruments and execution models are blocked.
+44. Dynamically selected contracts are revalidated when resolved.
+45. Server-side validation prevents bypassing execution prerequisites.
+
+**Persistence and regression (6)**
+
+46. Saved instrument configurations restore accurately.
+47. Fixed expired contracts are not automatically replaced.
+48. Saved rules resolve contracts at the appropriate new selection time.
+49. Completed research results preserve original configurations and inputs.
+50. Existing backtesting, replay and walk-forward semantics remain intact.
+51. Instrument selection never initiates an execution or submits actual orders.
+
+**MVP v1 testing approach:** Unit tests (identity, contract resolution, timeframe calculations, calendar rules); integration tests (catalogue, provider bindings, historical coverage and eligibility); browser tests (search, filters, selection, restoration); historical reproducibility tests (identical inputs resolve consistently); negative tests (missing data, expired contracts, ambiguity, unsupported configuration); normal regression. Critical accuracy includes prevention of survivorship bias and look-ahead bias, and execution-instrument-specific P&L accounting. Use identical historical inputs for reproduction; verify authoritative results rather than only matching displayed figures.
+
+**Future:** Comprehensive global instrument coverage tests, advanced data quality/performance benchmarking, large-scale universe stress tests, continuous instrument monitoring and advanced automated QA infrastructure. Exact test implementation/organization remains a development decision.
+
+**Comparative design references:** QuantConnect/LEAN identity and chronological processing; Playwright user-visible test behaviour.
+
+### Existing implementation comparison (read-only repository inspection)
+
+Repository: `kanasu-01/kanasu-trading-system`; branch: `m9-v1-research-platform`; inspected HEAD: `7b33c7b1e618ae01b2d7c7d52d0108c44debe88a`; tree: `862601cc6954efe8a4bad0f767ed97af5e3372da`; existing canonical design blob: `8b874b943a4d8fe2132e574cedbab556151ad718`. Inspection on 12 Dec 2026. Findings are static source observations, not runtime certification.
+
+| Decision | Observed existing foundation | Gap / development implication |
+|---|---|---|
+| 5.1 | `api/application_catalog.py` exposes NSE, RELIANCE, SMA crossover, 5m/15m, Asia/Kolkata. | Extend verified exchange/segment/instrument coverage; current catalogue is not proof of BSE or derivative support. |
+| 5.2 | `core/entities/instrument.py` immutable canonical instrument fields include ID, symbol, exchange, segment, tick/lot sizes, effective bounds; `core/market_data/instrument_registry.py` resolves symbol/exchange at date and rejects ambiguity; `provider_instrument_binding.py` resolves effective-dated provider coverage, detects gaps/overlaps. | Reuse existing identity semantics; add required production master metadata and authoritative provenance; do not rely on defaults for unverified contract specifications. |
+| 5.3 | `frontend/src/pages/BacktestPage.tsx` and `PaperTradingPage.tsx` use basic configuration-fed Select controls. | Reusable search/filter/eligibility interface and canonical ID selection required; current symbol-only API constraints need compatible extension. |
+| 5.4 | Canonical registry and provider bindings support temporal resolution. Current API choices are restricted to RELIANCE. | Full fixed/rule-based derivative contract and historical strike/expiry resolver not established by inspected source. |
+| 5.5 | `core/research/models/universe.py` has immutable definitions, snapshots, quality, as-of, effective ranges and provenance; `core/research/sqlite_research_catalog_store.py` has research revision/population and artifact persistence. | Reuse accepted universe semantics; custom group UI, revision management, and reliable historical constituent ingestion require development. |
+| 5.6 | `api/models/backtest_models.py` uses symbol/timeframe; `api/models/paper_trading_models.py` start request uses symbol/strategy; `core/runtime/paper_candle_processor.py` uses dataset-context symbol and completed/live observations. | Explicit separate roles, chronological synchronization and execution-specific data paths require extension; preserve current single-instrument behaviour. |
+| 5.7 | API catalogue exposes 5m/15m; `core/entities/timeframe.py` has daily/weekly enum; `core/market_data/live_candle_builder.py` and `completed_candle_delivery.py` provide session-scoped completed candles and duplicate/conflict/order checks. | Consolidate compatible timeframe definitions; implement approved eight choices, role separation, session-aware aggregation and validate supported data resolutions; do not infer all eight are supported end-to-end. |
+| 5.8 | Session-scoped live candle processing and time-aware historical intervals. | Complete authoritative historical exchange/segment calendars and scheduling are not established by inspected source. |
+| 5.9 | `core/market_data/historical_coverage.py` half-open time ranges and missing-range calculation; registry/provider binding checks; API request validators. | Extend to consolidated readiness across roles, lifecycle, warm-up, session calendar, data authorization and simulation model; preserve existing validation semantics. |
+| 5.10 | `core/research/models/research_catalog.py` experiment specs/artifacts/run attempts; `sqlite_research_catalog_store.py` persists artifact, dataset reference and revision identities. | Reuse these mechanisms where suitable; saved role/rule/contract configuration integration and restoration still required. |
+| 5.11 | Existing `tests/entities/test_instrument.py`, `tests/market_data/test_instrument_registry.py`, `test_provider_instrument_binding.py`, `test_historical_coverage.py`, `test_live_candle_builder.py`, `test_live_candle_delivery.py`, `tests/research/test_universe.py`, research catalogue tests, API backtest/paper tests, frontend Vitest tests. | Reuse existing coverage; implement/run approved scenarios not already satisfied. No tests were executed in this design comparison. |
+
+No new framework, provider, paid data service or technical implementation selected. Actual authorized historical derivatives coverage, exchange calendars, constituent records and simulation support remain material prerequisites; no assertion that any provider supplies complete data. Persistent Project control documents could not be retrieved at commencement of Portion 5; the canonical design and live Global SOP registry were consulted. Global SOP registry blob: `606ebadeeb9c296662491c26a204608bfa9efb6a`. Separate explicit human approval required for staging, commit and push. No earlier portion may be rewritten as part of this append.
+
+### Portion 5 completion status
+
+11 approved decisions, all MVP v1 Partial; 51 minimum validation scenarios. Design approval complete; publication and implementation separate. After verified append-only publication, cumulative design will comprise 5 of 20 portions and 75 approved decisions (4 MVP v1, 66 MVP v1 Partial, 5 Future). Earlier canonical text shall be preserved byte-for-byte. Next design portion: Market Data Acquisition and Management.
