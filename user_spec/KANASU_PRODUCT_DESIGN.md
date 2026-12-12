@@ -1057,3 +1057,319 @@ No new framework, provider, paid data service or technical implementation select
 ### Portion 5 completion status
 
 11 approved decisions, all MVP v1 Partial; 51 minimum validation scenarios. Design approval complete; publication and implementation separate. After verified append-only publication, cumulative design will comprise 5 of 20 portions and 75 approved decisions (4 MVP v1, 66 MVP v1 Partial, 5 Future). Earlier canonical text shall be preserved byte-for-byte. Next design portion: Market Data Acquisition and Management.
+
+# Portion 6 — Market Data Acquisition and Management
+
+## Purpose and boundaries
+
+Provide a common, authorized, reliable market data foundation for the single-owner Kanasu research platform. Acquisition, live distribution, storage, aggregation, validation, reference data maintenance and recovery support the approved workspaces without initiating strategy execution. Preserve earlier approved decisions, especially Portion 5 canonical identities, effective-dated provider bindings, historical universe snapshots, calendars, activity readiness, and research reproducibility. No actual market order submission. Reuse existing implementation and extend incrementally; no unnecessary paid services or separate infrastructure. All twelve decisions below are approved as MVP v1 Partial. Future does not imply a committed future version. Examples and conceptual interface previews in the design discussion were illustrative, not verified data or implemented functionality.
+
+## 6.1 — Market Data Sources and Acquisition Architecture
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Centralized, provider-independent acquisition, validation, standardization, historical storage, live distribution and common access for all workspaces. Existing Angel One integration is the initial connected provider. Reuse authorized historical API retrieval, live market data, historical CSV imports, previously stored datasets and authorized exchange reference files. No separate provider connection per workspace. The functional responsibilities do not require separate microservices or servers. Historical research using complete authorized stored data remains possible without broker authentication or connectivity. Current forward testing, paper trading, charts, monitoring and valuation require appropriate current data; historical observations must never masquerade as live observations. Historical indicator warm-up may use compatible stored data.
+
+**MVP v1:** Keep permanent Kanasu identities independent of provider tokens; retain source and acquisition provenance; use stored verified data when suitable; keep credentials server-side and respect provider authentication, licensing, retention and request limits. Do not silently combine conflicting datasets or automatically substitute a different provider. Verify actual provider coverage, rights and field conventions. Preserve expired derivative identities, mappings and obtainable historical data while available; support authorized external historical datasets. Do not assume complete expired contract coverage. Evaluate additional providers only when a demonstrated requirement justifies them; require separate approval for new paid subscriptions or provider integrations.
+
+**Future:** Zerodha/Dhan and other additional broker integrations, dedicated commercial historical providers unless separately approved, international providers, simultaneous multi-provider acquisition, automatic failover, advanced reconciliation and distributed data infrastructure.
+
+**Comparative references considered:** QuantConnect data-provider and dataset model; Angel One SmartAPI historical and live APIs; Zerodha Kite Connect historical limitations; NSE Data & Analytics exchange datasets. These references establish design patterns, not verified entitlement or coverage for Kanasu.
+
+## 6.2 — Historical Market Data Acquisition
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Independent browser-based historical acquisition in Market Data. Select authorized provider, one or multiple canonical instruments or saved groups, date range and required timeframe. Historical derivative acquisition is subject to verified contract identity, provider availability and rights. Check existing coverage first, reuse valid compatible stored data, and request only missing intervals. A fully covered compatible request requires no additional download. Retain existing source-policy and binding-aware retrieval semantics.
+
+**MVP v1:** Manual acquisition; requirement-driven acquisition offered from a research configuration; incremental extension; gap recovery; resume interrupted downloads from verified stored intervals; explicitly authorized refresh for corrections. Preserve selections and never automatically initiate a backtest after acquisition. Apply the approved two-primary-resolution policy (6.3 and 6.7); prefer derived compatible timeframes instead of redundant downloads, and retain genuine coarser data where granular data is unavailable. Check date range, applicable market sessions, lifecycle, timeframe, source, coverage, quality and storage capacity. Do not assume that some records or a successful response prove complete coverage.
+
+Provide start, progress, pause, resume, cancel, retry failed intervals and completed acquisition history. Show real verified work units and per-instrument status, distinguish queued/running/paused/interrupted/failed/cancelled/completed as applicable, and avoid invented percentages or completion claims. Preserve successfully validated data after cancellation or interruption. Server-side acquisition continues independently of navigation, browser closure and owner logout, subject to provider access and server availability. Pause/cancel shall control further acquisition without discarding validated work; recover without duplicate requests.
+
+Automatically segment large requests according to verified provider-specific maximum request periods, interval mapping and quotas. Use controlled retries/backoff, handle auth failures, prevent duplicate requests, validate incomplete responses and mark coverage only on evidence. Preserve source provenance and canonical identity. No silent overwrite of conflicts or fabricated data for gaps. Respect licensing and storage capacity. Historical collection is independent of execution.
+
+**Future:** Advanced scheduled downloads beyond simple daily collection approved in 6.3, configurable parallel downloads, advanced prioritization, intelligent prefetching, distributed acquisition, multi-provider gap recovery and advanced acquisition analytics/automation.
+
+**Comparative references considered:** QuantConnect dataset downloads and updates; NautilusTrader catalogue and missing-interval retrieval; Angel One historical request limits.
+
+## 6.3 — Automatic Daily Market Data Collection
+
+**Classification: MVP v1 Partial.**
+
+**Approved design, including subsequent owner refinement:** Independently download and store **one-minute and daily** candles as the two preferred primary historical datasets. Automatic daily collection uses both resolutions wherever supported, authorized and applicable to configured instruments. The earlier one-minute-only default is refined by the later explicit approval of both datasets. The owner can select coarser collection where needed to manage coverage, storage and request limits; never manufacture finer data. A preference for both resolutions is not a claim that either is available for every instrument.
+
+Collection is explicitly enabled/configured by the owner and can be modified, suspended or disabled. Select individual stocks, market indices (NIFTY 50, NIFTY BANK, SENSEX where available), saved custom groups, approved index-based universes, selected futures/options and bounded contract collection rules. Do not download the entire instrument master automatically. Preserve applicable group revisions, historical membership and canonical identities. Rule-based derivatives collection specifies underlying, expiry selection, actual listed strike ranges around ATM and required option types. Apply historically applicable listings and strike ladders rather than hardcoded increments. Estimate and bound actual collection workload. Intraday ATM movement can require additional contracts; closing-ATM coverage alone does not establish intraday research coverage. Preserve applicable contract metadata and mappings before expiry.
+
+**MVP v1 scheduling:** Primary server-side collection normally starts 30 minutes after applicable market close, configurable and subject to verified data publication/availability. Respect holidays, special sessions and actual session close, rather than hardcoding 15:30. Earlier or intraday acquisition may be necessary if expiry-related provider access disappears before the usual download. Manual collection is available at permitted times. Perform a pre-market catch-up check before the next applicable trading session and a first-application-opening freshness/recovery check as fallback, when collection/recovery is authorized. Do not depend on opening the application for normal collection; do not unnecessarily block the entire application during fallback recovery. On server restart or reconnection identify missed intervals and recover obtainable data. Avoid overlapping duplicate jobs or redundant requests. Disable new automatic collection when disabled; report unavailable access, capacity or unresolvable gaps. Respect authorized provider authentication, request limits, licensing and retention.
+
+Maintain actual collection status/history, failures and unresolved gaps; preserve successfully validated intervals. Collection and recovery continue independently of browser closure/logout if server and provider are operational. No automatic backtest or simulated order. Daily source data and intraday-derived daily data remain separate (6.7).
+
+**Future:** Advanced per-instrument schedules, exchange-wide and comprehensive option-chain collection, full tick archives, automatic discovery, intelligent prioritization, distributed workers, multi-provider recovery and advanced collection analytics.
+
+**Comparative references considered:** QuantConnect daily updates; NautilusTrader missing-interval acquisition; Angel One historical API; Zerodha expired-derivative availability limitations. Exact schedule and primary resolution policy are Kanasu owner decisions, not universal market standards.
+
+## 6.4 — Live Market Data Acquisition and Distribution
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Common server-side live data service using existing authorized Angel One WebSocket facilities. Share compatible subscriptions across Dashboard, charts, forward tests, paper strategies and portfolio/position valuation. Manage independent consumer lifecycles; release compatible subscriptions only when no active consumer needs them. Respect verified provider capacity, heartbeat and connection limits; report capacity conflicts rather than silently drop required data. No separate server, external message broker or microservice requirement.
+
+**MVP v1 fields:** Last traded price/index value, exchange timestamp and Kanasu receipt timestamp, available OHLC and previous-session close, trading volume, derivative OI where available, best bid/ask prices and quantities where supported/required. Mark missing values unavailable, not fabricated or zero. Validate source, identity, timestamps and market data semantics. Distinguish live observations, currently forming candles and completed candles. Completed candles may drive approved candle-based signal evaluation; intrabar observations may drive authorized valuation/protective simulated exits under the appropriate execution rules. Keep signal evaluation distinct from execution. Historical warm-up when necessary; session-aware generation and completed-candle delivery; preserve accepted reconnect and reconciliation safeguards.
+
+Independently monitor authentication, connection, exchange status, subscription success, instrument freshness and delayed/stale data. Connection alone is not proof of current valid prices for each instrument. Display actual receiving/closed/stale/disconnected/authentication-required/recovering/unknown states as appropriate. Retain last verified values with original timestamps and clear non-current status. Controlled reconnect, authorized reauthentication, resubscription, deduplication, chronological validation, and historical gap reconciliation where obtainable. Recover strategy state without inventing retrospective simulated trades; prevent unsupported fills and preserve open simulated positions. Subscription failures should not unnecessarily disrupt unaffected consumers. No silent use of stored prices as live observations. Server activities independent of browser closure/logout.
+
+Retain latest verified observations for active consumers, completed candles for configured collection instruments where rights permit, required execution/research evidence, and connection/interruption records. Locally generated candles retain source and must not silently replace provider historical candles. No actual market orders.
+
+**Future:** Simultaneous multiple providers, automatic failover, complete order book/depth archives and reconstruction, high-frequency microstructure analytics, tick-based strategy configurations, distributed streaming, advanced latency analytics, comprehensive raw tick archives and advanced feed dashboards.
+
+**Comparative references considered:** Angel One streaming API, NautilusTrader common data engine and subscription lifecycle, QuantConnect live data and warm-up.
+
+## 6.5 — Historical Market Data Import and Export
+
+**Classification: MVP v1 Partial.**
+
+**Approved revised design:** CSV is the standard external exchange format, not the mandated internal storage format. Browser-based single/multiple CSV imports, standard downloadable CSV template, basic external column mapping, preview/validation, import history and errors, permitted CSV export and compatible reimport. Both primary datasets and genuine coarser-resolution data may be imported. Convert validated data to standardized internal storage per 6.6, retaining identity and provenance. JSON provider responses are an acquisition mechanism, not an additional approved user-import format.
+
+**MVP v1 data requirements:** Complete unambiguous timestamp, open/high/low/close; volume where applicable to intended research; optional available OI; instrument identity from file or confirmed import configuration; timeframe; explicitly specified or reliably established timezone; original source; price adjustment basis; candle opening/closing timestamp convention. No ambiguous dates, fabricated missing values or guessed identities. For derivatives require exact exchange/segment, underlying, expiry and options strike/Call-Put; verify historical lot/tick specifications before execution. Imported prices alone do not establish execution readiness.
+
+Workflow: select authorized files, resolve instrument identities (including expired contracts), map columns and configure source/timeframe/timezone/timestamp convention/adjustment basis, preview and server-validate, identify valid/duplicate/conflicting/rejected records and coverage, review summary, explicitly confirm import, store validated records with provenance, then update catalogue and revalidate eligibility. Upload alone does not make data research-eligible. Report partial imports and rejected records accurately. Enforce safe file handling and reasonable upload limits. Identical same-source duplicates may be skipped with provenance; new compatible records validated and stored; conflicting same-timestamp records require verified resolution; retain different-source identity. Reject incorrect identity, malformed price relationships and missing required fields; clarify uncertain timezone. No silent overwrite; corrections authorized and versioned as necessary; preserve completed results and lineage.
+
+Export permitted data by instrument, source/dataset, timeframe and date range, with essential identification/provenance and coverage/adjustment metadata sufficient for interpretation and compatible reimport; optional supplementary metadata report. Disable restricted exports with explanation. Reuse existing CSV loader and exporter where suitable. Never start a strategy merely on import/export.
+
+**Future:** Direct Excel, JSON and Parquet user-file imports/exports unless separately approved, automatic vendor recognition, advanced bulk transformation, external file synchronization and multi-provider reconciliation.
+
+**Comparative references considered:** NautilusTrader CSV-to-Parquet catalogue, QuantConnect LEAN external data, TradingView CSV export.
+
+## 6.6 — Historical Market Data Storage and Management
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Parquet is preferred long-term historical storage **subject to successful performance and migration evaluation**. Retain SQLite for operational/transactional records; evaluate DuckDB or another suitable embedded analytical query mechanism if justified. Do not require a separate database server or new paid infrastructure. Existing SQLite candle storage remains functional until a validated transition; retain it if the benefit does not justify complexity. CSV remains external exchange format. No installation or dependency selection is mandated before evaluation.
+
+**MVP v1:** Persist independently identified original validated one-minute and daily candles, genuine coarser data, historical derivatives, and separately identified official closing/settlement data where required. Catalogue includes instrument identities, contract history, provider mappings, data coverage, provenance, acquisition/import history and dataset revisions in appropriate operational storage. Preserve existing strategy/research records. Derived data cache is regenerable and distinct from primary data. Logical organization by permanent identity, source, resolution and historical period; choose actual partitions/file sizes by testing; avoid excessive small files. Appropriate consolidation must preserve data identity and research inputs. Long-term retention subject to rights and capacity.
+
+Maintain common storage-independent access for all workspaces. Ensure interrupted/incomplete writes do not become eligible, catalogue and historical data remain consistent, corrections create identifiable revisions, and no silent overwriting or competing sources of truth. Each research activity retains authoritative dataset references; protect referenced data from normal deletion. Cache clearing never deletes primary data. Backup includes the matching catalogue and datasets (6.11).
+
+Provide storage usage/capacity, instrument/timeframe breakdown where measurable, historical coverage, warnings, safe derived-cache clearing, confirmed unreferenced-data deletion, backup and restoration. Show actual server-side figures, not estimates presented as fact. Storage estimates from discussion were illustrative, not benchmarks.
+
+Transition: preserve existing SQLite retrieval, introduce storage-independent access where needed, benchmark representative datasets against existing SQLite (storage, retrieval, aggregation and backtesting), verify equivalent precision, coverage, source identity and research results, and adopt Parquet only if evaluation succeeds. Preserve migration recovery and avoid unvalidated switching. No separate operational and historical stores with inconsistent authoritative references.
+
+**Future:** Distributed storage/analytics, enterprise database infrastructure, comprehensive tick archives, automatic tiering/archival and advanced storage/cache analytics.
+
+**Comparative references considered:** NautilusTrader Parquet catalogue; Apache Parquet columnar compression; DuckDB analytical Parquet queries; SQLite transactional storage.
+
+## 6.7 — Market Data Aggregation and Timeframe Generation
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Two independent primary resolutions: acquire and store one-minute and daily data. Derive 3m, 5m, 10m, 15m, 30m and 1h from verified compatible one-minute data when available. Weekly, monthly, quarterly, half-yearly and yearly generation from compatible daily data is Future, consistent with Portion 5. Preserve genuine provider-supplied coarser-resolution data when granular history is unavailable. Never generate finer data from coarser candles. One-minute OHLCV cannot reproduce intraminute trade sequence.
+
+**MVP v1 aggregation:** Open = first applicable valid opening price; high = maximum; low = minimum; close = last applicable valid close; volume = sum of compatible interval volumes; OI = last applicable verified observation (not sum); timestamp follows consistent interval start/end convention. Missing volume/OI not treated as zero. Use one common deterministic mechanism across historical charts/backtesting and live forward/paper processing, maintaining compatible historical/live boundaries. Align intraday buckets to applicable session opening and boundaries, not arbitrary clock hours. Short final session candle is complete for its actual interval if coverage is verified; distinguish from forming or incomplete candles. For illustration, 375-minute session yields six full one-hour candles and one 15-minute final candle; actual sessions follow approved calendars. Do not cross inappropriate session breaks or fabricate candles. Distinguish legitimate no-trade periods, holidays, halts, missing observations and forming candles; incomplete underlying coverage cannot silently create apparently complete derived data. Release completed candles only at applicable completion and availability times; no look-ahead. Preserve existing replay and WFA semantics.
+
+Generate on demand and cache frequently used derivations where beneficial. Reuse valid cached outputs for identical inputs; extend affected caches on new data; regenerate affected caches when source revision changes; new identifiable derived version when rules change; safely clear unused regenerable caches. Preserve base identity/revision, applicable calendar and aggregation rules for reproducibility. No mutation of primary data or completed research inputs. Never mix incompatible instruments, contracts or adjustment bases.
+
+Independently acquired daily candles remain primary; compare applicable intraday-derived daily data for reconciliation but do not silently overwrite either. Final traded close and provider daily close may differ due to methodology, adjustments or data gaps. Official exchange closing/settlement records separately identifiable where required; broker daily candles not automatically authoritative exchange values. Investigate differences and maintain provenance.
+
+**Future:** Weekly through yearly generation, custom timeframes, Renko/range/volume/tick bars, tick/second historical archives, automated multi-provider reconciliation and advanced aggregation/cache analytics.
+
+**Comparative references considered:** QuantConnect consolidators and calendar-aware aggregation; NautilusTrader internal/external bars; Databento OHLCV and official statistics.
+
+## 6.8 — Market Data Quality, Validation and Correction
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Common deterministic validation across provider retrieval, CSV imports, live feeds and derived candles. Validate canonical instrument/provider mapping, dates/timezone/timestamp convention and candle boundaries, finite valid prices and OHLC relationships, non-negative applicable volume and available OI, duplicates, historical coverage, historical trading sessions, applicable contract specifications, adjustment basis, source and dataset revision. Structural validity alone does not establish activity readiness. Verify provider conventions before interpreting absent candles; distinguish verified no-trade intervals, market closures/halts and genuinely missing data. No fabricated prices or volume; a previous price carried forward for display is not evidence of an executable trade.
+
+**MVP v1:** Preserve raw traded-price data and separately identify adjusted datasets. Preserve essential verified split/bonus/dividend information where authorized and applicable historically adjusted derivative specifications. Flag unknown adjustment basis and restrict incompatible use; do not mix raw and adjusted data or treat adjusted prices as actual executable prices. Large price movements may be genuine or due to corporate actions; flag for verification rather than automatically deleting. Comprehensive automatic corporate-action adjustment and portfolio accounting are not approved by this decision.
+
+Deterministic operations: skip identical duplicates; recover missing obtainable intervals when authorized; standardize known timezone conventions; reject malformed records and report reasons. Conflicting records require verified resolution; keep source distinctions, preserve original and corrected values, source, reason, correction timestamp and identifiable dataset revision. No silent overwrite. Completed backtests retain original input references and results; new runs may use validated corrected revisions. Preserve prior versions needed for reproducibility subject to data rights. Unrecoverable gaps remain explicit. Revalidate affected derived data and readiness after correction.
+
+Status semantics: validated means eligible for further activity-specific checks; partially validated permits only verified compatible portions; incomplete blocks activities requiring missing intervals; unresolved conflicts restrict affected data; invalid is ineligible; unverified requires validation; superseded versions preserved for historical reproducibility where applicable. Do not silently skip material gaps or pretend a partial dataset is complete. Data quality interface shows actual identity, timestamp/OHLC checks, coverage, duplicate/conflict findings, corporate action checks and provenance with specific failure reasons and recovery guidance.
+
+**Future:** Advanced statistical/ML anomaly detection, automated multi-provider reconciliation, quality scoring/prediction, comprehensive corporate action adjustment engine, advanced automated corrections and institutional quality dashboards.
+
+**Comparative references considered:** QuantConnect raw/adjusted data and corporate actions; Databento trade/no-trade conventions and corrections; NautilusTrader catalogue integrity and timestamp precision.
+
+## 6.9 — Market Data Catalogue and Management Workspace
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** One protected browser-based Market Data workspace, with six integrated sections (not six additional primary navigation destinations): Indian Markets, Historical Data, Acquisition, Automatic Collection, Live Data and Storage. Indian Markets monitors supported indices/instruments; Historical Data inspects datasets and coverage; Acquisition manages downloads, imports, exports and recovery; Automatic Collection configures daily collection and history; Live Data displays connection/subscription/freshness status; Storage manages capacity, backups and cache. No terminal commands or direct storage-file manipulation required for ordinary supported activities.
+
+**MVP v1:** Single authoritative catalogue shared by all workspaces. Display instrument name/exchange, permanent ID, lifecycle, source, stored resolution, earliest/latest available dates, missing coverage, record count, last successful acquisition, validation status, dataset revision, adjustment basis and storage consumed where reliably measurable. Distinguish primary independent, derived and genuine coarser datasets; distinguish stored coverage from verified provider-downloadable coverage. Search/sort/filter by instrument, exchange, asset class, timeframe, source, validation/coverage status; expired instruments discoverable. Actual authoritative server-side information only, with unknown where unverifiable.
+
+Provide coverage visualization with period summaries (e.g. monthly) and inspectable specific missing dates/intervals. Complete/partial/missing/not-assessed labels based on required trading intervals, not simply record existence. Holidays, pre-listing/post-expiry periods and verified non-trading intervals are not gaps. Dataset detail, candle preview, historical chart where available, missing-data download, selected refresh, validation, acquisition and correction history, automatic collection configuration, permitted exports and explicitly confirmed deletion of unreferenced data. Protect datasets referenced by research; respect rights. No bulk/manual arbitrary price editing; corrections follow 6.8.
+
+Integrate activity readiness with Market Data: when a backtest or other configuration identifies missing requirements, offer navigation with relevant contracts, dates and timeframes prepopulated; acquire after authorization; return to preserved configuration and revalidate without starting execution. Preserve unsaved-change safeguards, do not lose existing configuration, and keep server acquisitions independent of browser navigation. No backtest or simulated order triggered by browsing/managing data. Reuse existing mechanisms and common interface requirements from earlier portions.
+
+**Future:** Customizable layouts, advanced discovery/comparison, quality analytics, intelligent acquisition recommendations, advanced scheduling dashboards, institutional feed analytics, bulk manual candle editing and distributed storage management.
+
+**Comparative references considered:** NinjaTrader Historical Data Manager; NautilusTrader catalogue queries; QuantConnect datasets and licensing.
+
+## 6.10 — Instrument Master and Market Reference Data Maintenance
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Maintain one historically versioned reference catalogue extending the Portion 5 canonical instrument registry; no competing identities. Prefer authorized exchange records for listings, names/symbols, lifecycle, derivative listings/expiry/strikes, lot/tick specifications, calendars and official closing/settlement values; Angel One master for provider mappings; official index providers or verified authorized historical datasets for membership; official exchange/issuer announcements for essential corporate actions. Respect availability and usage rights.
+
+**MVP v1 recommended update frequencies:** Angel One master before each trading session; newly listed derivatives daily and when necessary; contract specifications daily checks and notified changes; corporate actions daily where authorized sources support; calendars at initial acquisition and published revisions; index membership on published changes and periodic verification; official closing/settlement records after publication. Server-side updates independent of browser opening/closing. First application opening checks stale/missing reference records and initiates authorized recovery where configured. Support authorized manual imports if automation unavailable. Reference data status can be included in Market Data without a new primary navigation destination; show source status, actual last update, verification and missing coverage, failure reasons and items requiring attention.
+
+Retain historical revisions, effective intervals, publication dates/knowledge timing where available, acquisition timestamps and provenance. Verify units/scaling for provider strike and tick sizes. Detect ambiguous/conflicting identities and bindings; do not replace valid catalogue with incomplete master downloads. Distinguish failed updates from confirmed no changes. Never infer historical specifications from current values. Apply historically applicable lot/tick size; preserve old values rather than overwrite. An expired contract retains identity, historical token binding, underlying/expiry/strike/type, specifications and authorized one-minute/daily datasets; mark current ineligibility and assess historical eligibility independently. Disappearance from latest master alone is not evidence of expiry/delisting and never triggers deletion. Preserve existing effective-dated provider-binding semantics.
+
+Maintain approved NIFTY 50, NIFTY BANK and SENSEX membership history and universe snapshots. Resolve effective-dated membership using information available at historical decision time. Collecting today's constituents prospectively does not reconstruct earlier history; acquire earlier authorized verified records separately. Do not substitute current membership or claim unsupported point-in-time accuracy. Restrict affected executions when required reference data cannot be verified; preserve other available functionality.
+
+**Future:** Comprehensive global security master and universe coverage, multi-provider reconciliation, corporate relationship mapping, cross-market calendars, comprehensive corporate-action automation and institutional reference infrastructure/analytics.
+
+**Comparative references considered:** QuantConnect security master datasets; Angel One instrument master; NSE reference and market records.
+
+## 6.11 — Market Data Retention, Backup and Recovery
+
+**Classification: MVP v1 Partial.**
+
+**Approved design with explicit simplified backup refinement:** Maintain one primary historical archive and one independent, incrementally updated complete logical backup archive. Initial backup copies the complete authorized dataset; subsequent daily updates copy only newly acquired or legitimately changed data. **Do not create a new duplicate copy of the entire historical archive every day.** Preserve necessary recoverable older versions to protect against accidental deletion and corruption; a simple destructive mirror is not sufficient. Small consistent operational database snapshots may be retained separately. Independent destination and correction-history retention period remain to be decided. No paid backup service or extra infrastructure authorized by this decision. Protect data according to licensing, authorized retention, capacity and approved retention policies; if independent backup is not configured/authorized, clearly report that limitation rather than claim full protection.
+
+**MVP v1 retention:** Long-term one-minute/daily historical and expired derivative data, historical instrument specifications/mappings, membership, calendars and research-referenced revisions, subject to rights. No automatic deletion of primary data solely due to age or inactivity. Derived caches regenerable; safely remove temporary files after successful processing; retain essential failure evidence for rejected data. No permanent raw tick archive in MVP v1. Backup includes consistent matching historical data, operational catalogue, revision/provenance records and necessary research references. Daily backup after successful collection and daily consistent operational catalogue backup; manual backup, pre-upgrade and pre-migration backup where storage affected. Update independent archive daily when configured/available (superseding the earlier suggested weekly independent copy cadence); report failed/overdue updates. Monthly restoration verification recommended, configurable. Avoid duplicating unchanged historical files in backups; preserve required older revisions and recovery consistency. Same-server recovery aids/snapshots, if used, do not substitute for independent copy and do not require a second full historical backup archive. Use database-native consistent backup where suitable, checksums/manifests and protected access/encryption where appropriate. Do not store licensed datasets or broker credentials in source GitHub as backups. Never mark unsuccessful or unverified backups as successful.
+
+**MVP v1 controls:** Show actual backup status, last successful update, protected scope, independent backup availability, integrity verification, restoration-test timestamp and backup history/failures; manual backup and authorized restore, storage warnings. Clear unused derived cache safely; automatically remove safe temporary files; explicit confirmation before deleting unreferenced historical or expired contract data; block normal deletion of research-referenced or running-activity inputs; identify affected instruments/periods/dependencies before deletion. Apply approved backup retention, not blind propagation of deletions/corruption. Bulk deletion requires explicit confirmation and recovery safeguards, and must not bypass protected dependencies. Mandatory licensing-related deletion handled explicitly and disclose loss of reproducibility. No unspecified retention period is approved.
+
+Recovery: detect corruption/missing files/catalogue inconsistency, prevent affected use, preserve recoverable information, select verified recovery point, restore matching files/catalogue/revisions and validate coverage/integrity, retrieve subsequent missing intervals where authorized, and revalidate affected readiness. Replacing operational data requires explicit user authorization. Test restoration without overwriting active production data. Restoration never automatically starts simulated trading. One logical backup can contain retained versions and metadata, so physical space need not equal precisely one current archive; no exact backup cost/capacity guarantee.
+
+**Future:** Automated cold-storage tiering, continuous disaster recovery, geographic replication, automated infrastructure failover, enterprise orchestration, advanced retention automation and disaster recovery analytics.
+
+**Comparative references considered:** NautilusTrader persistent catalogues; SQLite Online Backup API; Render persistent disk recovery guidance; CISA independent backup/restoration guidance. Backup frequency and single incremental archive are owner-approved Kanasu choices rather than universal standards.
+
+## 6.12 — Market Data Validation and Regression Testing
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Incorporate the following 66 minimum validation scenarios (11 categories, six each) into ordinary development. Reuse existing tests where they satisfy the approved requirements. No additional independent review, separate testing milestone or extra approval procedure. The scenarios are requirements, not executed test results.
+
+### 6.12.1 Data sources and historical acquisition
+
+1. Authorized provider data is acquired correctly.
+2. Existing verified data is reused.
+3. Only missing intervals are downloaded.
+4. Provider request limits are respected.
+5. Interrupted acquisition resumes without duplication.
+6. One-minute and daily datasets are acquired independently.
+
+### 6.12.2 Automatic daily collection
+
+1. Collection begins according to the applicable market calendar.
+2. Both primary resolutions are collected.
+3. Pre-market and first-opening recovery identify missed intervals.
+4. Collection continues independently of browser closure.
+5. Expiry-related collection preserves obtainable derivative data.
+6. Disabled collection does not initiate new requests.
+
+### 6.12.3 Live market data
+
+1. Compatible subscriptions are shared across consumers.
+2. Stopping one consumer does not interrupt others.
+3. Duplicate and out-of-order events are handled correctly.
+4. Stale data and disconnected feeds are identified separately.
+5. Completed candles are delivered correctly.
+6. Connection recovery does not fabricate simulated trades.
+
+### 6.12.4 CSV import and export
+
+1. Valid CSV files are imported into standardized internal storage.
+2. Invalid prices and timestamps are rejected.
+3. Identical duplicate records are skipped.
+4. Conflicting records cannot silently overwrite existing data.
+5. Expired derivative contracts are identified correctly.
+6. Permitted exported datasets can be reimported with their provenance.
+
+### 6.12.5 Historical storage
+
+1. Stored candles can be retrieved without loss of precision.
+2. One-minute and daily datasets remain independently identifiable.
+3. Interrupted storage writes do not expose incomplete datasets.
+4. Data catalogue and historical files remain consistent.
+5. Any SQLite-to-Parquet migration preserves existing research inputs.
+6. Referenced historical datasets are protected from deletion.
+
+### 6.12.6 Timeframe generation
+
+1. OHLCV aggregation produces correct values.
+2. Open interest follows its approved aggregation semantics.
+3. Candle boundaries follow applicable market sessions.
+4. Short final session candles are handled correctly.
+5. Missing intervals do not produce falsely complete candles.
+6. Derived caches are regenerated when source revisions change.
+
+### 6.12.7 Data quality and corrections
+
+1. Invalid OHLC relationships are rejected.
+2. No-trade intervals are distinguished from missing data.
+3. Raw and adjusted price datasets remain distinct.
+4. Historical corrections preserve earlier dataset revisions.
+5. Daily and intraday discrepancies are identified.
+6. Completed research results remain unchanged after corrections.
+
+### 6.12.8 Market Data workspace
+
+1. Search, sorting and filtering return correct datasets.
+2. Coverage visualization matches authoritative records.
+3. Expired instruments remain discoverable.
+4. Acquisition progress reflects actual server records.
+5. Missing-data navigation preserves research configuration.
+6. Unauthorized data operations are blocked server-side.
+
+### 6.12.9 Reference data maintenance
+
+1. Provider instrument mappings preserve historical identities.
+2. Applicable historical lot sizes and tick sizes are used.
+3. Incomplete master-file updates do not overwrite valid records.
+4. Historical index membership uses verified effective dates.
+5. Market calendar revisions preserve historical applicability.
+6. Expired contracts remain identifiable.
+
+### 6.12.10 Backup and recovery
+
+1. Initial backup creates a recoverable complete archive.
+2. Daily backup copies only new or changed data.
+3. Unchanged historical data is not unnecessarily duplicated.
+4. Accidental deletion and corruption do not destroy recoverable versions.
+5. Restoration preserves catalogue and dataset consistency.
+6. Failed backups and restorations are accurately reported.
+
+### 6.12.11 Existing functionality and regression
+
+1. Existing historical backtesting behaviour remains intact.
+2. Existing market replay behaviour remains intact.
+3. Existing walk-forward analysis semantics remain intact.
+4. Paper trading data reconciliation remains intact.
+5. Stored historical research works without broker authentication.
+6. Market data operations never submit actual market orders.
+
+**MVP v1 testing approach:** Unit tests for aggregation, timestamps, coverage and validation; integration for provider acquisition, storage and reference data; browser tests for workspace controls; representative SQLite/Parquet storage, retrieval and aggregation performance tests; interruption, backup and restoration tests; reproducibility tests for identical inputs; normal regression. Routine automated tests use controlled datasets and simulated provider responses where suitable; verify actual provider integration when necessary without making all tests dependent on live markets. Critical independently calculated expected results include correct price/volume/timestamp aggregation (e.g. 375 verified one-minute candles to 25 fifteen-minute candles in an illustrative uninterrupted session), preserved original research references on correction, and complete recovery from incremental backup without daily duplication of unchanged historical data. Preserve all earlier approved semantics.
+
+**Future:** Distributed-data testing at scale, advanced feed latency and comprehensive tick-level benchmarks, advanced statistical quality tests, enterprise disaster recovery tests and continuous quality monitoring infrastructure.
+
+**Comparative references considered:** NautilusTrader controlled data/catalogue processing, QuantConnect chronological aggregation, SQLite consistent recovery and Playwright user-visible browser testing.
+
+## Existing implementation comparison — Portion 6
+
+Repository: `kanasu-01/kanasu-trading-system`; branch `m9-v1-research-platform`; verified baseline commit `b63d13880986e3266ed036e441183460880a29b3`; tree `017a95f052f743078c0586f060b2e25e99fdc145`; prior canonical blob `5bcb1a562e9f8999f4d8b5d6f871ba2f0c66379f`.
+
+| Decision | Existing repository evidence | Reuse and outstanding design implementation |
+|---|---|---|
+| 6.1 | `core/broker/angelone.py`, `core/market_data/historical_source.py`, `historical_source_factory.py`, CSV and live feed modules | Existing historical and live integration foundation; extend common access, source rights and coverage checks. |
+| 6.2 | `core/market_data/historical_retrieval.py`, `historical_coverage.py`, `core/research/successor_historical_retrieval.py`, `binding_aware_historical_feed_provider.py` | Local-first retrieval, explicit coverage evidence, acquisition stream isolation and binding-aware provenance; retain semantics; extend job management and browser controls. |
+| 6.3 | `download_historical_data.py`, `core/utils/historical_to_csv.py`, `core/broker/angelone.py` | Existing manual script exports RELIANCE 15m data; not evidence of automatic scheduled collection. Add approved two-resolution collection and catch-up. |
+| 6.4 | `angelone_live_market_data.py`, `angelone_verified_websocket.py`, `live_candle_pipeline.py`, `completed_candle_delivery.py`, `core/runtime/paper_candle_processor.py` | Reuse verified TLS, accepted live data and reconciliation boundaries; extend shared compatible subscriptions and independent monitoring. |
+| 6.5 | `core/market_data/csv_candle_loader.py`, `core/utils/historical_to_csv.py`, `core/backtest/exporters/csv_exporter.py` | Existing CSV loader/export facilities; extend browser upload, column mapping, provenance and safe conflict management. |
+| 6.6 | `core/market_data/sqlite_candle_store.py`, `historical_source_factory.py`, `requirements.txt` | Current SQLite candles and explicit coverage keyed by dataset; M9.3 isolated acquisition streams; Parquet/DuckDB not in inspected requirements. Benchmark before any migration; preserve identities and reproducibility. |
+| 6.7 | `core/market_data/live_candle_builder.py`, `live_candle_pipeline.py`, `completed_candle_delivery.py` | Existing session-anchored live bucket and completed delivery logic, no synthetic empty candle; extend consistent historical aggregation, truncated sessions and revision-aware caching without changing accepted live recovery semantics. |
+| 6.8 | `historical_retrieval.py`, `historical_coverage.py`, `instrument_registry.py`, `provider_instrument_binding.py`, `core/research/successor_historical_retrieval.py` | Explicit half-open range/evidence and identity validation foundations; extend common quality, adjustment-basis, correction and version handling. Do not equate retrieval success with full calendar-aware data quality. |
+| 6.9 | `frontend/src/App.tsx`, `api/routes/backtest_routes.py`, `paper_trading_routes.py`, `research_routes.py` | Existing app routes home/backtest/replay/paper/portfolio; no dedicated Market Data route in inspected App; develop unified workspace using common components. |
+| 6.10 | `core/market_data/instrument_registry.py`, `provider_instrument_binding.py`, `core/research/models/universe.py` | Immutable effective-dated canonical registry and bindings; explicit provenance, point-in-time universe models; extend authorized source ingestion and historical updates. Registry does not itself establish source availability. |
+| 6.11 | `core/market_data/sqlite_candle_store.py`, existing persistent data facilities | SQLite transactional foundation; approved independent incremental archive backup/restore capability not established by inspected code. Verify deployment capacity and rights before implementing. |
+| 6.12 | `tests/market_data/`, `tests/broker/test_angelone_historical.py`, `tests/research/test_successor_historical_retrieval.py`, `tests/research/test_universe.py`, `tests/runtime/test_historical_runtime_wiring.py`, `tests/runtime/test_historical_source_policy_integration.py`, frontend tests | Reuse existing coverage, identity, storage, historical retrieval and live pipeline tests. Implement and run missing approved scenarios through normal development. |
+
+Comparison is a repository inspection, not a comprehensive implementation audit or evidence of successful runtime tests. No application code changed, no new dependencies installed, no additional paid services selected. Actual historical derivatives coverage, Angel One field/adjustment/retention/export conventions, exchange/index data rights, scheduling capacity, storage/query/migration benchmarks, independent backup destination and correction-history retention remain prerequisites or unresolved implementation choices. Persistent Project control files `KANASU_PROJECT_CONTEXT.md`, `KANASU_AUTOMATION_RUNNER_PROTOCOL.md` and `M9_4_INDEPENDENT_REVIEW_PROMPT.md` could not be retrieved via Project file search; live canonical specification and Global SOP registry consulted. SOP registry blob `606ebadeeb9c296662491c26a204608bfa9efb6a`. This is design documentation only; no M9.5 implementation undertaken. Preserve separate explicit human approval for stage, commit and push. No earlier portion may be rewritten as part of this append.
+
+### Portion 6 completion status
+
+12 approved decisions, all MVP v1 Partial; 66 minimum validation scenarios. Design approval complete; publication and implementation separate. After verified append-only publication, cumulative design will comprise 6 of 20 portions and 87 approved decisions (4 MVP v1, 78 MVP v1 Partial, 5 Future). Earlier canonical text shall be preserved byte-for-byte. Next design portion: Charts, Indicators and Analytics.
