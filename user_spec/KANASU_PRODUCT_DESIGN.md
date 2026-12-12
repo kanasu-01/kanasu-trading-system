@@ -616,3 +616,175 @@ Reuse existing FastAPI, React, React Router, broker authentication, logging and 
 ### Portion 3 completion status
 
 14 approved decisions, all MVP v1 Partial. Design approval complete; publication and implementation are separate activities. Following verified append-only publication, cumulative product design will comprise 3 of 20 portions and 51 approved decisions (4 MVP v1, 44 MVP v1 Partial, 3 Future). Earlier canonical text shall be preserved byte-for-byte. Next design portion: Unified Dashboard.
+
+# Portion 4 — Unified Dashboard
+
+**Design status:** All 13 decisions approved by the owner. Publication pending until separately authorized. Implementation is outside this design exercise.
+
+**Scope:** Browser-based, single-user trading research and simulation application. MVP v1 supports historical backtesting, forward testing and paper trading; live trading remains Future. The Dashboard is the default startup page under 1.5. Preserve the accepted requirements of Portions 1–3, including progressive loading (1.8), connectivity and freshness (1.9), server-side activity continuity (1.16), service status (1.18), common header and status bar (2.4, 2.7), navigation (2.19), authentication (3.1) and session lifecycle. The complete design is not permission to implement deferred functionality.
+
+## 4.1 — Seven-Box Modular Unified Dashboard
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Adopt a QuantConnect-inspired modular Dashboard instead of a navigation-only home page. Seven principal boxes comprise the complete design: Indian Markets, Global Markets, Historical Backtesting, Forward Testing, Paper Trading, Live Trading and Portfolio. Each box summarizes its respective functionality and provides access to the dedicated workspace. Combine useful research monitoring, market overview, execution monitoring and financial overview principles found in QuantConnect, TradingView, Dhan, AlgoTest, Zerodha and Interactive Brokers, while preserving Kanasu's separate Forward Testing and Paper Trading workspaces. Boxes use consistent styling but need not have identical dimensions. The layout adapts to available screen space, and boxes load and refresh independently.
+
+**MVP v1:** Default responsive Unified Dashboard; five active boxes (Indian Markets, Historical Backtesting, Forward Testing, Paper Trading, Portfolio) with the specific minimum contents approved below; essential status and common status bar integration; authentication-aware content; navigation into dedicated workspaces. Before authentication, only the unprotected welcome Dashboard and permitted navigation/login controls are available. Private information must not be delivered to unauthenticated clients. No automatic execution when opening the Dashboard or a box. No fabricated market information, financial figures or progress; unavailable information is not zero. Use actual server records and distinguish different activity environments. Individual section failures must not block unrelated navigation.
+
+**Future:** Global Markets and Live Trading boxes, comprehensive market overview, advanced performance summaries and visualizations, recent activity summaries, watchlists, heatmaps, customizable widgets, resizing/rearrangement/hiding and saved or multiple Dashboard layouts. No inactive placeholders for deferred boxes. Specific contents and scope follow 4.2–4.13.
+
+## 4.2 — Indian Markets Box
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Compact Indian equity market overview within a single Dashboard box, using a consistent presentation of index names, exchange identification, latest values, changes, mini charts, market session status and freshness. Six indicators in the complete design: NIFTY 50, SENSEX, NIFTY BANK, NIFTY Financial Services, NIFTY Midcap 100 and INDIA VIX. The last is a volatility indicator, not an equity price index. NSE and BSE session status may be shown in the box.
+
+**MVP v1:** NIFTY 50, SENSEX and NIFTY BANK; index name, exchange name, latest available index value, point change and percentage change, small intraday chart where authorized data is available, market status, timestamp and freshness; automatic updates using available authorized provider data; access to the Indian Markets section of Market Data. During market hours display latest available data; after close retain latest valid session data; show holidays when verified; identify delayed data and interruptions and last received timestamp. Show N/A or equivalent for unavailable data, not zero. One unavailable index must not hide other available indices. Do not fabricate a chart when data is missing. Protected market information is hidden before authentication. Respect provider coverage, licensing and refresh limits; do not purchase a new paid data subscription solely for this box.
+
+**Future:** NIFTY Financial Services, NIFTY Midcap 100 and INDIA VIX; additional sectoral/derivatives-related indicators; configurable index selection; day high/low, previous closing value display, 52-week high/low, multiple chart timeframes, market breadth, sector heatmaps, advanced market analytics and customizable widgets. The underlying previous close needed to compute changes must still be valid in MVP v1 even though its separate display is deferred.
+
+## 4.3 — Global Markets Box
+
+**Scope: Future.**
+
+**Approved complete design:** A Global Markets box consistent with Indian Markets, containing eight international equity indices: S&P 500, NASDAQ 100, Dow Jones Industrial Average, FTSE 100, DAX, Nikkei 225, Hang Seng and Shanghai Composite. Group separately four additional global indicators: GIFT NIFTY futures, Brent Crude Oil, Gold and USD/INR. Each indicator displays name and geographical region where applicable, latest value with appropriate currency/unit, point or price change and percentage change, mini chart, market session status, timestamp and live/delayed/closed-session/unavailable data status. Determine each market's session independently using its own calendar/time zone. Clicking the box opens Global Markets in Market Data. Future custom indicators and chart timeframes may be supported.
+
+**MVP v1 baseline:** Architecture accommodates a future Global Markets box. Do not implement or display the box, create inactive placeholders, integrate global data solely for it or purchase an additional data subscription. Exact indicator/provider identities, data rights and international calendar coverage shall be verified when the feature is implemented.
+
+## 4.4 — Historical Backtesting Box
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Consolidated historical research statistics and operational monitoring, with navigation to the main Historical Backtesting workspace and supported individual execution details/results.
+
+**MVP v1:** Number of distinct strategies backtested; total, completed, running, queued (where supported), failed and interrupted backtests; running backtest name and configuration summary (including applicable instrument, timeframe and historical period); actual execution progress; latest completed backtest; independent automatic refresh; navigation to dedicated workspace and individual details where supported. Present queued, running, completed, failed, interrupted, cancelled and unknown states as applicable to the authoritative lifecycle. Unknown means current status cannot be verified. Map presentation states without changing previously approved execution semantics. Use measurable progress only; otherwise indicate indeterminate progress. Multiple runs of one strategy must not inflate distinct strategy counts; retries must not incorrectly inflate backtest counts. Incomplete results are not completed results. Opening a box or result never starts execution. Historical simulated profits must not be added to paper trading or actual balances.
+
+**Future:** Latest result financial metrics (net P&L, return, maximum drawdown, profit factor, win rate, trade count), mini equity/drawdown curves, best-performing strategies, performance rankings, comparison summaries, resource usage and execution analytics, customizable statistics and filters, advanced Dashboard controls. Detailed financial analysis remains in the dedicated backtesting workspace subject to its own approved scope.
+
+## 4.5 — Forward Testing Box
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Consolidated overview of strategies evaluated on subsequent market data, emphasizing operational status, duration, simulated trade counts and data interruptions, with Forward Testing distinct from Paper Trading.
+
+**MVP v1:** Distinct strategies forward tested; total, active, completed, interrupted, failed and cancelled tests; active strategy names, instrument and timeframe, commencement date, elapsed duration, simulated trade counts, market data availability, latest completed forward test summary; independent status refresh and navigation to Forward Testing. Presentation states: scheduled, active, waiting for hours/data, paused where supported, completed, interrupted, failed, cancelled and unknown, mapped to authoritative lifecycle without changing its semantics. Open-ended tests display duration rather than invented completion percentages. Multiple tests of a strategy must not inflate distinct strategy count. Identify data gaps and interruptions. No future market data exposed to a forward test. Editing a saved strategy shall not automatically modify a running test. Opening Dashboard shall not start, stop or restart tests; testing continues independently of browser closure/logout, subject to previously approved recovery safeguards.
+
+**Future:** Net simulated P&L summary, mini equity curves, win rate, profit factor, maximum drawdown, advanced financial analytics, comparison against historical backtesting, strategy rankings, customizable statistics/filters and advanced Dashboard execution controls. Detailed analysis is subject to the separate Forward Testing design.
+
+## 4.6 — Paper Trading Box
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Operational and financial overview with the owner's refinement that overall Paper Trading running status must be prominently displayed first, separate from individual strategy states and market data connectivity. The box provides access to the Paper Trading workspace. A running strategy does not imply that orders are executing at that instant.
+
+**MVP v1:** Prominent overall execution status; number of active strategies, open simulated positions, pending simulated orders and completed simulated trades; total net, realized and unrealized simulated P&L; active strategy names and status; market data availability and last received timestamp; essential execution errors and interruptions; independent automatic refresh; navigation. Overall presentation states: Running (confirmed active), Waiting (active operation waiting for market hours or data), Idle (no running activity), Paused (where supported), Stopped (explicitly stopped), Interrupted (unexpected interruption), Failed and Unknown (cannot verify). When individual strategies have different states, show individual states and highlight failures or interruptions alongside the overall status. Map states to authoritative server records without changing existing semantics. A data interruption alone does not establish that execution stopped. Overall running status must reflect actual execution records, not browser activity or connectivity alone.
+
+**Financial safeguards:** Realized P&L represents simulated closed-position profit/loss; unrealized P&L represents simulated open-position valuation using available prices; net P&L accounts for both and applicable simulated transaction costs without double counting. Use consistent reporting periods, scope, valuation rules and cost treatment; precise calculations belong to Paper Trading and Portfolio design portions. Clearly label all figures simulated. Exclude historical backtest and forward test profits from paper trading balances. Counts come from authoritative records. Identify stale prices, unavailable values, errors and interruptions; never replace missing data with zero or present stale valuation as current. Paper Trading and Portfolio financial figures shall be consistent for matching scope and valuation. Dashboard opening never starts, stops or modifies activity. Server-side operations continue independently of logout/closure subject to interruption safeguards. Actual market orders remain prohibited.
+
+**Future:** Individual strategy P&L summaries, mini equity/P&L curves, win rate, profit factor, maximum drawdown, performance ranking, advanced risk/exposure and execution statistics, advanced lifecycle monitoring, customizable statistics/filters and Dashboard trading controls. Detailed order, position and execution controls remain within Paper Trading initially.
+
+## 4.7 — Live Trading Box
+
+**Scope: Future.**
+
+**Approved complete design:** Future actual trading overview with prominent overall execution status (running, waiting, paused, stopped, interrupted, failed or unknown, as applicable), active strategies and individual states, actual positions/exposure, pending/completed/rejected orders, realized/unrealized/net actual P&L, account equity and available funds, used/available margin and utilization, equity/P&L curve, broker authentication/connectivity, market data freshness, risk status/limit violations, reconciliation status, critical errors and direct navigation to Live Trading.
+
+**Future safety boundaries:** Keep actual and simulated figures separate. Stopped strategy does not establish that positions are closed; broker disconnection does not establish that orders are cancelled. Clearly identify unverified exposure, orders and positions; reconcile broker records before safely resuming interrupted trading. Opening Dashboard must never initiate real trading. Emergency stop, order cancellation and position square-off are distinct operations. Detailed controls, financial calculations, regulatory and security requirements await the separate future design; reassess local, cloud or hybrid deployment as approved in 3.13.
+
+**MVP v1 baseline:** Dashboard architecture accommodates a future Live Trading box. No displayed placeholder, actual market orders, Live Trading workspace implementation or additional live trading infrastructure under this decision.
+
+## 4.8 — Portfolio Box
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Financial position overview, distinct in purpose from Paper Trading operational monitoring. Use the same authoritative accounting records and consistent valuations where scope and period match.
+
+**MVP v1:** Initial simulated capital, current portfolio equity, available simulated capital, realized and unrealized P&L, total net P&L, net return percentage, open position count, valuation timestamp/freshness, independent refresh and navigation to Portfolio. Distinguish available capital, equity and allocated capital. Label all financial figures simulated. Exclude historical backtest profits and forward testing research records from paper trading balances. Do not aggregate independently allocated simulated capital as though it were one shared portfolio; exact capital allocation and accounting model belongs to Portion 16. Use authoritative server records and consistent P&L/valuation calculations with Paper Trading. Do not double-deduct transaction costs; identify stale and incomplete valuations, never treat missing values as zero. Actual and simulated capital must never be combined. Clicking opens the workspace without initiating trading.
+
+**Future:** Mini equity curve, capital allocation chart, maximum drawdown, daily/weekly/monthly returns, benchmark comparison, advanced risk-adjusted metrics, sector/instrument exposure, configurable performance periods, advanced risk/allocation analytics, multiple portfolio management and separate actual live trading portfolio overview. Detailed financial calculations and reporting rules remain subject to the respective design portions.
+
+## 4.9 — Dashboard Layout and Arrangement of Boxes
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Fixed logical responsive modular grid with consistent card styling, flexible dimensions and spacing. MVP v1 default arrangement on sufficient desktop workspace width: Indian Markets across the top; Historical Backtesting, Forward Testing and Paper Trading in a row beneath; Portfolio across the bottom. Complete design: Indian and Global Markets side by side; Historical Backtesting and Forward Testing, then Paper Trading and Live Trading in an adaptive two-column activity grid; Portfolio full width beneath. These are logical arrangements, not fixed pixel dimensions. The complete arrangement does not authorize Future implementation.
+
+**MVP v1:** Five active boxes with no blank reserved spaces. Multiple columns on wide screens; two or three columns on laptops as width permits; generally two on tablets; one vertical column on mobile. Adapt to actual workspace width including expanding/collapsing navigation. Consistent spacing, flexible heights and widths, vertical scrolling without unnecessary horizontal page scrolling; readable numbers and mini charts; prominent running states and failures; Light/Dark themes. Resize without reload or interruption of activities. Layout changes never start, stop or modify activities.
+
+**Future:** Manual drag-and-drop rearrangement, box resizing, hide/show options, saved personalized layouts, device-specific layouts and multiple Dashboard configurations. Exact dimensions/breakpoints are implementation details.
+
+## 4.10 — Dashboard Navigation and Box Interactions
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Two-level navigation: box opens its dedicated workspace; individual entries open relevant details where supported. Dashboard is primarily a monitoring/navigation interface, not an execution console.
+
+**MVP v1:** Indian Markets opens Market Data — Indian Markets; Historical Backtesting opens Historical Backtesting; Forward Testing opens Forward Testing; Paper Trading opens Paper Trading; Portfolio opens Portfolio. Supported index links open instrument details/chart; running backtests open execution details, completed backtests saved results, active forward tests monitoring details and paper strategies execution details. Individual links only when destinations exist. Kanasu logo returns to Dashboard; browser Back returns to previous page. Clear interaction cues, mouse/touch/keyboard accessibility, visible focus, distinguish independent links so they do not trigger parent navigation. Protected destinations require authentication; on successful login open the requested supported destination. Retrieve current information on return. Respect unsaved-change safeguards. Server activities continue independently of navigation. No automatic execution; no Dashboard start/stop controls, order submission/cancellation or strategy editing in MVP v1. No inactive or misleading controls for unimplemented features.
+
+**Future:** Global Markets and Live Trading links when implemented; customizable box actions, advanced context menus, execution shortcuts and quick actions, custom navigation preferences, advanced restoration and configurable keyboard shortcuts. Exact routes and supported detail destinations determined against the existing implementation.
+
+## 4.11 — Dashboard Data Refresh and Synchronization
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Independent adaptive automatic refresh, using simple periodic server requests and existing mechanisms where suitable. Approved starting display refresh intervals: Indian indices 5 seconds during market hours; running historical backtest progress 2 seconds; active forward testing status 5 seconds; active paper trading running status 2 seconds; active paper trading P&L 5 seconds; active portfolio valuation 5 seconds; inactive activity statistics 30 seconds. Subject to provider limits and actual performance validation. These intervals govern display, not strategy event processing or order execution frequency.
+
+**MVP v1:** Retrieve current information on opening/returning to Dashboard; independently refresh boxes while visible; suspend unnecessary hidden-tab refreshes; reduce unnecessary refresh after market close; display backtest completion on next update; identify stale data when disconnected and retry with controlled intervals/backoff; refresh immediately upon reconnection; unaffected boxes continue updating; stop protected requests on logout/expiry; manual refresh without entire app reload. Dashboard reads authoritative server records; execution processes remain independent. Refresh must not initiate or repeat execution. Distinguish data timestamp from Dashboard refresh timestamp. Prevent older responses overwriting newer data and duplicate/overlapping requests. Paper Trading and Portfolio use consistent server-side valuation snapshots. Automatic refresh does not extend user inactivity period. Respect provider limits/licensing, avoid unnecessary direct provider requests from individual tabs and mark last-known information stale where current status cannot be verified.
+
+**Future:** Global/Live Trading refresh design, advanced event-driven updates, tick-by-tick visualization, configurable intervals, distributed caching, advanced cross-device synchronization, adaptive performance optimization, latency monitoring and streaming infrastructure. No additional library or paid service selected.
+
+## 4.12 — Dashboard Loading, Empty States and Error Handling
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Reusable independent loading, empty and error states for all boxes and potentially other workspaces. Distinguish loading (local indicator/skeleton), empty (confirmed no records), available (actual current information), refreshing (retain existing valid information), stale (last known with timestamp/warning), partial (valid fields plus unavailable indicators), unavailable (N/A or equivalent), error (explanation/retry where applicable), unknown (unverifiable operational state) and authentication required (hide private data/request login). Zero only when confirmed actual zero.
+
+**MVP v1:** First-time states: Indian Markets — data unavailable or configuration required; Historical Backtesting — no backtests executed; Forward Testing — no tests configured; Paper Trading — no activity yet; Portfolio — no simulated portfolio initialized. Provide navigation to respective implemented workspace. Never create demonstration strategies, trades, balances or fabricated results to fill empty Dashboard. Box failures do not prevent other boxes from working; loading does not unnecessarily block navigation. Failed refresh does not erase previously valid information without explanation. Stale information never presented as current; failures distinct from empty state. Retry retrieves information only and does not restart executions. No passwords, API credentials or sensitive technical details in messages. Important errors remain visible until resolved or appropriately acknowledged. Accessible messages not dependent on colour alone.
+
+**Future:** Advanced loading animation, onboarding, advanced recovery interfaces, diagnostic Dashboard, intelligent automated recovery, comprehensive offline Dashboard and customizable error presentation.
+
+## 4.13 — Dashboard Validation and Regression Testing
+
+**Scope: MVP v1 Partial.**
+
+**Approved design:** Minimum 37 validation scenarios across nine groups, integrated into normal development and regression testing without a separate independent review, testing milestone or additional approval procedure. These are planned validation requirements, not results of completed tests.
+
+**MVP v1 validation scenarios:**
+
+1. Dashboard structure (4): Default opening page; all five approved boxes available; Global Markets and Live Trading absent; no private information before authentication.
+2. Indian Markets (4): Correct approved index values and changes; mini charts accurately reflect available data; correct session status and freshness; unavailable data not represented as zero.
+3. Historical Backtesting (4): Accurate strategy/backtest counts; measurable progress reflects actual execution; completed, failed and interrupted states distinguished; latest completed result links to correct record.
+4. Forward Testing (4): Accurate active/completed counts; correct duration and simulated trade count; data interruptions indicated; statistics separate from paper trading.
+5. Paper Trading (4): Overall running status reflects actual execution; correct strategy/order/position counts; correct realized/unrealized/net P&L; connectivity and execution status separate.
+6. Portfolio (4): Accurate capital/equity/return; financial consistency with Paper Trading; transaction costs not double-counted; historical/forward test profits excluded.
+7. Layout/navigation (4): Responsive desktop/tablet/mobile layout; correct box destinations; supported individual links open correct records; navigation never initiates execution.
+8. Refresh/error handling (5): Approved refresh intervals; older responses cannot overwrite newer; isolated box failures; stale/empty/unavailable/unknown distinctions; protected requests stop after logout/expiry.
+9. Operational continuity (4): Refresh does not duplicate executions; browser closure does not terminate server activity; returning retrieves current status; no actual market orders through Dashboard.
+
+**Testing approach:** Unit tests for statistics/formatting/presentation; integration tests against authoritative records; browser tests for layout/navigation/interactions; negative tests for failures and unauthorized access; regression tests; basic performance tests for refresh load. Use existing tools where suitable and controlled data to avoid unnecessary dependencies on live markets. Verify financial calculations against underlying records, not just matching displayed values; compare Paper Trading and Portfolio for the same scope, period, valuation timestamp and cost treatment. Correct defects affecting approved MVP v1 behaviour.
+
+**Future:** Advanced visual regression infrastructure, comprehensive performance benchmarking, large-scale load/stress testing, advanced accessibility audits, continuous Dashboard performance monitoring, advanced automated monitoring and institutional QA systems.
+
+### Portion 4 — Design references and existing implementation comparison
+
+Research references used for design principles during the decision discussions: QuantConnect research and deployment monitoring; AlgoTest strategy/execution monitoring; TradingView market and strategy presentation; Dhan and Groww market overviews; Moneycontrol and NSE market information; Zerodha Kite and Interactive Brokers portfolio and account summaries; NautilusTrader post-backtest reporting; IBM Carbon and Material Design responsive modular layouts; PatternFly empty/loading states; W3C WCAG 2.2 accessibility; MDN Page Visibility and TanStack Query refresh patterns; Playwright user-facing testing. These are publicly documented reference practices, not a requirement to adopt their software, subscribe to services, reproduce their interfaces or claim conformance. Specific provider data coverage, licensing and implementation compatibility require later verification.
+
+Repository inspection at `9e9ea17adfe112f034e78bbd1e23c00a0683975d` on `kanasu-01/kanasu-trading-system`, branch `m9-v1-research-platform` (source inspection only, not runtime tests):
+
+| Decisions | Existing source evidence | Assessment |
+|---|---|---|
+| 4.1, 4.9, 4.10 | `frontend/src/pages/HomePage.tsx`, `frontend/src/App.tsx`, `frontend/src/components/dashboard/DashboardSection.tsx`, `frontend/src/components/dashboard/MetricCard.tsx` | Root route opens HomePage; responsive navigation cards and reusable section/metric components exist. Current cards link Backtest, Replay, Paper Trading and Portfolio, not the approved monitoring grid. Reuse components; preserve accepted Replay/WFA behaviour and account for their placement separately. |
+| 4.2, 4.3 | `core/market_data/instrument_registry.py`; market-data feed, provider binding and candle store modules in repository tree | Market data foundations exist; approved three-index Dashboard coverage, authorized data rights and mini charts not established. Global box deferred. |
+| 4.4 | `api/routes/research_routes.py`, `core/research/research_job_queue.py`, existing backtest/research APIs | Research progress and queue snapshots exist; cross-activity Dashboard counts, lifecycle mapping and actual progress need verification/integration. Preserve existing semantics and identities. |
+| 4.5 | `frontend/src/App.tsx`, `frontend/src/pages/ReplayPage.tsx`, walk-forward modules present | No dedicated Forward Testing route in inspected App.tsx. Do not assume replay or walk-forward equals approved Forward Testing. Preserve existing semantics. |
+| 4.6 | `frontend/src/pages/PaperTradingPage.tsx`, `api/routes/paper_trading_routes.py`, `api/models/paper_trading_models.py` | Status endpoint, 2-second polling, session identity, CREATED/RUNNING/STOPPED/FAILED states and financial snapshot fields provide reusable foundations. Single-session response is not evidence of multi-strategy aggregate support; overall status and counts must follow approved execution model. |
+| 4.7 | Live Trading outside approved MVP scope | No new implementation authorized. Preserve existing real-order prohibition and verify across relevant paths during development. |
+| 4.8 | `frontend/src/pages/PortfolioPage.tsx`, `core/portfolio/pnl_snapshot.py`; portfolio manager in tree | Portfolio frontend is a placeholder; P&L snapshot fields exist. Integrate only with approved accounting model and consistent valuation scope. |
+| 4.11, 4.12 | `frontend/src/api/apiClient.ts`, `frontend/src/pages/PaperTradingPage.tsx`, `frontend/src/app/AppLayout.tsx` | API errors and polling foundations exist. Independent Dashboard refresh/state handling not established. Current common status literal Connected is not verified connectivity. Replace with actual service status; enforce authentication in accordance with Portion 3. |
+| 4.13 | Existing API, research, market data, portfolio and runtime test paths | Existing test infrastructure available; approved Dashboard-specific validation remains to be implemented and run. |
+
+No framework replacement, new provider, paid service or specific Dashboard refresh library selected. No runtime tests performed. Persistent Project control documents could not be retrieved at the beginning of Portion 4; live canonical design and Global SOP registry were consulted. Global SOP requires separate human approval for staging, commit and push. No earlier portion may be rewritten as part of this append.
+
+### Portion 4 completion status
+
+13 approved decisions: 11 MVP v1 Partial, 2 Future (4.3 and 4.7), 0 fully MVP v1. Design approval complete; publication and implementation separate. After verified append-only publication, cumulative design will comprise 4 of 20 portions and 64 approved decisions (4 MVP v1, 55 MVP v1 Partial, 5 Future). Earlier canonical text shall be preserved byte-for-byte. Next design portion: Market and Instrument Selection.
