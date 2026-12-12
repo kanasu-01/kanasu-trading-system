@@ -249,3 +249,195 @@ Repository inspection baseline: `kanasu-01/kanasu-trading-system`, branch `m9-v1
 ## Planning status
 
 Portion 1 design and scope classification complete. Remaining portions pending. Product design publication and implementation are separate operations. No coding or milestone completion is authorized by this document. Existing milestone status must continue to reflect actual verified implementation.
+
+# Portion 2 — Common Application Interface and Navigation
+
+Design and scope approved in conversation on 12 December 2026. All 19 decisions are classified MVP v1 Partial. The approved research catalogue (20 research categories, 155 individually numbered products, firms and frameworks, plus supporting technologies and standards) is the reference base for ongoing portion-specific study. Research references are not mandatory dependencies or implementation commitments. Proprietary systems are studied only through available public information. The interface previews in the discussion were illustrative, not binding pixel-level designs. Existing approved milestone semantics remain unchanged; in particular, historical replay and walk-forward analysis are not silently redefined as forward testing. No implementation is authorized by this planning record alone.
+
+## 2.1 — Fundamental Application Layout
+
+**Classification: MVP v1 Partial.** Approved Option C — Hybrid Adaptive Workspace.
+
+**MVP v1:** A common application header, collapsible main navigation, central working area, page-specific controls, responsive navigation across supported devices and a basic service status indicator. Global navigation is separate from page-specific actions. Preserve usable working space for charts and tables.
+
+**Future:** Customizable toolbars, user-defined menu arrangements, dockable/detachable panels, multiple panels in a single workspace, saved custom workspace layouts and advanced workspace management.
+
+## 2.2 — Main Navigation Behaviour
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Support expanded (icons and names), compact (icons with accessible labels and tooltips), and hidden navigation modes; allow manual switching among all three. The header menu button remains accessible to reopen hidden navigation. Default to expanded on desktop/laptop-sized windows, compact on tablet-sized windows, and hidden on smartphone-sized windows. Adapt to available window width, not merely device identity.
+
+**Future:** User-defined default mode, remembering the preferred mode across sessions, device-specific navigation preferences, customizable icons and menu ordering.
+
+## 2.3 — Organization of Main Navigation
+
+**Classification: MVP v1 Partial.** Approved Option C — Hybrid Navigation.
+
+**MVP v1:** Logically group related navigation items while making Historical Backtesting, Forward Testing and Paper Trading directly accessible whenever main navigation is open. Highlight the active page, maintain consistent organization across devices and display only available functionalities. Avoid unnecessary nesting and inactive future features.
+
+**Future:** User-customizable arrangements, favourites/pinned items, recently visited pages, personalized shortcuts and advanced navigation search.
+
+## 2.4 — Common Application Header
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** A consistent compact responsive header containing navigation toggle, Kanasu name/logo (identity and shortcut to Dashboard), theme toggle, Settings access, and account access for login/logout/account information as applicable. Frequently used global controls remain directly accessible; page-specific controls stay within their workspaces. Future features shall not appear as unnecessary inactive controls. Detailed identity, account and theme design is addressed in relevant decisions and portions.
+
+**Future:** Application-wide global search across instruments, strategies, reports and functionalities; notification centre; full-screen mode; customizable toolbar.
+
+## 2.5 — Common Workspace Structure
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Consistent reusable workspace structure supporting title, workspace-specific actions, secondary navigation where needed, responsive content area (forms, charts, tables and results), and basic activity status and error information. Use only applicable elements; simple pages remain simple. Changing sections or workspaces must not unintentionally restart a test, submit an order or discard unsaved inputs without warning.
+
+**Future:** Custom workspace arrangements, custom toolbars, multiple simultaneous panels, resizable/detachable panels and saved workspace templates.
+
+## 2.6 — Application Appearance and Theme
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Light, Dark and System themes; System follows device preference and is default on first access. Switch through the common header and remember selected theme within the browser. Maintain consistent appearance across pages, charts and tables, adequate contrast, and consistent profit/loss/warning/error colours supported by labels or symbols. Theme changes must not reload the application, discard inputs or interrupt ongoing activities.
+
+**Future:** Additional themes, custom colour schemes, cross-device theme synchronization, independent chart/workspace themes, dedicated high-contrast themes and customizable financial colour conventions. Final palette and branding remain to be determined.
+
+## 2.7 — Common Application Status Bar
+
+**Classification: MVP v1 Partial.** Implements the presentation of the minimum status information approved in 1.18.
+
+**MVP v1:** Common bottom status bar visible across workspaces, detailed on larger screens and compact with expandable details on smaller screens. Report actual server connectivity (connected/disconnected/reconnecting), market data connectivity (connected/interrupted/delayed/unavailable), last received data timestamp, and essential Historical Backtesting, Forward Testing and Paper Trading activity states. Show errors clearly. If unreachable, report unverifiable current activity as Unknown rather than stopped. Do not use colour alone or misrepresent stale information as current.
+
+**Future:** Customizable status bar, network latency measurements, database/individual service monitoring, advanced activity monitoring, detailed performance metrics and advanced diagnostics/recovery controls.
+
+## 2.8 — Navigation and Unsaved Changes
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Detect unsaved changes and indicate them. Navigate immediately when no changes would be lost. Before navigation that would lose changes, offer Save and continue (only after successful save), Discard and continue, or Stay on this page. Failed saving preserves inputs and displays error without navigating. Use browser refresh/closure warnings where supported; they cannot guarantee recovery after unexpected shutdown. Protect against conflicting saved modifications consistent with 1.15. Allow navigation during server-side activities without interruption. Saving a configuration must not automatically start a test, activate a strategy or submit an order.
+
+**Future:** Automatic draft saving, recovery of unsaved drafts after failure, configurable autosave preferences, configuration version history, cross-device draft synchronization and advanced conflict comparison/resolution.
+
+## 2.9 — Common Notifications, Confirmations and Error Messages
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Reusable components for temporary success feedback (only after actual success, sufficient reading time), contextual information, field-specific validation until corrected, prominent warnings while attention is required, persistent errors with corrective action where possible, explicit confirmations for destructive/consequential actions, and processing/progress indicators. Show actual progress when measurable; otherwise use indeterminate processing without fabricated percentages. Use understandable language, labels in addition to colour, and useful basic diagnostics without exposing secrets. Important errors must not automatically disappear. Avoid unnecessary confirmations for routine actions. Never present failures as completed successfully.
+
+**Future:** Central notification centre, searchable notification history, notification preferences, email/SMS/push notifications, audible alerts and advanced diagnostic reporting. Portion 18 addresses detailed alerting functionality.
+
+## 2.10 — Common Behaviour of Tables and Data Grids
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Reusable table structure; sorting, searching and filtering where applicable; pagination for large datasets; responsive tables with local horizontal scrolling when required; basic row inspection where applicable; record counts and appropriate totals; CSV export for relevant records; accessible headers and controls; loading, empty and failure states. Sorting/filtering applies to the intended dataset, not just the current visible page. Filtering does not alter stored records. Totals identify whether they cover all or filtered records. Missing values are not zero; dates, currencies, quantities and precision remain consistent. CSV export identifies the dataset and respects selected export scope.
+
+**Future:** Customizable columns, multi-condition filters, grouping/pivots, resizable/pinnable columns, bulk editing/advanced selection, calculated columns, Excel/PDF export and saved table preferences/layouts. Library selection remains open pending implementation assessment.
+
+## 2.11 — Common Chart Behaviour and Interaction
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Reusable responsive, theme-compatible chart structure; zooming, horizontal scrolling, crosshairs/tooltips, reset view, basic legends and series visibility controls, mouse and touchscreen interaction, accessible underlying numerical data, accurate axis labels/timestamps/units, and loading/empty states. Chart values match corresponding stored numerical records; missing data is not fabricated. Identify stale, delayed and incomplete data. Chart viewing actions do not change source data or strategy results. Future information is never exposed during historical replay.
+
+**Future:** Customizable chart layouts, advanced drawing tools, custom annotations, synchronized multiple charts, simultaneous chart panels, advanced keyboard shortcuts, independent chart themes, chart image/PDF exports and advanced scale customization. Detailed market charts, indicators, drawing tools and library selection are addressed under Portion 7.
+
+## 2.12 — Common Input Forms and Data Validation
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Reusable form components, clear labels and mandatory field indicators, appropriate controls, visible appropriate defaults, contextual instructions/units, basic dependent fields, logical grouping, frontend and server-side validation, contextual error messages, responsive keyboard-accessible controls, duplicate submission protection and reset to defaults where applicable. Server validation is authoritative; respect instrument-specific quantity, price, lot, tick and precision constraints. Missing input is not silently zero. Invalid input cannot initiate an activity. Failed submission preserves inputs; repeated clicks or network retries must not create duplicate runs/orders. Defaults must not silently change saved strategies. Saving, resetting or validating cannot initiate execution automatically. Detailed parameter rules are finalized in their respective portions.
+
+**Future:** Customizable forms, personalized input preferences, advanced mathematical expression inputs, user-defined presets, advanced dynamic form builders, intelligent recommendations, AI-assisted configuration, advanced shortcuts, bulk editing and custom default profiles.
+
+## 2.13 — Common Search and Instrument Selection
+
+**Classification: MVP v1 Partial.** Workspace-specific search, not global search.
+
+**MVP v1:** Reusable search/selection components, partial-text and case-insensitive matching, name/symbol search where applicable, suggestions while typing, basic category filters, single/multiple selection where required, clear selection indicators and clearing controls, responsive keyboard-accessible operation, and loading/no-match/failure distinctions. Distinguish identical symbols across exchanges; identify derivative expiry, strike and option type as applicable. Expired instruments remain searchable for historical research where data exists but must not be shown as currently tradable. Search respects workspace/data availability. Selection must not start a test or place an order. Search failure is not an empty result. Detailed instrument coverage/catalogue is determined under Portion 5.
+
+**Future:** Global search, fuzzy search, natural-language search, advanced compound filters, saved searches, recent searches, favourites/frequently used instruments and AI-assisted discovery.
+
+## 2.14 — Responsive Design and Screen Space Management
+
+**Classification: MVP v1 Partial.** Extends 1.2, 2.1 and 2.2.
+
+**MVP v1:** One responsive browser application across desktop, laptop, tablet and smartphone. Adapt navigation, forms, cards, charts, tables, dialogs, status bar and action controls to window width; support portrait and landscape, mouse, keyboard and touch. Preserve inputs during resizing/rotation; avoid unnecessary page-wide horizontal scrolling, allow local scrolling for wide tables/charts. Essential functionality and financial information remain accessible on smaller screens. Resizing cannot interrupt server-side activities. Test representative screen sizes. Exact breakpoints determined from implementation assessment.
+
+**Future:** Dedicated native Android/iOS apps if required, multi-monitor management, customizable responsive layouts, specialized foldable layouts, advanced gestures, saved device-specific workspaces and advanced device-specific optimization.
+
+## 2.15 — Accessibility and Ease of Use
+
+**Classification: MVP v1 Partial.** WCAG 2.2 Level AA is the guiding accessibility standard; full conformance is not claimed without verification.
+
+**MVP v1:** Basic keyboard navigation and visible focus, readable text and adequate contrast, browser zoom/text enlargement, sufficiently sized and spaced touch controls, meaningful labels/tooltips, basic screen-reader compatibility, consistent financial terminology, signs/labels rather than colour alone, and basic accessibility testing as part of normal development. Apply relevant WCAG requirements (including ordinary text 4.5:1 and large text 3:1 contrast, subject to defined exceptions). Do not create a separate accessibility milestone solely for these baseline practices.
+
+**Future:** Custom keyboard shortcuts, advanced command system, dedicated high-contrast themes, custom font/text-size preferences, gestures, guided tutorials, enhanced accessible chart exploration, multilingual interface, accessibility profiles and comprehensive formal accessibility audit.
+
+## 2.16 — Browser Navigation, Page Addresses and Direct Access
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Unique addresses for major workspaces, direct links to saved strategies/results, browser Back/Forward and bookmarking, descriptive tab titles, safe refresh retrieving saved information, independent tab views, authentication and authorization checks, appropriate invalid-page/missing-record/denied-access messages. Protected direct access requests authentication before access; knowing a URL does not authorize access. No passwords, keys or tokens in URLs. All records private. Opening/refreshing/bookmarking must not start tests or orders; respect 2.8 unsaved-change protection and preserve server activities when refreshing/closing. Exact routing structure is determined after assessing implementation.
+
+**Future:** URLs preserving advanced workspace layouts, chart positions/filters, app-level navigation history, internal bookmarks, personalized shortcuts, complete temporary workspace restoration, controlled sharing with other users and advanced history management.
+
+## 2.17 — Financial Information Display Standards
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Common formatting, Indian numbering conventions for Indian information (e.g. ₹1,00,000.00), accurate currency symbols/units, instrument-appropriate precision, consistent dates (e.g. 11 Dec 2026) and time (24-hour, e.g. 15:30:00 IST); IST default for Indian-market activity, correct time-zone context internationally. Explicit positive/negative values, zero distinct from N/A, consistent terminology and clear simulation labels. Distinguish gross/net and realized/unrealized P&L, capital, equity, return relative to identified basis, and drawdown from preceding equity peak. Distinguish recorded market data, simulated historical results, forward tests on newly arriving data and paper orders/positions/P&L. Never present simulated transactions or profits as actual earnings. Display rounding does not affect underlying calculations; do not confuse currency, index points, quantity or percentage; no silent conversion; consistent financial totals; identify incomplete, estimated and stale information. Display agrees with stored records; colours supplement signs and labels. Exact calculation/accounting definitions remain to be finalized in relevant portions.
+
+**Future:** Custom number formats, international numbering preferences, multi-currency reporting/conversion, display precision preferences, user-configurable time zones, custom financial colours, advanced display customization, personalized reporting formats and custom report templates.
+
+## 2.18 — Interface Performance and Loading Behaviour
+
+**Classification: MVP v1 Partial.** Extends 1.8 and 1.16.
+
+**MVP v1:** Progressive loading of essential interface and workspace-specific information, manageable retrieval of large datasets, responsive interface during server activities, workspace-specific loading indicators, measurable actual progress or indeterminate processing, distinct loading/empty/error states, safe retry and basic performance testing. Unrelated workspaces remain usable subject to legitimate safety/resource constraints; slow connectivity does not lose saved data; avoid unnecessary duplicate requests; stale responses cannot overwrite newer selections; retries must not duplicate runs/orders; optimization must not undermine calculation accuracy or integrity. Google's 200 ms INP benchmark is a guiding target for ordinary frontend interactions, not a guarantee for financial calculations or API requests. Processing targets are determined later based on workloads and hosting.
+
+**Future:** Predictive preloading, advanced optimization, intelligent background caching, distributed high-performance computation, estimated completion times, advanced performance dashboards, advanced automatic retry/recovery policies and continuous performance benchmarking.
+
+## 2.19 — Main Navigation Menu Contents
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Nine proposed main destinations subject to approved functionality and availability, with consistent naming/order and logical grouping. Home: Dashboard. Preparation: Market Data, Strategies. Primary Activities: Historical Backtesting, Forward Testing, Paper Trading. Analysis: Portfolio, Reports. System: Settings. The three primary activities are directly accessible. Show only implemented and available functionality; no live trading menu.
+
+Related functions initially reside in parent workspaces: instrument selection in Market Data and relevant activity workspaces; charts in relevant workspaces; strategy creation/editing in Strategies; backtest configuration/history/results in Historical Backtesting; forward monitoring in Forward Testing; simulated orders in Paper Trading; simulated positions in Paper Trading/Portfolio; trade history in Reports and relevant activity workspaces; connections in Settings/Market Data; account management through account controls/Settings. Detailed secondary navigation is determined in respective portions. Approval of the menu does not approve additional Portfolio, Reports or other functional requirements. Preserve previously approved replay and WFA semantics; their placement is considered in the relevant portions.
+
+**Future:** Dedicated advanced charting, strategy optimization, advanced market scanners, dedicated risk management, notification centre and custom menu arrangements.
+
+## Portion 2 — Existing implementation comparison (planning evidence)
+
+Read-only source comparison against `kanasu-01/kanasu-trading-system`, development branch `m9-v1-research-platform`, commit `44bcbe2d1dd7f4245ea7eb92effc03d0592ab1e1` (the published Portion 1 commit). No code changes, deployment inspection or runtime tests performed for this comparison. Findings are not implementation acceptance results; unverified behaviours require verification before a gap can be closed. Preserve the approved earlier milestone behaviour while reusing existing components. The gap disposition is planning guidance, not a new approved technical design or authorization to implement.
+
+Existing frontend stack is React, TypeScript, Vite, Tailwind CSS, React Router, Radix Select, Lightweight Charts and Vitest. Retain and evaluate existing foundations before considering replacement. No new dependencies selected.
+
+| Decision | Existing source evidence | MVP v1 planning disposition |
+|---|---|---|
+| 2.1 | AppLayout has a common header, horizontal navbar, runtime sidebar and scrollable content | Reuse shell and adapt to hybrid workspace |
+| 2.2 | Responsive wrapping navbar; no three-mode toggle in inspected layout | Add missing modes and width-based defaults |
+| 2.3 | NavLink highlights active page; menu is flat | Reorganize into approved groups; preserve relevant existing routes |
+| 2.4 | Header displays identity and navbar only | Add required global controls when their related features are available |
+| 2.5 | AppLayout, DashboardSection, MetricCard and page-local controls exist | Reuse shared components; verify navigation safety and standardize applicable structure |
+| 2.6 | Fixed dark styles in index.css, AppLayout and chart creator; chartTheme.ts empty | Establish shared theme handling, persistence and chart compatibility |
+| 2.7 | Layout displays static Connected text; PaperTradingPage has actual page-local status handling | Replace static status with verified global indicators; reuse runtime status where suitable |
+| 2.8 | Editable page-local state exists; no common unsaved-change mechanism shown by inspected routes/layout | Verify persistence/conflict safeguards and introduce common protection |
+| 2.9 | Page-local loading, alert/status messages and API error type exist; paper failures displayed | Reuse actual states and error handling; standardize messaging and confirmations |
+| 2.10 | Backtest result tables, sticky equity headers, overflow and empty states exist | Reuse table data/formatting; add applicable shared search/filter/sort/pagination/export/inspection |
+| 2.11 | Lightweight Charts replay candlesticks, SMAs, trade markers/zones and cursor-bounded candles; backtest equity displayed as a table | Reuse chart engine; verify interactions, responsive sizing and replay leakage safeguards; add missing common features |
+| 2.12 | Backtest selects, labels, numeric/date inputs, client validation and busy button; paper lifecycle controls | Reuse; verify server validation, retry/idempotency and add shared form behaviours |
+| 2.13 | Configuration dropdowns in BacktestPage/PaperTradingPage | Extend to applicable searchable selectors; instrument identity and history rules require later study |
+| 2.14 | Breakpoint-based grids, wrapping controls, scrollable content and narrow-screen layout | Retain responsive groundwork; verify charts, touch, portrait/landscape and state preservation |
+| 2.15 | Some labels, alert/status roles and Radix controls exist; home cards use click handlers | Verify keyboard operation, semantics, contrast, focus, target sizes and assistive technology support |
+| 2.16 | BrowserRouter and routes for Home, Backtest, Replay, Paper and Portfolio exist | Reuse routing; verify deep-link hosting, security, saved-record routes, titles and error handling |
+| 2.17 | en-IN number formatting, percentages, timezone conversion and separate P&L fields exist; page-specific formatting and raw timestamps remain | Standardize shared display conventions without altering approved calculations |
+| 2.18 | Async backtest API call, paper polling/status refresh, loading states, busy controls and error handling exist | Verify server-side persistence, request races, safe retry and responsiveness; avoid claiming background durability from frontend alone |
+| 2.19 | Current destinations Home, Backtest, Replay, Paper Trading, Portfolio; Portfolio is a placeholder | Align with approved conditional menu; preserve replay semantics; determine remaining destinations through respective portions |
+
+Source references (all pinned to the comparison commit): `frontend/src/App.tsx`, `frontend/src/main.tsx`, `frontend/src/app/AppLayout.tsx`, `frontend/src/app/AppNavbar.tsx`, `frontend/src/index.css`, `frontend/package.json`, `frontend/src/pages/HomePage.tsx`, `BacktestPage.tsx`, `ReplayPage.tsx`, `PaperTradingPage.tsx`, `PortfolioPage.tsx` (under `frontend/src/pages/`), `frontend/src/chart/core/createChart.ts`, `frontend/src/chart/core/chartTheme.ts`, `frontend/src/components/CandleChart.tsx`, `frontend/src/PerformancePanel.tsx`, `frontend/src/api/apiClient.ts`, `frontend/tests/BacktestPage.states.test.tsx`, `frontend/tests/PaperTradingPage.states.test.tsx`.
+
+## Planning status — Portion 2
+
+Portions 1 and 2 design and scope classification complete. Portion 2 contains 19 MVP v1 Partial decisions; combined totals are 37 decisions: 4 MVP v1, 30 MVP v1 Partial and 3 Future. Subsequent portions remain pending. Publication and implementation are separate operations. No coding or milestone completion is authorized by this record. Existing milestone status must continue to reflect actual verified implementation.
