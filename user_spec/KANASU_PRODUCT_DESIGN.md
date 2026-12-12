@@ -441,3 +441,178 @@ Source references (all pinned to the comparison commit): `frontend/src/App.tsx`,
 ## Planning status — Portion 2
 
 Portions 1 and 2 design and scope classification complete. Portion 2 contains 19 MVP v1 Partial decisions; combined totals are 37 decisions: 4 MVP v1, 30 MVP v1 Partial and 3 Future. Subsequent portions remain pending. Publication and implementation are separate operations. No coding or milestone completion is authorized by this record. Existing milestone status must continue to reflect actual verified implementation.
+
+# Portion 3 — Login, Authentication and Account Management
+
+**Design status:** All 14 decisions approved by the owner. Publication pending until separately authorized. Implementation is outside this design exercise.
+
+**Scope:** Browser-based, single-user trading research and simulation application. Historical backtesting, forward testing and paper trading only; no actual market orders in MVP v1. All 14 decisions below are classified MVP v1 Partial. Earlier approved portions remain unchanged, including Decisions 1.3, 1.12–1.16, 2.4, 2.8 and 2.16. The Future classification does not assign a release version.
+
+## 3.1 — User Account Model and Access Permissions
+
+**Scope: MVP v1 Partial**
+
+**Approved design:** A single secured owner account without public registration. Opening the application, viewing a basic unprotected welcome Dashboard and changing the application theme are available before login. Personal Dashboard information, market data management, strategies, historical backtesting, forward testing, paper trading, portfolio, reports, broker/API configuration and account management require authentication. Available functionality remains subject to its own authorization and safety requirements.
+
+**MVP v1:** Single secured owner account; secure initial administrative account creation; basic unauthenticated access; authentication for private data and functional workspaces; server-side authorization of every protected request; no public account creation. No default or hardcoded password. Do not deliver private financial information to unauthenticated clients. Hiding frontend controls does not constitute security. New functionality is protected by default unless expressly designated public. Authentication must not automatically start trading or testing; logout must not interrupt server-side activities.
+
+**Future:** Multiple accounts, public registration, dedicated guest/demo accounts, user-specific permissions, role-based access and institutional team management.
+
+## 3.2 — Login and Authentication Method
+
+**Scope: MVP v1 Partial**
+
+**Approved design:** Option A: username and password only, conditional on a suitably secured private deployment. No mandatory MFA for MVP v1. Reassess authentication security if deployment becomes publicly accessible; see revised Decision 3.13. Do not assume a single account or an obscure URL establishes private deployment.
+
+**MVP v1:** Secure server-side credential verification, username/password form, password visibility toggle, password manager compatibility, protection against repeated failed attempts, persistent sessions and clear generic login failures. HTTPS for network-based authentication and authenticated communication. No plaintext password storage, passwords in URLs or logs, or disclosure of whether a username exists. Successful login opens the originally requested valid protected workspace; it never starts trading or testing.
+
+**Future:** Authenticator-app MFA, other MFA methods, passkeys, external identity providers, supported biometric authenticators, physical security keys, risk-based authentication, advanced trusted-device management and suspicious-login notifications.
+
+## 3.3 — Password Requirements and Protection
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Minimum 15 characters, support a maximum length of at least 64 characters, permit uppercase/lowercase letters, numbers, special characters, spaces and passphrases without mandatory character-composition rules. Reject common and compromised passwords. Do not require periodic changes absent compromise. Support password managers, copy/paste and visibility toggle; hide passwords by default. Change-password interface requests current password, new password and confirmation; verify existing password and enforce the approved policy. Use modern adaptive password hashing, preferably Argon2id, with unique random salts; plaintext passwords must not be recoverable from hashes. Never store passwords in GitHub, source code, browser storage, application logs or URLs. Successful password change invalidates all existing sessions and requires fresh login. Ongoing server-side activities continue.
+
+**Future:** Advanced password policy customization, enterprise policies, continuous credential exposure monitoring, advanced credential management and password strength visualization, integrated password generation and passwordless authentication.
+
+## 3.4 — Initial Account Creation and Password Recovery
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Secure authorized administrative procedure creates the sole account at initial deployment, setting a username and policy-compliant password and storing only the password hash. No public registration. Restart, update or redeployment shall not recreate the account or reset its password. Forgotten password recovery is performed through independently authorized secure server administration; replace the hash, invalidate all prior sessions and require fresh login. No default or temporary hardcoded password; no passwords in GitHub, command history, deployment logs or source code. Creation/recovery must not be publicly accessible. Preserve saved configurations, strategies, trading records and results, and do not interrupt ongoing server activities merely because a password is reset. Document and test both administrative procedures before operational use.
+
+**Future:** Public registration, self-service password recovery, email recovery links, SMS recovery, offline recovery codes, external identity-provider recovery and dedicated account administration interface.
+
+## 3.5 — Login Session Duration and Persistence
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Restore valid sessions after browser closure, device restart and application server restart. Separate sessions for distinct browsers/devices. Maximum absolute duration of 30 days since authentication, regardless of usage; expire after seven consecutive days of user inactivity. Background requests, automatic market data refresh and server-side activities do not count as user interaction. Server enforces expiry and invalidation; manual logout invalidates the current session, password change/recovery invalidates all sessions, and suspected compromise invalidates affected sessions. Use securely generated session identifiers and appropriately configured Secure, HttpOnly and SameSite browser authentication cookies; protect authenticated operations against cross-site request forgery. Invalidated or expired sessions cannot be reused. Reauthenticate when required without deleting saved information, stopping ongoing activities or automatically repeating execution operations. Limits are Kanasu-specific decisions conditional on the approved secured private deployment.
+
+**Future:** Configurable session duration, trusted-device management, risk-based expiry, device/session dashboard, remote logout from selected devices, advanced suspicious-session detection and session security analytics.
+
+## 3.6 — Login Interface and Authentication Workflow
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Simple consistent responsive login dialog, adapting to full-screen presentation on smaller devices where necessary. Valid session restores authenticated access automatically; otherwise open unprotected Unified Dashboard. Header Login control and selection of protected workspaces invoke a dismissible prompt. Success opens the originally requested valid internal destination. Generic incorrect-credentials messages, distinguish connection failures, allow cancel/retry and communicate login restriction periods. Cancellation leaves the user in an available unprotected workspace. Expiry requires reauthentication for protected access. Support keyboard operation, password managers, credential pasting and hidden-by-default passwords with visibility toggle. Prevent duplicate login submissions; do not display protected information before authentication. Restrict post-login redirects to valid internal destinations. Preserve eligible non-sensitive unsaved inputs where safely possible; never automatically initiate backtests, forward tests or simulated orders. Kanasu and broker authentication remain separate.
+
+**Future:** Custom login appearance, external identity providers, account switching, advanced login history/security notifications, passwordless interface and advanced post-login workspace restoration.
+
+## 3.7 — Logout Behaviour and Session Termination
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Logout through common account controls with confirmation dialog explaining that ongoing server-side activities continue. Apply approved Save/Discard/Stay behaviour to unsaved changes. Server invalidates current session; all shared-session browser tabs lose access and remove protected information. Independently authenticated devices remain authenticated until their own expiry/invalidation. Clear sensitive browser data appropriately; browser Back must not restore protected access. If server logout cannot be confirmed due to connection failure, hide private information and clearly indicate that termination is unconfirmed. On confirmed logout return to unprotected Unified Dashboard. Preserve saved strategies, trading records and theme preference. Historical backtests continue until completion; forward testing, paper trading and market data collection continue according to configuration. Broker connections remain governed by their own rules. Logout never automatically stops, cancels or closes activities; explicit activity Stop controls are used for that purpose.
+
+**Future:** Selected remote-device logout, configurable logout preferences, logout from all devices through account interface, advanced session dashboard/history, custom post-logout destinations and configurable activity shutdown workflows.
+
+## 3.8 — Protection Against Unauthorized Login Attempts
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Server-side failed-attempt tracking and progressive restriction policy for consecutive failures: attempts 1–4 allow another attempt; after 5 wait 30 seconds; after 6 wait 1 minute; after 7 wait 2 minutes; after 8 wait 5 minutes; after 9 wait 15 minutes; after each of attempts 10–19 wait 30 minutes; after 20 require authorized administrative recovery. Successful login resets the counter. Attempts made during restriction periods do not extend the restriction indefinitely. Enforce restrictions across devices/network addresses and preserve them through browser refresh, additional tabs and server restarts. Generic failure messages must not disclose account existence. Record successes and failures securely, without passwords or session credentials. Authorized administrative recovery remains available. Failed attempts alone must not interrupt valid existing sessions or server-side activities. No CAPTCHA service, external security subscription or sophisticated threat detection required for MVP v1.
+
+**Future:** Advanced threat detection, risk-based restrictions, intelligent bot detection, advanced automated recovery, security monitoring dashboard, email/mobile alerts and geographical anomaly detection.
+
+## 3.9 — Account Management Interface
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Minimal Account Overview and Security section accessible through common header after authentication. Show actual account username, type/status, current authentication method, last successful login, password last changed, current session expiry information (including applicable inactivity limit) and simulation-only context; provide change-password and logout controls and application settings shortcut. Do not collect unnecessary phone number, email, date of birth, residential address or other personal information. Never display passwords, hashes or session identifiers. Verify current password before changing it and invalidate all sessions after successful change. Use actual server records; viewing account or changing password does not interrupt server-side activities. Manage broker and market data provider credentials separately under connection settings. Responsive interface.
+
+**Future:** Editing username in UI, profile picture, personal contact information, advanced profile management, active-device/session dashboard, detailed login history, MFA/passkey management, remote device management, account deletion interface and multiple-account management.
+
+## 3.10 — Authentication Expiry During Active Usage
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Display advance warning five minutes before known expiry wherever possible, allowing save or reauthentication. Warning does not itself extend validity. Server-enforced expiry immediately restricts access and hides private data. Temporarily retain eligible unsaved inputs where secure; successful reauthentication restores requested workspace and eligible inputs, refreshes actual server activity status and retrieves current saved data with approved conflict handling. Failed authentication continues to restrict access; dismissal returns to unprotected Dashboard. Do not retain passwords, API keys or sensitive credentials as recoverable form inputs; do not expose unsaved inputs to unauthenticated users or insecure persistent browser storage. If safe retention is impossible, communicate the limitation. Existing backtests, forward tests and paper trading continue; saved records remain intact. Rejected execution requests require explicit resubmission after login; uncertain outcomes require server-status verification before another submission. No automatic resubmission or duplicate execution.
+
+**Future:** Custom warning intervals, advanced authentication, complete workspace restoration, secure persistent draft recovery, cross-device recovery and advanced interruption recovery tools.
+
+## 3.11 — Kanasu Authentication and Broker Authentication
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Independent owner and provider authentication systems. Login to Kanasu does not automatically authenticate the broker; Kanasu logout does not automatically disconnect the broker; broker expiry does not log owner out of Kanasu. Broker-independent functionality remains available, including backtesting saved historical data. Show actual provider authentication status to authenticated owner and distinguish it from connectivity and data freshness. Reauthenticate using officially supported provider mechanisms; successful reauthentication restores authorized data access subject to actual connectivity. Manual provider disconnection stops using that connection without deleting saved data. Keep passwords separate; securely manage server-side API secrets and tokens, never expose in GitHub, browser storage, logs or unprotected interfaces. Use market-data-only permissions where supported; even if provider credentials have trading permissions, enforce server-side prohibition of actual market order submission. Never bypass broker security. Detailed interruption handling for forward and paper trading is decided in their own portions.
+
+**Future:** Advanced centralized credential management and rotation, proactive expiry notifications, automated renewal where officially supported, advanced provider account management and live trading subject to separate approval.
+
+## 3.12 — Security Activity Records and Audit Trail
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Record successful and failed login, temporary restriction, administrative unlock, manual logout, session expiry/invalidation, unauthorized protected access, password change, administrative recovery, initial account creation, broker credential configuration changes and broker authentication failures. Routine navigation, chart interactions and ordinary authenticated requests need not be security events. Each record contains relevant event type, server-generated timestamp, associated account reference where applicable, outcome and necessary diagnostics. Server-side records available through authorized administration only; preserve across restart/update/logout/password recovery. Default retention 180 days subject to applicable legal and deployment requirements; automatic retention management and controlled storage growth. Protect from unauthorized access, alteration and deletion; ordinary application interfaces cannot modify records. Never include passwords, hashes, API secrets, tokens or session credentials. Avoid unnecessary personal data. Detect recording failures and prevent repeated unauthorized requests from exhausting storage. Separate security records from trading history and performance reports; avoid unnecessary interference with testing and simulated trading activities.
+
+**Future:** Graphical security dashboard, advanced analytics and automated suspicious-activity detection, real-time monitoring, configurable retention, security record search/filter/export, email/mobile alerts and centralized security monitoring integrations.
+
+## 3.13 — Private Deployment and Secure Application Access
+
+**Scope: MVP v1 Partial**
+
+**Approved revised design:** Do not introduce dedicated VPN infrastructure, private access gateways or advanced network security management in MVP v1. Reassess local, cloud or hybrid deployment architecture and additional access infrastructure when live trading is considered. No particular additional security service, subscription or hosting architecture is selected now. This revised decision supersedes the earlier unapproved proposal to require dedicated restricted-access infrastructure in MVP v1. The approved password-only condition from 3.2 remains: a suitably secured private deployment is necessary; if publicly accessible with sensitive broker credentials, reassess that condition before operational use. A local-only deployment is an available option to limit public exposure. A single user or private GitHub repository is not itself private deployment.
+
+**MVP v1:** Username/password authentication, HTTPS for network-based access, secure credential storage, server-side authorization, basic database and server protection, secure administrative access. Development/test environments must be appropriately secured; avoid sensitive production broker credentials in publicly exposed password-only testing environments. Verify applicable deployment security before operational use.
+
+**Future:** Dedicated VPN, private gateways, advanced network/device security management, reassessment of local/cloud/hybrid architecture and additional live-trading security infrastructure.
+
+## 3.14 — Authentication and Security Validation
+
+**Scope: MVP v1 Partial**
+
+**Approved design and MVP v1:** Incorporate essential security validation into normal implementation and regression testing using existing suitable tools. Unit, integration, browser, negative, regression and deployment tests. Use controlled test clocks or equivalent for session expiry and restriction periods; test credentials instead of sensitive production credentials. Correct security defects affecting MVP v1. No additional mandatory independent review, separate security milestone or separate approval procedure solely for these tests. No formal certification required.
+
+Minimum approved validation scenarios (the enumerated list contains 28 scenarios; the conversational caption stated 27 in error; no scenario is removed):
+
+1. Correct credentials allow login.
+2. Incorrect credentials are rejected.
+3. Public account registration is unavailable.
+4. Unauthorized access to protected data and operations is blocked.
+5. Approved password requirements are enforced.
+6. Passwords are securely hashed.
+7. Password change and administrative recovery work correctly.
+8. Passwords and secrets do not appear in logs.
+9. Valid sessions survive browser and server restarts.
+10. 30-day maximum session duration is enforced.
+11. Seven-day inactivity expiry is enforced.
+12. Logout invalidates current session across shared tabs.
+13. Password changes invalidate all sessions.
+14. Progressive login restrictions work correctly.
+15. Restrictions cannot be bypassed through another browser or server restart.
+16. Authorized administrative recovery works.
+17. Logout does not interrupt running backtests.
+18. Session expiry does not interrupt forward testing or paper trading.
+19. Reauthentication does not duplicate execution requests.
+20. Saved information remains intact following password recovery.
+21. Broker authentication remains independent of Kanasu authentication.
+22. Provider credentials remain protected.
+23. Expired provider credentials are handled correctly.
+24. Actual market order submission is prohibited.
+25. Required security events are recorded.
+26. Security records contain no sensitive credentials.
+27. Approved retention policy works correctly.
+28. Essential deployment security requirements are verified.
+
+**Future:** Comprehensive penetration testing programme, advanced automated vulnerability scanning infrastructure, institutional compliance programmes, dedicated security testing environments, continuous monitoring infrastructure and formal external security certification. Expand testing when live trading or further functionality is introduced.
+
+### Portion 3 — Existing implementation comparison (design-stage observation)
+
+Repository: `kanasu-01/kanasu-trading-system`; development branch `m9-v1-research-platform`; inspected commit `a52cfe9bebf064f3423318c2596e8cb19f205abc`.
+
+| Area | Existing evidence and gap |
+|---|---|
+| Owner authentication, account, password and session functionality (3.1–3.10) | `frontend/src/App.tsx` declares direct routes without visible authentication guards; `api/main.py` mounts backtest, paper and research routers without visible global authorization enforcement. Inspected routers do not establish the approved owner authentication. Required functionality not established by this inspection. |
+| Browser/API security (3.2, 3.5, 3.13) | `api/main.py` uses wildcard CORS origins with credentials enabled; revise and verify appropriate origin, cookie and request-forgery protection before authenticated operation. |
+| Provider authentication (3.11) | `core/app/session_manager.py` manages broker instances, not owner sessions. `core/broker/angelone_config.py` loads provider configuration from environment variables. `core/broker/angelone.py` provides provider authentication and token handling. Reuse suitable functionality and verify the complete credential lifecycle. |
+| Actual-order prohibition (3.11) | Inspected AngelOne adapter rejects non-paper orders; `core/execution/broker_execution_engine.py` includes a live-trading flag defaulting to false. Preserve safeguards and verify prohibition across all reachable MVP paths; an adapter-level check alone is not comprehensive proof. |
+| Security records (3.12) | `core/logging/log_config.py` provides basic file/console logging. Approved security audit events, access restrictions and retention are not established. Verify sensitive-data redaction. |
+| Deployment (3.13) | Existing deployment was not inspected in this comparison; private-deployment condition and operational security remain unverified. No new hosting service selected. |
+| Validation (3.14) | Existing frontend Vitest/testing-library tooling and backend test suite are available; specific approved authentication coverage not established. No tests executed. |
+
+Reuse existing FastAPI, React, React Router, broker authentication, logging and test foundations wherever suitable. This comparison is a read-only source inspection, not a comprehensive security audit or runtime verification. Exact libraries, storage implementation and deployment architecture remain open for implementation. Persistent Project control files could not be retrieved; current canonical design and Global SOP registry were consulted. No repository files were modified in this design step.
+
+### Portion 3 completion status
+
+14 approved decisions, all MVP v1 Partial. Design approval complete; publication and implementation are separate activities. Following verified append-only publication, cumulative product design will comprise 3 of 20 portions and 51 approved decisions (4 MVP v1, 44 MVP v1 Partial, 3 Future). Earlier canonical text shall be preserved byte-for-byte. Next design portion: Unified Dashboard.
