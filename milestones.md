@@ -46,3 +46,51 @@
 | 40 | M9.6 | Confirm candidates using walk-forward analysis | Implemented |
 | 41 | M9.7 | Persist qualified paper-trading campaigns | Implemented |
 | 42 | M9.8 | Integrate the complete research workspace | Being implemented |
+| 43 | M9.8.1 | Financial accounting and replay reconciliation | Not implemented |
+| 44 | M9.8.1A | Reconcile a single historical long-cash run across execution, accounting, saved records and replay on isolated fixtures | Not implemented |
+| 45 | M9.8.1B | Extend common financial records to account, evaluation, owner, revision, ordered changes, linked reversals and recoverable balances | Not implemented |
+| 46 | M9.8.2 | Authentication and application security | Not implemented |
+| 47 | M9.8.3 | Error handling, logging, diagnostics and service status | Not implemented |
+| 48 | M9.8.4 | Reliable background activities, recovery and duplicate prevention | Not implemented |
+| 49 | M9.8.5 | Common application interface and navigation | Not implemented |
+| 50 | M9.8.6 | Instruments, market identities and trading sessions | Not implemented |
+| 51 | M9.8.7 | Historical market data acquisition and storage, including SQLite versus Parquet evaluation under design 6.6 | Not implemented |
+| 52 | M9.8.8 | Live market data and automatic historical data collection | Not implemented |
+| 53 | M9.8.9 | Common indicators, charts and analytics | Not implemented |
+| 54 | M9.8.10 | Strategy creation and management | Not implemented |
+| 55 | M9.8.11 | Common trading execution and order management | Not implemented |
+| 56 | M9.8.12 | Capital, margin, risk, transaction charges and settlement | Not implemented |
+| 57 | M9.8.13 | Complete historical Backtesting workflow | Not implemented |
+| 58 | M9.8.14 | Historical results, reporting and replay | Not implemented |
+| 59 | M9.8.15 | Strategy comparison, refinement and optimization | Not implemented |
+| 60 | M9.8.16 | Walk-Forward Analysis and qualification | Not implemented |
+| 61 | M9.8.17 | Continuous shared-account Paper Trading | Not implemented |
+| 62 | M9.8.18 | Portfolio, performance reports and trade history | Not implemented |
+| 63 | M9.8.19 | Notifications and alerts | Not implemented |
+| 64 | M9.8.20 | Settings, backup, restoration and draft management | Not implemented |
+| 65 | M9.8.21 | Unified Dashboard and complete MVP v1 verification | Not implemented |
+
+## M9.8 implementation roadmap
+
+Approved planning baseline: 13 December 2026. The roadmap continues M9.8 against the 21 portions and 241 decisions in [KANASU_PRODUCT_DESIGN.md](user_spec/KANASU_PRODUCT_DESIGN.md), preserving compatible [M9.8 requirements](user_spec/M9.8.md). Earlier milestone completion records remain historical; they do not certify compliance with the expanded product design. The roadmap is not a substitute for the approved human-language specification of each implementation step.
+
+### Dependency-based execution order
+
+- Start M9.8.1A using isolated development fixtures. Implement M9.8.2 and M9.8.3 next.
+- Establish independent consistent backup and verified restoration (M9.8.20A) before migrating existing records; then complete M9.8.1B and M9.8.4–5.
+- Introduce versioned non-secret drafts and common settings controls (M9.8.20B) before the Strategy Builder and dependent workspaces. Continue M9.8.6–12 in dependency order.
+- Establish the notification inbox and delivery mechanisms (M9.8.19) after M9.8.5; connect each event producer as it becomes available.
+- Connect M9.8.13–16, then M9.8.17–18. Complete remaining shared settings, service controls and restoration (M9.8.20C), and finish integrated Dashboard and MVP verification (M9.8.21).
+- Numbers identify milestones, not a rigid execution order. Define smaller delivery steps as needed under the active Global SOP; maintain their statuses here. Complete parent milestones only after their entire approved scope is complete.
+
+### Safeguards and pending decisions
+
+- Reuse existing common strategy, execution, risk, accounting, market-data and research-evidence infrastructure. Preserve immutable historical evidence and independent historical evaluation balances; Paper Trading uses one continuous shared simulated account.
+- Do not expose new private functionality for operational use before authentication and authorization. Apply appropriate security, error handling, structured logging, safe retry, recovery and functional, integration and regression testing throughout, including applicable CI and browser checks. No real orders or production deployment are authorized by this roadmap.
+- Evaluate representative SQLite versus Parquet storage, retrieval, aggregation, Backtesting performance and migration integrity under decision 6.6. Parquet is preferred subject to successful evaluation; retain SQLite for operational records and preserve existing data until any transition is validated.
+- Before implementing mixed Paper Trading batch admission in M9.8.17, resolve the conflict between product design 15.14 and M9.8 sections 5.5, 5.15, 5.20 and 6.18. The proposed interpretation is independent admission for isolated failures, with explicit accepted and blocked selections, and whole-submission blocking for shared safety, ownership, duplicate identity or recovery failures. This interpretation remains pending human confirmation; it does not block M9.8.1A. WFA batch admission remains all-or-none.
+- Future-only functionality remains excluded unless separately approved. Follow the current Global SOP for specifications, protected Git operations, verification and completion.
+
+### Next step
+
+M9.8.1A: prepare, approve and publish its concise human-language specification before implementation. No new roadmap milestone is yet implemented or being implemented.
