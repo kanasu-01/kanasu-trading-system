@@ -2836,3 +2836,143 @@ Public conceptual design references discussed: QuantConnect, AmiBroker, MetaTrad
 ### Portion 13 completion status
 
 11 approved decisions: 3 explicitly classified MVP v1 (13.9–13.11), 7 MVP v1 Partial (13.1–13.6 and 13.8), and one MVP v1 scope-boundary decision (13.7; no additional standalone feature). The approved cross-portion terminology change is consolidated here, not counted as an additional numbered decision. Counting 13.7 as an MVP v1 scope boundary for reporting only, cumulative design following verified append-only publication is 13 of 20 portions (65%), 172 decisions (15 MVP v1 including the scope boundary, 152 MVP v1 Partial, 5 Future). The original proposed Decision 13.8 on WFA was withdrawn without functional approval; its detailed design is reserved for Portion 14. Next portion: Walk-Forward Analysis. Publication and implementation remain separate.
+
+# Portion 14 — Walk-Forward Analysis
+
+Functional design approved in conversation on 13 December 2026. This portion consolidates 12 approved decisions. The approved terminology supersession in Portion 13 governs: Backtesting and WFA use historical data; Paper Trading uses incoming market observations; Live Trading is Future. There is no separate Forward Testing environment. Examples and numerical illustrations are not executed results. This planning record does not authorize implementation or protected Git operations.
+
+## 14.1 — Walk-Forward Analysis Workspace
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Provide a dedicated main-navigation WFA workspace with Configuration, Activities, Results and Qualification sections, consistent with Backtesting. Support two purposes using the same underlying WFA infrastructure: (a) research WFA, including user-configurable window settings and optional independent parameter optimization in each window, and (b) qualification WFA, evaluating the exact fixed candidate revision and effective parameters across every window under authoritative qualification configuration and evidence rules. Research WFA is not a substitute for fixed-candidate qualification. Show the purpose explicitly in configuration and results. Provide the direct navigation and prepopulated strategy/configuration selection approved in 13.9 without automatic execution. Qualification reporting explains the assessment and supporting evidence. No second WFA engine.
+
+**Future:** Automatic parameter adaptation during Paper Trading.
+
+## 14.2 — Walk-Forward Analysis Window Configuration
+
+**Scope: MVP v1**
+
+**MVP v1:** Retain existing rolling (constant-length moving IS) and expanding (fixed-start growing IS) windows. Research WFA supports selection of historical start/end dates, window mode, initial In-Sample (IS) length, Out-of-Sample (OOS) length and step interval, expressed in strategy candles. The saved strategy timeframe remains unchanged. Default research step equals OOS length; identify incompatible overlapping OOS configurations before execution because existing authoritative equity stitching requires strictly increasing, non-overlapping observations. Disclose gaps for configurations with uncovered periods. Preview actual calendar boundaries, count of complete windows, required preceding indicator warm-up observations, estimated evaluation workload, insufficient data and invalid settings. Do not count incomplete final windows as complete. Preserve existing qualification window configuration of 300 IS candles, 150 OOS candles, step 150 candles and rolling mode; research configuration cannot override it. Policy thresholds revised in 14.6–14.8 do not change this window configuration.
+
+## 14.3 — Strategy and Parameter Configuration for WFA
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Select saved strategy revisions and named parameter sets. Research WFA supports fixed effective parameters or window-specific Grid Search optimization using eligible strategy parameter ranges/choices under 13.4. Optimize only against the respective preceding IS observations; freeze selected parameters throughout its OOS window. Preserve all evaluated combinations, selected parameters and their lineage. Retain existing WFA optimization objective (account return percentage minus 0.5 times maximum equity drawdown percentage), separate from selectable standalone optimization objectives under 13.5. Qualification WFA must use the exact candidate parameters in every IS/OOS window, including the existing single-configuration evaluation safeguard. Do not automatically modify default or saved parameters or running activities. Reuse the common strategy and optimization engine.
+
+**Future:** Automatic parameter adaptation during Paper Trading and AI-based parameter selection.
+
+## 14.4 — Walk-Forward Execution and Capital Management
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Preserve the existing independent-window execution methodology. Each independent IS evaluation and OOS window starts with the declared initial capital and fresh account, strategy, order, position and risk state; no open positions, pending orders or risk counters carry between independent windows. Eligible preceding observations may warm indicators without scored warm-up trades or future leakage. Selected effective parameters stay fixed during each corresponding OOS window. Apply applicable approved execution, charges, slippage and end-of-window valuation/liquidation policy. Report open positions and unrealized value accurately without falsely treating them as completed trades. Reuse authoritative existing equity stitching to compound successive non-overlapping OOS relative equity performance. Exclude IS profits from consolidated OOS performance. Clearly distinguish stitched analytical equity from continuous account execution and from independent raw window profits. Retain existing stitching integrity safeguards, including valid positive starting equity, strictly increasing non-overlapping timestamps and finite results.
+
+**Future:** Continuous cross-window position, capital and trading-state carry-forward simulation.
+
+## 14.5 — Walk-Forward Analysis Results and Performance Reporting
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Provide Overview, Window Analysis, Equity and Drawdown, Parameter Analysis, Trade History, Configuration, Reliability and Qualification sections. Reuse applicable Portion 12 reporting and detailed result navigation. Overview includes initial capital, stitched final equity, combined OOS return, maximum stitched drawdown, completed/profitable/losing windows, consistency ratio and completed trades, with relevant execution status and configuration. Show individual window IS and OOS periods, performance, drawdowns, selected parameters and optimization results; open corresponding detailed saved backtest records including trade/order history. Show stitched OOS equity and drawdown, original strategy/configuration/data/execution identity, warnings, gaps and incomplete windows. Keep IS/OOS results distinct; preserve losing and zero-trade windows. Disclose independent window capital versus stitched equity; exclude IS results from OOS totals. Reuse authoritative consistency and stability metrics, subject to the explicit qualification policy supersession in 14.6–14.8. Profitable research WFA results alone do not establish Paper Trading eligibility.
+
+**Future:** Advanced Walk-Forward Matrix analysis across multiple window-length combinations.
+
+## 14.6 — Industry-Aligned WFA Qualification Criteria (Revised)
+
+**Scope: MVP v1**
+
+**Approved supersession:** The following industry-aligned framework replaces the earlier six-criterion WFA performance qualification policy, including the earlier mandatory account return variance-based stability criterion. It explicitly supersedes earlier statements that WFA qualification criteria must remain unchanged, including applicable Parts 9–13 boundaries, only to the extent of this approved change. Existing fixed-candidate identity, historical qualification, chronological integrity, evidence validity and qualified Paper Trading admission safeguards remain effective. Existing qualification window configuration and WFA optimization objective remain unchanged. The numerical defaults are practitioner-informed Kanasu choices, not universal industry standards. There is no universal numerical WFA PASS/FAIL standard.
+
+| Qualification criterion | Approved default |
+|---|---|
+| Overall OOS profitability | Positive, both average independent-window account return and stitched OOS return (14.7) |
+| Walk-Forward Efficiency (WFE) | At least 50% |
+| Profitable OOS windows | At least 60% |
+| Maximum single-window profit concentration | Strictly less than 50% of total net OOS profit |
+| Maximum individual-window equity drawdown | No more than 20% |
+| Maximum stitched equity drawdown | No more than 20% |
+| Minimum completed WFA windows | At least 5 |
+
+**MVP v1:** Assess all seven criteria under the active authoritative policy, with transparent criterion-wise actuals, thresholds, outcomes and explanations. Valid evidence must satisfy all applicable criteria for a qualification PASS. Retain variance-based account return stability and optimization stability as informational metrics, not additional mandatory criteria. Support Eligible, Rejected, Insufficient, Invalid and Not assessed presentation; distinguish evidence validity, performance verdict, current-policy assessment and overall Paper Trading eligibility. Insufficient evidence cannot qualify. No research/adaptive WFA result may replace exact fixed-candidate qualification evidence. WFA PASS alone does not bypass other Paper Trading admission requirements. Preserve historical decisions under their original policy and identify superseded assessments. Threshold configurability and reassessment follow 14.8.
+
+## 14.7 — Qualification Metric Calculations
+
+**Scope: MVP v1**
+
+**MVP v1 — Walk-Forward Efficiency:** Compare the duration-normalized arithmetic net account returns of the selected IS results and corresponding OOS results. Use scored strategy candle counts and the same annualization basis for both sides; do not substitute CAGR or treat overlapping IS windows as one continuous account. For each side, divide the sum of applicable window account-return percentages by the sum of its scored candle counts (equivalently, candle-count-weighted mean of per-candle arithmetic returns); WFE is 100 times the OOS rate divided by the IS rate. A common annualization factor cancels in the ratio. Example: IS return 6% over 300 scored candles, OOS return 2% over 150 scored candles, WFE = 66.666…%. Use authoritative net account return, not gross trade-only profit. Where the IS rate is non-positive or the denominator/required observations are unsuitable, report WFE undefined, not a fabricated zero or infinity; undefined required WFE cannot qualify. WFE above 100% is valid. Include the selected IS result for each complete corresponding window; do not combine all rejected parameter candidates into the selected IS performance.
+
+**MVP v1 — Profit concentration:** On the common independent-window initial-capital basis, calculate the largest positive OOS window net account profit divided by total net account profit of all OOS windows, multiplied by 100. Include loss-making windows and zero outcomes in the denominator. Do not substitute gross profits or stitched equity contributions. Example net account profits ₹2,000, ₹1,500, −₹500, ₹1,000, ₹1,000 total ₹5,000; concentration 40%. Concentration can exceed 100% if losses offset gains. If total profit is non-positive, the positive-profitability requirement fails and concentration is not a meaningful qualifying ratio. Equality at the default 50% concentration threshold fails.
+
+**Other safeguards:** Overall profitability requires strictly positive average independent-window account return and strictly positive stitched return, preserving existing positive-return checks. Profitable-window ratio = count of strictly positive OOS account returns / count of completed OOS windows. Include valid zero-trade and losing windows; do not omit them to improve eligibility. Use existing authoritative individual and stitched equity drawdown calculations and valid completed-window counts. Fewer than the policy minimum completed windows is insufficient evidence; incomplete/cancelled analyses cannot qualify merely from partial results. Missing required valid metrics cannot establish PASS. Retain informational account return stability, optimization stability, completed trade count, profit factor, Sharpe/Sortino ratios and trade expectancy, with applicable Portion 12 definitions and N/A handling. No additional thresholds for these informational metrics.
+
+## 14.8 — Qualification Policy Configuration and Management
+
+**Scope: MVP v1**
+
+**MVP v1:** Provide Settings → Qualification Policy → Walk-Forward Analysis, with Save Changes, Restore Defaults, Cancel and Policy History. Maintain one active authoritative saved WFA qualification policy. The overall strictly positive profitability requirement remains mandatory and non-editable. Permit editing the six other criteria's thresholds (WFE, profitable-window percentage, exclusive maximum profit concentration, maximum individual drawdown, maximum stitched drawdown, minimum completed windows). Validate settings; invalid settings cannot be saved. Each saved policy change creates a new immutable policy version, including restoration of default values when changed. Prior assessments retain their policy identity, actual metrics, evidence and decisions. No strategy-specific threshold relaxation, hidden per-strategy policy override or silent mutation of prior records. Historical Backtesting qualification policy remains separate.
+
+Where compatible saved fixed-candidate evidence contains the required authoritative valid metrics, reassess against the active policy without unnecessarily repeating historical execution. Preserve earlier assessments; current eligibility must reflect the active policy, not an obsolete PASS. Explain when valid compatible evidence or required new metrics are unavailable and new analysis is necessary. Do not automatically initiate Paper Trading after policy changes or reassessment. Treatment of already-running Paper Trading activities following policy changes belongs to Portion 15.
+
+## 14.9 — Walk-Forward Analysis Execution Management
+
+**Scope: MVP v1**
+
+**MVP v1:** Reuse and extend approved Portion 11 research job/activity facilities for WFA. Display strategy revision, instrument, purpose (research or qualification), status, actual completed/total windows, current operation and distinct progress for individual simulations. Allow multiple activities within available resources, queue excess work, continue on server independently of browser closure, preserve completed valid evaluations when cancelled, support safe interruption/recovery and retry with original configuration and distinct attempt history, prevent duplicate submissions, and preserve immutable running configurations. Allow inspection of completed windows during activity where available. A cancelled/incomplete planned analysis cannot receive final qualification PASS based only on completed windows. Do not create a separate execution management system.
+
+## 14.10 — WFA Evidence Preservation and Reuse
+
+**Scope: MVP v1**
+
+**MVP v1:** Persist exact strategy/candidate revision and effective parameters, instruments, timeframe, dates, capital, IS/OOS/step/mode configuration, all optimization evaluations and selected parameters, individual IS/OOS result references, stitched equity/drawdown and aggregate metrics, qualification policy and criterion-wise assessment, dataset/version and execution assumptions, activity status/interruption/attempt history. Reuse existing content-addressed research artifacts, immutable candidate identities and qualification records. Reference compatible existing datasets and backtest results without unnecessary duplication. Reopen without execution; compare saved analyses; reassess against active policy where compatible valid evidence suffices; reuse configuration to prepare a new activity; export CSV, Excel, JSON and PDF as applicable; rename, favourite, archive, restore and delete only under previously approved dependency-safe retention safeguards. No arbitrary automatic expiry. Changes to strategy, effective parameters, data, material execution assumptions or window settings require identity validation and may require new execution. Preserve earlier result and assessment records; never use incompatible evidence for qualification.
+
+## 14.11 — WFA Dashboard and Strategy Management Integration
+
+**Scope: MVP v1**
+
+**MVP v1:** Complete the Portion 13 terminology supersession by replacing the former Forward Testing Dashboard box with WFA, preserving seven-box layout. Display distinct strategies evaluated, total WFA activities, completed, running, queued, failed/cancelled activities and strategies eligible for Paper Trading under all applicable requirements. Distinguish distinct strategy counts from activity counts, and use authoritative lifecycle and eligibility; clicking metrics opens corresponding filtered WFA views. Integrate WFA performance (including return and WFE) and current Paper Trading qualification into the existing Strategies list alongside Backtesting and Paper Trading summaries. Clicking WFA metrics opens the identified detailed result; clicking eligibility opens the criterion-wise assessment. Identify exact strategy revision/effective configuration; distinguish research results from qualification results and current versus superseded policy assessments. Do not present missing metrics as zero or confuse historical WFA with incoming market observations. No automatic Paper Trading initiation or separate management workspace.
+
+## 14.12 — WFA Functional Validation and Acceptance Criteria
+
+**Scope: MVP v1**
+
+**MVP v1:** Reuse and extend existing automated functional, integration and regression tests. Correct defects and repeat applicable tests under the active Global SOP. No additional approval procedure or separate testing framework. The following are mandatory minimum functional validation categories, not a limit on technical tests.
+
+| Category | Required verification |
+|---|---|
+| Window generation | Rolling/expanding lengths, steps, previews, actual dates, gaps, warm-up and complete-window counts; reject incompatible overlapping OOS. |
+| Chronological integrity | No future leakage; strictly preceding eligible warm-up; no scored warm-up trades; no duplicate OOS observations. |
+| Optimization | IS-only selection, deterministic existing WFA objective, exact effective parameter validation, preserved candidates and frozen OOS parameters. |
+| Fixed candidate | Exact strategy revision and parameters in every window; research/adaptive WFA cannot substitute for qualification. |
+| Capital management | Independent initial capital/state, no carry-forward of positions/orders/risk counters; correct final open-position valuation. |
+| Financial reporting | Authoritative returns, costs, equity, drawdown and individual/aggregate metrics; IS performance excluded from OOS totals. |
+| Stitching | Existing relative compounding, non-overlap and finite/positive starting-equity safeguards; distinguish analytical stitched equity from continuous execution. |
+| WFE | Duration-normalized selected IS/OOS arithmetic account return rates; differing IS/OOS lengths; expanding windows; invalid/non-positive denominator and valid WFE >100%. |
+| Concentration | Independent net account profits, losses included, valid >100% cases, non-positive total and exact threshold handling. |
+| Qualification | Evaluate all seven criteria, accurate evidence status and outcome; preserve other historical and Paper Trading admission requirements. |
+| Policy | Valid settings, immutable versions, default restoration, current-policy eligibility and compatible evidence-based reassessment. |
+| Evidence | Immutable original results/assessments, provenance, history, exports, safe retention and no incompatible evidence reuse. |
+| Activities | Queuing, actual progress, cancellation, recovery, retry, duplicate prevention and preservation of partial results without premature PASS. |
+| Integration | Correct Dashboard counts and strategy revision/configuration-specific WFA and qualification navigation; no obsolete Forward Testing workspace. |
+| Admission and regression | No eligibility bypass, preserve prior Backtesting/research/security protections and exact candidate identity; no actual orders in MVP v1. |
+
+Minimum default-policy boundary tests (criterion-wise; satisfying one criterion does not establish eligibility): WFE 50% passes and 49.99% fails; profitable-window ratio exactly 60% satisfies criterion; concentration 49.99% passes and 50% fails; either individual or stitched maximum drawdown exactly 20% passes and 20.01% fails; four completed windows insufficient, five satisfies count criterion; zero overall OOS return fails positive profitability; undefined WFE cannot qualify; cancelled/incomplete analysis cannot qualify. These are proposed test cases, not executed results. Preserve existing exact numeric boundary and financial evidence validation protections as applicable to revised policy.
+
+### Portion 14 — Repository comparison and implementation boundaries
+
+Design-stage source observations at verified baseline `b732d4d4be54d4bf9d2cfb52175a3f9735e91c76`:
+
+| Existing component(s) | Observed foundation and required extension |
+|---|---|
+| `core/config/walk_forward_config.py`, `core/walk_forward/window_generator.py` | Existing rolling/expanding candle windows; 300/150/150 rolling qualification configuration. Expose research settings and preview, preserve authoritative qualification configuration. |
+| `core/walk_forward/runner.py`, `core/walk_forward/optimizer.py`, `core/walk_forward/optimization_result.py` | Existing independent IS optimization and OOS engine runs, preceding warm-up, selected parameters and evaluation records. Reuse for both purposes; preserve fixed-candidate and scoring safeguards. |
+| `core/walk_forward/equity_stitcher.py`, `core/walk_forward/metrics.py`, `core/walk_forward/result.py` | Existing independent-window metrics, finite/chronological equity stitching, aggregate consistency and return variance-based stability, and earlier six-criterion verdict. Extend authoritative selected IS/OOS metrics and revised policy evaluation; retain original historical verdicts and informational stability. Existing source is not implementation of newly approved qualification policy. |
+| `core/research/models/qualification.py`, `core/research/models/qualification_policy.py`, `core/research/models/wfa_qualification.py`, `core/research/candidate_wfa_service.py`, `core/research/sqlite_candidate_wfa_store.py`, `tests/research/test_m96_candidate_bound_wfa.py` | Existing immutable historical qualification policy foundation, candidate/evidence identities, exact fixed-parameter evaluation, validation and persisted WFA assessment. Extend WFA policy versioning and evidence compatibility/reassessment separately from historical qualification. Preserve qualified Paper Trading admission and evidence integrity while explicitly superseding the old WFA performance policy. |
+| Existing registered research/job/artifact storage, common Backtesting results, dashboard and strategy-management foundations | Reuse and extend for WFA progress, result persistence, comparison, reporting and navigation as applicable. Verify actual interfaces and tests during implementation. |
+
+Public conceptual design references discussed: AmiBroker, QuantConnect, TradeStation, StrategyQuant and CFA Institute. Industry practices informed the approved decisions; the Kanasu defaults and duration-normalized calculation choices are not represented as universal standards. External claims were not independently reverified during consolidation; no selected dependency or exact third-party interface replication is required. No application code, tests, dependencies or stored results have been modified or runtime-tested during this design consolidation. The revised WFA policy, reporting and other extensions remain implementation work.
+
+### Portion 14 completion status
+
+12 approved decisions: 8 MVP v1 (14.2 and 14.6–14.12), 4 MVP v1 Partial (14.1, 14.3–14.5). The approved policy supersession is consolidated under 14.6–14.8, not counted separately. Following verified append-only publication, cumulative functional design is 14 of 20 portions (70%), 184 approved decisions (23 MVP v1 including 13.7 scope boundary, 156 MVP v1 Partial, 5 Future). Publication and implementation remain separate. Next portion: Paper Trading.
