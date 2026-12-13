@@ -2976,3 +2976,180 @@ Public conceptual design references discussed: AmiBroker, QuantConnect, TradeSta
 ### Portion 14 completion status
 
 12 approved decisions: 8 MVP v1 (14.2 and 14.6–14.12), 4 MVP v1 Partial (14.1, 14.3–14.5). The approved policy supersession is consolidated under 14.6–14.8, not counted separately. Following verified append-only publication, cumulative functional design is 14 of 20 portions (70%), 184 approved decisions (23 MVP v1 including 13.7 scope boundary, 156 MVP v1 Partial, 5 Future). Publication and implementation remain separate. Next portion: Paper Trading.
+
+# Portion 15 — Paper Trading
+
+**Scope and objective:** Extend the existing qualified Paper Trading infrastructure into an automated, persistent, multi-strategy simulation using incoming market observations, one common virtual trading account and portfolio, and the common trading engine. Preserve exact qualified configurations, applicable historical qualification, revised WFA qualification (Portion 14), market data integrity, strategy rules and financial safeguards. No actual market orders in MVP v1. Examples and numerical values discussed during design are illustrative, not mandatory defaults or limits.
+
+**Approved supersession:** Decisions 15.3–15.5 explicitly replace the proposed independent strategy capital allocation model with one shared account and first-come, first-served order processing. They supersede prior deferral or exclusion of shared-capital execution and basic portfolio-level risk management only for Paper Trading, including applicable earlier strategy, execution and portfolio boundaries. The common account is not a sum of separately funded strategy accounts. Independent historical Backtesting and WFA capital/state and their existing qualification/evidence methodologies remain unchanged. Advanced shared-capital historical portfolio backtests, multi-instrument decision logic and multi-leg strategies remain subject to previously approved Future boundaries. Future Live Trading should reuse applicable common functionality; actual brokerage execution and actual account authority remain Future. The terminology supersession in Portion 13 remains effective: no separate Forward Testing environment.
+
+## 15.1 — Paper Trading Workspace
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Provide Overview (overall operational status, account capital/equity/P&L and active strategies), Configuration (qualified strategy selection and activation), Active Strategies (individual monitoring and controls), Positions (open simulated positions), Orders (pending, executed, rejected and cancelled simulated orders), Performance (strategy and overall account performance), and History (prior activities and completed trades). Reuse common positions, orders and reporting components addressed in Portions 16–17 instead of duplicating them. Extend existing engine/service, incoming-market runtime, warm-up, qualified campaign admission and persistence, API and frontend infrastructure; do not introduce another independent trading engine. Multiple qualified strategies can operate concurrently on the server independently of browser closure/logout. Use the same applicable strategy rules as Backtesting and WFA. Keep overall and individual execution states, market data connectivity and financial performance distinct. Integrate the previously approved Paper Trading Dashboard box and Portfolio box using matching authoritative scopes and valuations. Opening a page must not start or stop execution. Label all financial records simulated; exclude historical research profits from account balances.
+
+**Future:** Actual Live Trading and automatic strategy parameter adaptation.
+
+## 15.2 — Strategy Eligibility and Admission to Paper Trading
+
+**Scope: MVP v1.**
+
+Retain and extend existing qualified Paper campaign admission, candidate and evidence integrity safeguards. Before activation, validate current historical Backtesting qualification, applicable current revised WFA qualification, exact candidate revision and effective parameters, valid supporting evidence and current qualification authority, and supported instrument, timeframe and data provider. Display eligible, ineligible, not assessed and reassessment-required configurations with understandable reasons and navigation to evidence; preserve distinctions between invalid, insufficient and failed evidence. Only eligible configurations may initiate trading. Qualification does not transfer automatically to a changed strategy or effective configuration. Reuse valid compatible evidence rather than require redundant historical runs. No additional profitability thresholds or separate manual approval procedure.
+
+Separately check operational readiness: configuration, common account readiness and available capital/margin as applicable, valid data provider and instrument, historical warm-up and market session. A closed market is not a qualification failure; an otherwise ready strategy can wait for the next eligible session. Capital requirements apply at account/order level under 15.3–15.5, not through per-strategy allocation. Extend existing certified 5m/15m, NSE cash-equity and Angel One implementation boundaries according to previously approved supported instrument, timeframe and market data requirements; enable each supported configuration only after applicable validation. Existing limitations are not new permanent product restrictions.
+
+## 15.3 — Common Paper Trading Account and Capital Management (Revised and Approved)
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** One simulated trading account, one capital pool and one portfolio shared by all running strategies. No mandatory strategy-wise capital allocation, reserved strategy budgets or independent virtual account balances. Each strategy independently evaluates its own rules, position sizing, quantities, risk restrictions and signals. Process eligible orders first-come, first-served, with chronological and consistent processing and prevention of double use of available funds; no strategy-specific preferential funding. Account-level funds, margin utilization, portfolio equity, common financial transactions and account risk rules are authoritative. Reserve applicable funds/margin for pending orders until execution or cancellation, and update account records on confirmed simulated execution. Release funds according to valid settlement/margin/account rules. Reject unaffordable fixed-quantity orders instead of silently reducing size; preserve approved dynamic sizing and lot rules. No automatic retry of old missed/rejected signals as if they were new eligible signals. Subsequent valid signals may use newly available funds. Identify the originating strategy for each order, trade and position, maintaining strategy-specific performance without independent capital accounts. At applicable account-level risk limits, restrict new entries across strategies while keeping necessary protective and risk-reducing exits operational.
+
+**Future:** Multiple separate simultaneously active trading accounts and advanced portfolio optimization. The earlier proposal to allocate fixed amounts/percentages and maintain strategy-specific capital balances is rejected, not a deferred MVP requirement.
+
+## 15.4 — Account-Level Risk Management
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Apply common account controls in addition to approved strategy risk rules. Offer optional user-configurable maximum daily loss (amount in currency or percentage), maximum portfolio drawdown (percentage), maximum daily completed trades (number), maximum simultaneous open positions (number), maximum capital utilization (percentage), and manual emergency suspension of new entries. Mandatory funds, margin and order-validity checks remain enabled. No arbitrary numerical defaults or mandatory additional limits were approved. Calculate daily loss from realized and unrealized P&L changes and applicable charges without double deduction or external capital movements; percentage reference is beginning-of-day equity. Measure portfolio drawdown against the applicable equity high-water mark with adjustment for external capital movements. Respect applicable limits at their relevant boundaries and retain authoritative risk counters.
+
+At an applicable limit restrict new entries; cancel pending entry orders on account-wide loss/drawdown suspension. Continue existing stops, targets, risk-reducing exits, market monitoring and performance recording. Do not automatically liquidate solely on a daily loss breach. Daily loss/trade restrictions reset at the next applicable trading session subject to remaining checks. Funds and open-position restrictions can clear when sufficient capacity is available. Drawdown and manual emergency suspensions require explicit user action and applicable validation; user action does not bypass a still-applicable mandatory or enabled risk limit. Record restriction reason, time and account state. Preserve restrictions through interruptions and restarts.
+
+**Future:** Advanced correlation, sector exposure, VaR, hedging and automated risk-based capital redistribution.
+
+## 15.5 — Order Processing Across Multiple Strategies
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Common order processing and chronological first-come, first-served prioritization, with consistent reproducible ordering for identical timestamps. No preference based on historical ranking/profitability. Validate/reserve common funds and margin without concurrent double utilization; retain strategy-defined sizing, order identity, ownership, order/fill history, rejected-order reasons, duplicate prevention and actual simulated fills/charges. Preserve all applicable order validity, instrument and risk checks and approved sufficient-liquidity full-quantity execution (no arbitrary volume participation or synthetic partial fills).
+
+When strategies trade the same instrument, display the consolidated account position while retaining attributable strategy position quantities, entry prices, protective orders, targets and P&L. An exit for one strategy shall not inadvertently close another strategy's quantity or reverse the combined position. For a netted instrument and trading product, reject conflicting new opposing entries that would unintentionally reduce/close another strategy's position; explain the rejection. Risk-reducing/protective exits remain operational during entry restrictions and must respect actual remaining quantity. Preserve account-level accounting and strategy attribution without duplicate balances.
+
+**Future:** Advanced cross-strategy order netting and independent opposing-position management in a netted trading product.
+
+## 15.6 — Paper Trading Start, Pause, Resume and Stop Controls
+
+**Scope: MVP v1.**
+
+Provide individual strategy and applicable account-wide controls: Start activates the selected qualified configuration after validation; Pause suspends new entries and cancels pending entry orders while continuing existing position management; Resume restores new-entry permission after applicable qualification, readiness and risk validation; Stop disables new entries, manages remaining positions through valid exits, then terminates the activity; Square Off & Stop cancels pending entries, closes positions through valid simulated execution when executable and stops the relevant activity. Display stopping/outstanding-exit status until obligations are resolved, not a false completed stop. Keep stop-loss, trailing stop, profit targets, ordinary exit signals and position valuation active during pause/graceful stop as applicable. Preserve strategy ownership; individual controls must not interfere with other strategies' positions.
+
+Provide explicit Square Off & Stop Strategy and Square Off & Stop All controls, with confirmation to prevent accidental execution. Account-wide square-off closes all simulated positions and suspends all strategies. If market closed or eligible prices unavailable, report outstanding exit instructions and do not fabricate executions. Controls must reflect authoritative server state and persist manual restrictions. Ordinary Start is sufficient authorization for simulated execution, not an additional approval workflow.
+
+## 15.7 — Paper Trading Market Data and Execution Methodology
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Reuse the common chronological strategy and execution logic, live market data distribution, completed-candle evaluation and incoming market update processing. Keep the exact approved strategy timeframe and rules: ordinary signals evaluated on completed strategy candles; finer incoming eligible observations may execute orders, value positions and monitor protective exits without waiting for the next primary candle closure. No retroactive execution at a completed candle's earlier open or use of future observations. Market buys prefer eligible best ask and market sells eligible best bid; when unavailable, a valid current last traded price may be used under an explicitly identified fallback execution model. No stale/missing/ineligible price authorizes a fill. Limit executions must respect limits; stop-market orders use eligible execution prices after triggering; stop-limit activation does not guarantee execution and limits remain binding; trailing protection dynamically updates approved effective trigger. Respect applicable order types, tick/lot sizes, validity, risk, schedule, margin, capital and linked protective order safeguards.
+
+Simulate entire requested quantity when execution conditions are met, assuming sufficient liquidity; disclose this assumption and that simulated fills are not guaranteed actual market fills. No artificial volume participation limits or volume-driven synthetic partial fills. Apply approved configurable slippage and applicable simulated brokerage, taxes and charges without violating limit prices or double counting. Preserve price evidence, fallback/model and assumptions. Use current-market observations for execution and historical data for preceding warm-up/reconciliation, not retrospective fills. Reuse existing live runtime, candle processor and causal reconciliation mechanisms, extending them for the shared account. Actual broker orders prohibited.
+
+**Future:** Advanced order-book and queue modelling, market impact and liquidity-constrained partial-fill simulation.
+
+## 15.8 — Common Trading Engine and Cross-Environment Code Reuse
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Maximize reuse of applicable strategy rules, indicators, entry/exit logic, position sizing, strategy risk management, order lifecycle, protective exits and performance calculations across Backtesting, WFA and Paper Trading, with a foundation for future Live Trading. Use shared components rather than successive copies of complete engines; extend or replace only environment-specific components. Backtesting uses historical observations and independent simulated capital; WFA uses historical-window analysis/optimization and qualification with independent approved state; Paper Trading uses incoming market data, simulated execution, common account and operational controls. Reuse applicable simulated execution logic across historical and current simulations while respecting chronological evidence, observation availability and account differences. Test shared behaviour for equivalent inputs/conditions and preserve environment-specific safeguards. Identical strategy rules do not imply identical financial results; shared capital, observation availability, latency and fills can legitimately differ.
+
+**Future:** Live Trading reuses applicable common and Paper Trading functionality, replacing simulated execution and virtual account authority with actual broker execution, actual account records and brokerage reconciliation. No actual trading or additional independent engine in MVP v1. WFA optimization/qualification is not a running strategy's automatic parameter adaptation.
+
+## 15.9 — Effect of Qualification Policy Changes on Running Strategies
+
+**Scope: MVP v1.**
+
+Reassess affected running configurations automatically against the current active qualification policy using compatible valid saved evidence where possible. If eligibility remains valid, continue normally. If eligibility is lost, reassessment pending or eligibility cannot be established, suspend new entries and cancel pending entry orders for the affected configuration. Continue managing existing positions, including stop-loss, targets and valid exits; do not liquidate solely due to qualification policy changes. Preserve historical performance and original assessment records. When eligibility is restored, allow explicit user resumption subject to other applicable checks. Do not override manual, operational or risk suspensions. Show current qualification and operational status separately; navigate to relevant current assessment and explain unsatisfied criteria or missing evidence. Unaffected eligible strategies continue normally. No additional qualification system or mandatory periodic backtesting is introduced. Preserve the revised policy, compatible evidence reassessment and exact configuration safeguards in Portion 14.
+
+## 15.10 — Market Data Interruptions and Automatic Recovery
+
+**Scope: MVP v1.**
+
+Extend existing provider reconnect, warm-up and causal gap reconciliation safeguards to the common account and concurrent strategy runtime. Suspend affected new entries and unsupported executions during interruption. Attempt automatic reconnection/retry, authorized reauthentication where supported (request intervention when required), resubscription, duplicate/chronological validation and reconciliation of missing observations, strategy/indicator state, pending orders, positions and account records. Use authoritative missing historical candles to restore state when obtainable; do not retrospectively execute missed entries or fabricate historical exits during gaps. If a protective trigger was crossed during interruption, reconcile its state and any applicable outstanding exit, executing only at a valid eligible current price after recovery. Preserve protective obligations and report gaps/unavailable valuations and execution reliability impacts. No silent substitution of stored or stale data for valid live observations.
+
+Persist authoritative account balance, financial transactions, open positions, pending orders, completed trades, protective/trailing state, exact strategy revisions, indicator state or reconstruction inputs, account and strategy risk counters, manual controls, qualification associations and interruption records. Recover without resetting capital, risk counters or performance, duplicating orders or generating fictitious executions. Automatic resumption only after successful state reconciliation, current qualification and all applicable readiness/risk checks; never override manual stop/pause, qualification restriction or risk suspension. Restrict affected activities for individual data failures; suspend account-wide new entries if common-account integrity cannot be established. If recovery fails, remain restricted and notify user. Server execution is independent of browser closure/logout, subject to actual runtime availability.
+
+## 15.11 — Trading Sessions and Continuous Operation
+
+**Scope: MVP v1.**
+
+Once activated, strategies continue across trading days without daily manual activation. Distinguish strategy operation, relevant exchange trading sessions and provider authentication sessions. Before market opening prepare authorized connectivity, missing historical data, account reconciliation and indicator warm-up. During eligible sessions evaluate strategies, execute simulated orders, manage positions and enforce risk. Apply approved scheduled exits/intraday square-off rules near closing; after closing finalize daily records, reconcile positions and perform approved historical data updates. Preserve account and strategy state during overnight/weekends/holidays and wait for the next applicable trading session. Use actual instrument/exchange calendars, schedules and session boundaries; no fictitious closing-market fills. Intraday positions subject to applicable square-off requirements; carry-forward/delivery positions may remain open subject to applicable gaps, margin, expiry, settlement and instrument rules. If required exits cannot execute, preserve and report outstanding exposure.
+
+Reset daily trade counters and daily loss baseline once per applicable trading day, including restart scenarios; do not reset common capital, cumulative P&L, overall drawdown history, carry-forward positions, strategy parameters, qualification evidence or manual controls. Display Running, Waiting for market opening/next session, Authentication required, Recovering, Paused, Stopped and applicable earlier approved interruption/error/unknown states based on authoritative records. Automatic preparation must not override current manual, qualification or risk restrictions. Authentication automation is subject to authorized supported provider procedures.
+
+## 15.12 — Paper Trading Strategy Performance Measurement
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Derive strategy-wise realized, unrealized and net P&L, completed trades, winners/losers, win rate, profit factor, expectancy, average profit/loss, maximum monetary drawdown, charges, capital/margin utilization, cumulative P&L curve and contribution to overall portfolio return from attributable simulated records. Consolidate actual account equity and overall performance without inventing separate strategy capital/equity balances. Do not fabricate conventional strategy account return percentages or metrics requiring an independent equity base. Clearly distinguish contribution to common-account return from individual return. With no external cash movements, contribution equals attributable net P&L divided by common initial capital for the matching reporting period (expressed as a percentage); account return uses same account denominator. Apply appropriate cash-flow-adjusted calculations when external capital movements occur; precise financial formulas and reporting scope belong to Portions 16–17. Identify unattributed account adjustments separately rather than falsely assign them to strategies or double count; distinguish missing/undefined values from zero. Reconcile strategy contributions and overall performance for matching scope and valuation.
+
+Extend the previously approved Strategies list with Paper Trading P&L/performance links opening the relevant detailed report, identifying revision, effective configuration and period. Keep Backtesting, WFA and Paper Trading results separate; no research profits in account balances. Retain revision-wise and activity-wise history. Reuse common reporting, Portfolio and Dashboard facilities.
+
+**Future:** Advanced risk-adjusted strategy attribution and capital-efficiency analytics.
+
+## 15.13 — Paper Trading Activity History and Continuity
+
+**Scope: MVP v1.**
+
+Preserve continuous common-account financial history independently of strategy start/stop/restart, new revision activation, server restart, logout and reopening. No automatic capital reset. Retain immutable applicable strategy revision, effective parameters, qualification evidence, activation period, orders, fills, charges, positions, risk events, interruptions and operational actions. Allow combined strategy performance and individual revision/activity inspection with correct period and scope. A new revision must meet applicable qualification; existing positions remain managed by their original approved configuration until closed, with no silent takeover. Filter, compare, archive and export activity records using common reporting facilities. Archiving shall not remove account financial transactions or alter historical performance. No automatic expiry or deletion of trading history. Preserve prior account periods through explicit non-destructive reset under 15.15.
+
+## 15.14 — Paper Trading Configuration and Strategy Activation
+
+**Scope: MVP v1.**
+
+Select one or multiple eligible exact configurations and prepopulate applicable instrument, strategy timeframe, parameters, sizing, strategy risk and protective rules from the qualified configuration; show common account, available funds, market data and qualification/readiness results. No repeated parameter entry, unnecessary qualification runs, mandatory per-strategy funding or additional approval procedure. One explicit Start action initiates selected configurations after applicable checks. Independently validate batch selections; one failed configuration does not unnecessarily prevent other eligible ones from starting. All activated strategies use the same common account and active account-level risk controls. Start during the current or next eligible session; no mandatory end date. Preserve exact revision/effective configuration for running activity; editing the strategy shall not silently change it. Configuration changes require applicable qualification revalidation; prevent unintended duplicate activation. Retain persistent activation and failure/restriction records.
+
+## 15.15 — Paper Trading Account Funding and Reset
+
+**Scope: MVP v1.**
+
+Provide configurable initial virtual capital, add funds, withdraw funds, capital movement history and optional explicit account reset. Deposits/withdrawals may occur while strategies run if applicable funds, reservations and margin requirements remain satisfied; reject withdrawals that violate these requirements. External virtual cash flows are not trading profits or losses. Track net contributed capital and cash movements separately from actual simulated P&L/equity and use appropriate cash-flow-adjusted performance/risk calculations. Record authoritative capital transactions without double counting.
+
+Reset is explicitly user-initiated and non-destructive: ensure all strategies stopped, pending orders cancelled and open positions closed through valid simulated execution before starting a new account period with specified virtual capital. No fabricated exits, silent reset or automatic deletion of prior financial history or strategy qualification evidence. Archive and retain access to earlier account-period records; distinguish active account from historical periods. Multiple simultaneously active Paper Trading accounts remain Future.
+
+## 15.16 — Paper Trading Monitoring and Operational Transparency
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Show authoritative overall and individual execution states, plain-language reason for waiting or restriction, last strategy evaluation, latest relevant observation and timestamp/freshness, next expected evaluation where calculable, open positions, account/strategy P&L and auto-refreshed performance. Provide recent strategy decision history, including no-entry explanations, entry/exit signals, execution events, trailing updates, rejected orders, risk events, connection interruptions and relevant indicator values, conditions, prices and risk checks where needed for explanation. Retain material decisions, orders, risk events and operational changes and expose essential technical errors for troubleshooting without requiring interpretation of logs. Do not unnecessarily persist every market tick as a diagnostic log. Display actual server state and stale/unknown/unavailable conditions accurately rather than infer execution from UI/browser state. Integrate approved dashboard and common reports; notification design belongs to Portion 18.
+
+**Future:** Advanced telemetry, detailed latency analytics and exhaustive tick-level diagnostic logging.
+
+## 15.17 — Paper Trading Functional Validation
+
+**Scope: MVP v1.**
+
+Reuse and extend existing automated tests and applicable integration/end-to-end validation. Implement and verify all approved MVP behaviour before declaring functionality complete; no separate independent review requirement.
+
+| Category | Required verification |
+|---|---|
+| Admission | Current historical and revised WFA qualification, exact candidate/configuration, evidence integrity, operational readiness, single/batch activation, duplicate prevention and independent batch failure handling. |
+| Shared account | Concurrent strategies, common capital/margin, first-come first-served ordering, consistent tie ordering, reservations, no double utilization and rejection of unaffordable subsequent orders. |
+| Ownership | Same-instrument positions of multiple strategies, independent attributable exits, opposing-entry restriction for netted products, protection quantities and no unintended reversal. |
+| Controls and risk | Strategy/account controls, entry suspensions, pending entry cancellation, ongoing protective exits, graceful stopping, square-off confirmation and outstanding exit handling, optional limits and daily/manual resumption rules. |
+| Qualification change | Reassessment, affected-only new-entry suspension, preserved position management and explicit resumption after restored eligibility. |
+| Execution | Same shared strategy logic under equivalent inputs, completed-candle signals, intrabar protective monitoring, bid/ask and disclosed valid LTP fallback, stop/limit semantics, full-quantity assumption, applicable charges and no stale or retrospective simulated fills. |
+| Recovery | Data gaps, reconnect, missing candle reconciliation, persistent positions/orders/protection/account/risk state, server restart, no duplicate execution, no override of manual or other restrictions. |
+| Sessions | Multi-day continuous operation, market calendars, warm-up, applicable overnight/intraday treatment, exactly-once daily risk resets and no fictitious closing fills. |
+| Financial accuracy | Common-account balance/equity/margin/fees/P&L, strategy attribution without fictitious capital, correct return contribution, deposits/withdrawals excluded from profit and matching Dashboard/Portfolio/report scopes. |
+| History | Exact revision continuity, new revision does not silently change active configuration or take over positions, preserved history and non-destructive reset with positions and pending orders resolved. |
+| Monitoring and integration | Authoritative states, reasons, freshness, history, navigation, evidence links and relevant diagnostics; no start/stop caused by page opening or logout. |
+| Safety and regression | Preserve approved Backtesting/WFA, data and research safeguards; no actual broker order submission. |
+
+Critical acceptance examples: with insufficient common funds, first eligible order is accepted and subsequent unaffordable order rejected; exiting one strategy's same-instrument position leaves the other strategy's quantity intact; account daily loss restriction blocks new entries across all strategies; lost WFA eligibility restricts affected strategy only; a stop-loss can execute on eligible incoming observations between primary candle closures; interruption/restart preserves positions and avoids invented/duplicate fills; new revision leaves active configuration unchanged; virtual deposit does not create trading profit. These are required validation scenarios, not executed results.
+
+### Portion 15 — Repository comparison and implementation boundaries
+
+Design-stage source observations at verified baseline `bcec1c5436c19b7675a880b4a9e291a0142f262c`:
+
+| Existing components | Observed foundation and required extension |
+|---|---|
+| `core/research/qualified_paper_campaign_service.py`, `core/research/models/paper_campaign.py`, `core/research/sqlite_paper_campaign_store.py`, `api/qualified_paper_campaign_application.py` | Existing exact qualified candidate, historical/WFA evidence, current authority, campaign history and runtime preparation foundation. Source inspection identified certified 5m/15m, NSE cash-equity and Angel One boundaries; extend validated support and revised policy, concurrent common-account admission and continuity. |
+| `core/paper_trading/paper_trading_engine.py`, `core/paper_trading/paper_trading_service.py`, `core/paper_trading/paper_trading_session.py`, `core/paper_trading/paper_trading_snapshot.py` | Existing Paper Trading engine, service/session and snapshot source availability. Extend common account, concurrent strategy lifecycle, shared funds/risk and persistent financial records; current single-session-oriented interfaces are not evidence of implemented common-account concurrency. |
+| `core/runtime/live_paper_runtime.py`, `core/runtime/paper_candle_processor.py`, `core/runtime/live_paper_session.py`, `core/runtime/live_paper_warmup.py` | Existing live runtime, completed-candle decisions, incoming update processing, causal reconciliation and warm-up foundations. Extend concurrent shared-account recovery and eligible execution references; preserve causal safeguards. |
+| `api/paper_trading_application.py`, `api/routes/paper_trading_routes.py`, `api/models/paper_trading_models.py`, `frontend/src/pages/PaperTradingPage.tsx`, `frontend/src/api/paperTradingApi.ts`, `frontend/src/types/paperTrading.ts` | Existing API and UI source availability; extend workspace, controls, activation, monitoring and reporting. |
+| Existing Paper Trading API, frontend, runtime, execution, portfolio, risk and qualified campaign test suites (including `tests/research/test_m97_qualified_paper_campaign.py` and `tests/runtime/test_live_paper_causal_validity.py`) | Reuse and extend for acceptance requirements under 15.17. Existing tests were located, not executed; no assertion of runtime correctness or current test passage. |
+
+Public conceptual design references discussed include QuantConnect LEAN, NautilusTrader, Interactive Brokers, TradingView, Angel One SmartAPI, Backtrader, AlgoTest and Zerodha. These practices informed the design; shared-account risk, qualification suspension and non-destructive reset are approved Kanasu choices, not claimed universal standards. External claims were not independently reverified during consolidation; no third-party interface replication or new dependency is mandated. No application code, tests, dependencies or stored results have been changed or runtime-tested. Newly approved common-account concurrency, shared capital/risk, revised WFA admission and other extensions remain implementation and verification work. Detailed common portfolio accounting, positions/orders and financial reporting belong to Portions 16–17, while notifications, settings and logout/reopening details belong to Portions 18–20. Preserve all previous approved requirements except explicit supersessions.
+
+### Portion 15 completion status
+
+17 approved decisions: 9 MVP v1 (15.2, 15.6, 15.9–15.11, 15.13–15.15, 15.17), 8 MVP v1 Partial (15.1, 15.3–15.5, 15.7–15.8, 15.12, 15.16). Revised 15.3 is counted once; rejected individual allocation proposal is not an approved decision. Upon verified append-only publication, cumulative design is 15 of 20 portions (75%), 201 approved decisions (32 MVP v1 including the 13.7 scope boundary, 164 MVP v1 Partial, 5 Future). Design approval/publication and implementation/verification are separate. Next portion: Portfolio, Orders and Positions.
