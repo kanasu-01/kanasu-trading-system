@@ -2704,3 +2704,135 @@ Public design references discussed: TradingView strategy reports, chart navigati
 ### Portion 12 completion status
 
 16 approved decisions: 2 MVP v1 (12.11, 12.16), 14 MVP v1 Partial; 92 minimum functional validation scenarios. Functional design approved; publication and implementation remain separate. Following verified append-only publication, cumulative product design comprises 12 of 20 portions (60%) and 161 approved decisions (11 MVP v1, 145 MVP v1 Partial, 5 Future). Next design portion: Strategy Refinement and Comparison.
+
+# Portion 13 — Strategy Refinement and Comparison
+
+Design approved in conversation on 13 December 2026. This portion consolidates 11 approved decisions, including the subsequently approved terminology simplification. All interface previews, sample instruments, numerical values and performance examples were illustrative, not required defaults or evidence of profitability. No application implementation or protected Git operation is authorized by this planning record alone.
+
+## Approved cross-portion terminology and scope supersession
+
+The user explicitly approved discontinuing the term Forward Testing and renaming Portion 14 to Walk-Forward Analysis. The active MVP v1 activity names are Backtesting (historical backtesting), Walk-Forward Analysis (WFA), and Paper Trading. Live Trading remains Future. The provisional application journey remains 20 portions: Portions 10–12 cover Backtesting configuration, execution and results; Portion 13 covers strategy refinement and comparison; Portion 14 covers Walk-Forward Analysis; Portion 15 covers Paper Trading. All other portion boundaries remain unchanged.
+
+- Backtesting uses historical observations for strategy development, evaluation, comparison, refinement and optimization. WFA uses chronological historical in-sample and out-of-sample windows to evaluate strategy robustness; the detailed user-facing WFA requirements belong to Portion 14. Paper Trading uses incoming market observations and simulated execution/account state. Actual market order submission is outside MVP v1.
+- This decision explicitly supersedes the earlier definition of Forward Testing as a distinct incoming-market-data activity, and any earlier active requirement for a separate Forward Testing workspace, status, activity type, report or navigation entry. It also supersedes the provisional description of the relationship between Forward Testing and WFA, including statements that WFA is not interchangeable with Forward Testing under that former definition. Earlier text is retained as historical approval evidence; where it conflicts with this decision, this decision governs.
+- Map earlier references by their functional meaning, not by indiscriminate text replacement. Replace the former Forward Testing navigation destination, dashboard box, strategy performance summary/filter source and activity selection with the WFA equivalent. Do not represent historical WFA as incoming-market-data simulation. Incorporate applicable previously approved incoming-market simulation, current data, operational monitoring, simulated trade records, interruption handling, background execution, lifecycle, recovery, security and isolation requirements into Paper Trading without duplicating them. Details of WFA-specific dashboard measures and Paper Trading presentation are to be addressed in their corresponding portions. Preserve the seven-box dashboard and other non-conflicting interface requirements.
+- Apply this supersession to the document purpose and provisional journey, Portions 1–4 application/startup/status/navigation/authentication/dashboard requirements (especially 2.3, 2.19, 4.1, 4.5–4.6 and 4.9–4.13), Portion 5 instrument eligibility and selection, Portion 6 historical/live data architecture and aggregation, Portion 7 chart purpose/timeframes/modes, Portions 8–9 common strategy definitions, validation, management, activity histories, filters, revisions and initiation, and Portions 10–12 execution-resolution, engine, progress, reliability, results and test requirements. All other applicable previously approved requirements remain effective. The common strategy engine, immutable revision and effective parameter identity, data provenance, historical/live distinction, risk/execution semantics, authorization, recovery and financial correctness remain mandatory as applicable.
+- Preserve existing accepted research registration, historical qualification, WFA scoring and qualification, fixed-candidate evidence and qualified paper campaign admission policies. No eligibility requirement is relaxed or added here. Historical WFA, including candidate-bound qualification, is not a substitute for current-market Paper Trading. Do not create a second WFA engine, a standalone historical splitting facility, or a separate incoming-market simulation environment. The terms in-sample and out-of-sample remain useful technical descriptions within WFA, not separate primary navigation destinations. Prior approved terminology and requirements are superseded only to the extent stated here.
+
+## 13.1 — Strategy Refinement and Comparison Workspace
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Integrate Refinement & Comparison as a fourth section of the existing Backtesting workspace, alongside Configuration, Activities and Results. Provide entry points from saved strategies, named parameter sets, individual and batch results, and selected comparisons. Include result comparison, strategy revision comparison, parameter optimization, sensitivity analysis and access to existing robustness/qualification evidence. WFA is a separate main workspace under the approved terminology supersession; provide access to it rather than duplicating its engine or configuration interface in Backtesting. An optional research sequence is baseline evaluation, refinement, comparison, optimization and WFA; this is not a new mandatory approval or execution gate. Reuse common historical execution and research facilities. Preserve prior strategy revisions, effective parameter identities and qualification evidence. Do not automatically change default parameters or initiate another activity.
+
+**Future:** Advanced capabilities only as identified in the following decisions or separately approved; no independent research platform or new automatic strategy development workflow is introduced by this decision.
+
+## 13.2 — Side-by-Side Backtest Comparison
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Select multiple saved backtest results for comparison without rerunning them. Provide configurable comparable metrics, sorting, baseline selection, absolute differences and percentage-point differences where applicable, and navigation to the original result. Use the authoritative financial, drawdown, risk-adjusted, trading activity, costs, periodic performance, reliability and qualification metrics approved in Portion 12. Disclose differences in strategy revision, effective parameters, instruments, dates, strategy timeframe, execution resolution, capital, risk settings, costs, historical data and execution model. Comparisons with unequal conditions are allowed with explicit disclosures; differences do not establish causation where multiple factors changed. Show equity, normalized equity, drawdown, periodic return, trading cost and trade statistics comparisons, including return-risk scatter where applicable. Do not equate missing values with zero or hide nonmatching periods. Highlight favourable individual metrics in context, not an overall winner without a declared objective. Save named comparisons, optional notes and exportable views by referencing existing results rather than copying underlying data.
+
+**Future:** Advanced statistical significance testing and automated multi-objective selection.
+
+## 13.3 — Strategy Refinement and Revision Comparison
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Extend 9.2 with human-readable comparisons of strategy revisions: rules added, removed or modified; conditions and logical groups; indicator settings and candle references; stop, target and trailing rules; position sizing, risk, schedule, timeframe, instrument rules and named parameter definitions. Support full and differences-only views, baseline selection and associated backtest result comparison under 13.2. Preserve the approved distinctions: execution-rule/default changes create a new strategy revision; named parameter value changes create a parameter-set revision; per-run overrides and dates belong to the activity; metadata changes do not rewrite execution identity. Allow optional research notes, reopening and retesting previous revisions, restoration as a new revision, and independent strategy duplication where desired. Never mutate active activities or inherit qualification improperly. Do not automatically replace default parameters.
+
+**Future:** Advanced branching/merging, AI-assisted strategy improvement and automated attribution of performance changes.
+
+## 13.4 — Parameter Optimization Using Grid Search
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Retain and extend the existing deterministic Grid Search optimizer to evaluate every valid combination of selected eligible strategy-defined parameters. Support whole-number, decimal, percentage, Boolean, predefined-choice and time parameters using applicable typed ranges/increments or explicit candidate lists. Non-selected parameters retain their effective values. Validate parameter types, ranges, choices and cross-parameter constraints before execution; identify excluded combinations and reasons. Preview eligible candidate count and actual workload across independent instruments and historical membership episodes as applicable to registered-study population rules. Respect available resources and warn about large workloads without imposing an arbitrary product-level fixed combination cap. Use the existing common execution engine with fresh state per independent evaluation, fixed revision/data/assumptions within comparable groups, independent instruments and capital. Reuse registered research, job/progress/cancellation and evidence facilities. Preserve every evaluation, including loss-making and zero-trade results; distinguish failed, cancelled, invalid, excluded and reused evaluations from completed valid results. Existing WFA optimization scoring and qualification policy remain unchanged.
+
+**Future:** Genetic, Bayesian, AI-assisted and distributed optimization.
+
+## 13.5 — Optimization Objectives and Ranking Criteria
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Select one optimization objective with a clearly identified maximize/minimize direction. Default standalone objective is the existing transparent score: account return percentage minus 0.5 times maximum equity drawdown percentage. Selectable alternatives: maximize net account return, net account profit, CAGR, Sharpe ratio, Sortino ratio, Calmar ratio, profit factor, recovery factor, trade expectancy or win rate; minimize maximum equity drawdown. Use approved authoritative metric definitions, with N/A for undefined metrics and explicit infinity/sample-size context where applicable. Allow optional user-selected maximum drawdown, minimum return, completed trade count, profit factor, Sharpe ratio, win rate, trade expectancy and maximum trading charges. No mandatory numerical thresholds are introduced; these criteria filter research results rather than restrict execution or confer qualification. A valid result that does not satisfy an optional criterion remains valid and visible. No qualifying combination is a legitimate outcome; do not silently relax criteria.
+
+Re-rank saved results without rerunning where required metrics are available; retain original objective/ranking and subsequent changes in research history. Failed, cancelled and invalid results cannot receive performance rankings. Retain valid losing results. Equal objective values receive equal ranks with consistent display ordering. Do not represent independent instrument evaluations as a shared-capital portfolio. Allow inspection, comparison, selection, saving as a named parameter set and reuse in subsequent research. No automatic default replacement or activation. Standalone objectives/constraints do not change WFA scoring, historical qualification or Paper Trading admission.
+
+**Future:** User-defined mathematical scoring expressions, multi-objective Pareto optimization and AI-assisted recommendations.
+
+## 13.6 — Parameter Sensitivity and Stability Analysis
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Reuse saved optimization results to display single-parameter graphs and two-parameter heatmaps with selectable parameter axes and performance metrics. For additional parameters require explicit fixed values; do not silently combine dissimilar configurations. Inspect individual cells and navigate to saved results. For ordered parameters compare adjacent evaluated values; for unordered choices provide category comparisons without invented numerical neighbourhoods. Report neighbourhood size, range, average, median, best/worst, variability and proportion of profitable runs; disclose parameter-range edges, incomplete neighbourhoods and invalid/failed/cancelled/untested combinations. Do not interpolate untested combinations as actual observations. Distinguish isolated peaks from broad stable regions for human investigation; do not assign a new arbitrary stability score, automatically reject a strategy or alter WFA/qualification safeguards. Parameter stability alone does not establish future profitability.
+
+**Future:** Three-dimensional optimization surfaces, advanced system parameter permutation and automated stable-region detection.
+
+## 13.7 — Historical In-Sample and Out-of-Sample Testing Boundary (Revised)
+
+**Scope: MVP v1 — scope boundary; no additional standalone feature.**
+
+**MVP v1:** Retain historical in-sample and out-of-sample evaluation within the existing WFA infrastructure, covered in Portion 14. Ordinary Backtesting remains available for manually selected historical dates. Do not create a separate historical data-splitting workspace or mandatory separate evaluation procedure. The initial proposal for a separate two-period/three-period configuration facility was withdrawn; the additional three-period facility is deferred. The subsequent approved terminology supersession above governs: the earlier separate incoming-data Forward Testing activity is discontinued and applicable current-market simulation requirements move into Paper Trading. Preserve existing WFA qualification safeguards.
+
+## 13.8 — Strategy Robustness Assessment (Revised)
+
+**Scope: MVP v1 Partial**
+
+**MVP v1:** Reuse approved independent instrument batch results, periodic performance reports, cost/slippage analysis, strategy/revision comparison, sensitivity analysis and comparative risk/return metrics. WFA provides historical out-of-sample evaluation in Portion 14; Paper Trading provides current-market simulated evaluation in Portion 15. Do not develop a separate robustness testing module, engine, workspace, new mandatory thresholds, arbitrary robustness score or new qualification restriction. A strategy may be designed for a particular instrument or condition; broad cross-instrument profitability is not mandatory. Distinguish independent results from portfolio performance and disclose comparison conditions.
+
+**Future:** Monte Carlo simulation, randomized execution stress testing, automated market regime detection and advanced statistical robustness testing. Earlier cost and intrabar sensitivity deferrals remain in force.
+
+## 13.9 — Selection of Strategies for Walk-Forward Analysis
+
+**Scope: MVP v1**
+
+**MVP v1:** From the strategy list, individual/batch backtest results, optimization results, sensitivity heatmap and comparison views, allow the user to select one or multiple configurations and open the same WFA configuration workspace with relevant information prepopulated. Preserve exact saved strategy revision, effective parameters, instrument configuration and applicable authoritative research evidence. Reuse fixed-candidate and qualification records rather than introduce a duplicate candidate management system. Do not automatically select the highest-ranked result, re-enter parameters unnecessarily, start WFA on navigation, or initiate Paper Trading. Applicable validation and existing fixed-candidate safeguards remain effective. Optimization ranking is not qualification. No additional shortlist-management workspace or mandatory manual approval procedure. Detailed WFA configuration, execution and qualification presentation belong to Portion 14.
+
+## 13.10 — Saving and Reopening Optimization Results
+
+**Scope: MVP v1**
+
+**MVP v1:** Automatically preserve optimization activity history, including original strategy revision/effective parameters, instruments, timeframe, dates, capital, parameter ranges/steps/choices, all evaluated combinations and backtest references, original objective/constraints/ranking, start/completion times and lifecycle, exclusions/failures/cancellations/reuse, data and execution assumptions and subsequent ranking changes. Search and filter saved completed and partial activities. Reopen without execution, inspect individual results, re-rank when metrics are available, compare across optimization activities, reuse configuration for new activities, export CSV/Excel/JSON/PDF as applicable, rename, favourite, archive, restore and safely delete under Portion 12 retention and dependency safeguards. Store references to immutable saved results and data rather than duplicate complete backtests and datasets. Existing evidence reuse applies only to compatible valid results with matching authoritative identity; incompatible revisions, parameters, data or material assumptions must not reuse evidence incorrectly. No arbitrary automatic expiry or separate storage system.
+
+## 13.11 — Functional Validation and Acceptance Criteria
+
+**Scope: MVP v1**
+
+**MVP v1:** Reuse and extend the existing automated test infrastructure. All applicable functional, integration and regression tests for implemented scope are mandatory. Verify the following minimum categories; they are not a cap on technical tests. Correct defects and repeat applicable tests under the active Global SOP. No separate test framework, independent review procedure, additional approval stage or qualification threshold is introduced.
+
+| Category | Required validation |
+|---|---|
+| Strategy comparison | Saved metrics and configuration differences are accurate; baseline differences and missing values are correctly handled; noncomparable conditions disclosed; no underlying rerun merely to compare. |
+| Strategy refinement | Earlier immutable revisions remain unchanged; rule and parameter differences are correct; restore creates a new revision; no unintended default or running-activity changes. |
+| Grid Search | Every valid combination is evaluated or accounted for; workload reflects actual eligible independent instruments/episodes; fresh independent state and fixed comparable assumptions. |
+| Parameter validation | Invalid typed values and cross-parameter combinations correctly rejected/excluded with reasons; non-selected effective values preserved. |
+| Optimization ranking | Correct objective direction, balanced default calculation, valid negative outcomes, N/A, infinity disclosure, equal ranks and consistent ordering. |
+| Optional constraints | User-selected criteria applied without changing original results; unsuccessful selection does not silently relax conditions or invalidate otherwise valid evidence. |
+| Sensitivity | Graphs, heatmaps, fixed-parameter slices and neighbourhood statistics reconcile to recorded results; gaps and untested combinations are not fabricated. |
+| Robustness | Reused analytical facilities are consistent with original results; independent research is not a shared portfolio; no added qualification rule. |
+| WFA integration | Selected exact revision, effective parameters and authoritative research references transfer; navigation never starts execution; preserve fixed-candidate qualification. |
+| Preservation | Reopen completed/partial optimization without rerun; original ranking retained; reranking, export, reuse and retention are correct. |
+| Cancellation | Completed valid evaluations remain available and unfinished states remain explicit. |
+| Evidence reuse | Incompatible research results cannot be reused incorrectly; existing lineage/dependency safeguards remain effective. |
+| Qualification | Existing historical and WFA qualification and qualified Paper Trading admission remain effective; no bypass through ranking or navigation; no actual orders. |
+
+Illustrative independently checkable Grid Search test: Fast EMA values 5, 10, 15, 20; Slow EMA values 10, 20, 30, 40; example strategy-specific constraint Fast EMA strictly less than Slow EMA. Of 16 combinations, 12 valid and 4 excluded. For five independent instruments with one eligible historical period each, 60 valid evaluations must be accounted for. This is a proposed test, not an executed result or a universal strategy constraint.
+
+### Portion 13 — Repository comparison and implementation boundaries
+
+Design-stage source observations at verified baseline commit `30bc12b092847ecfb1c68aedd93ef3249f6b2dd9`:
+
+| Existing component(s) | Observed foundation and required extension |
+|---|---|
+| `core/walk_forward/optimizer.py`, `core/walk_forward/optimization_result.py`, `tests/walk_forward/test_optimizer.py` | Existing deterministic Grid Search, exact effective parameter validation, fresh backtest execution and account-return-minus-half-drawdown scoring; evaluations and selected parameters retained. Extend/reuse for standalone research without changing existing WFA scoring. |
+| `core/backtest/backtest_result.py`, `core/backtest/performance_metrics.py`, `api/routes/backtest_routes.py` | Existing authoritative backtest result and account/trade metrics foundations. Reuse and extend for comparison, standalone optimization ranking, sensitivity and result access. |
+| `core/research/models/registered_study.py`, `core/research/registered_study_registration.py`, `core/research/successor_backtest_research_coordinator.py`, `core/research/models/research_evidence.py`, `core/research/models/backtest_run_manifest.py`, `core/research/research_artifact_store.py`, `api/routes/research_routes.py` | Registered revisions/trials, parameter variants, independent membership episodes, activity status, evidence reuse, durable artifacts and provenance. Reuse for optimization execution, persistence and references; preserve research identity and actual population. |
+| `core/walk_forward/runner.py`, `core/walk_forward/window_generator.py`, `core/walk_forward/result.py`, `core/walk_forward/metrics.py`, `core/runtime/walk_forward_runtime.py` | Existing rolling/expanding windows, optimization, out-of-sample evaluation, warm-up, per-window and aggregated metrics and stitched equity. Retain; detailed functional design belongs to Portion 14. |
+| `core/research/models/qualification.py`, `core/research/models/wfa_qualification.py`, `core/research/candidate_wfa_service.py`, `core/research/sqlite_candidate_wfa_store.py`, `tests/research/test_m96_candidate_bound_wfa.py` | Existing fixed candidate identity, historical qualification and candidate-bound WFA records. Candidate service validates exact fixed parameters across windows; do not substitute adaptive research results for fixed-candidate qualification evidence. |
+
+Public conceptual design references discussed: QuantConnect, AmiBroker, MetaTrader and StrategyQuant optimization, comparisons, parameter sensitivity and walk-forward methods. These are research references, not selected dependencies or commitments to reproduce their interfaces. No external claims are acceptance criteria; source observations are not runtime verification or proof of implementation of the newly approved scope. No application code, tests, dependencies or stored results are modified by this design append.
+
+### Portion 13 completion status
+
+11 approved decisions: 3 explicitly classified MVP v1 (13.9–13.11), 7 MVP v1 Partial (13.1–13.6 and 13.8), and one MVP v1 scope-boundary decision (13.7; no additional standalone feature). The approved cross-portion terminology change is consolidated here, not counted as an additional numbered decision. Counting 13.7 as an MVP v1 scope boundary for reporting only, cumulative design following verified append-only publication is 13 of 20 portions (65%), 172 decisions (15 MVP v1 including the scope boundary, 152 MVP v1 Partial, 5 Future). The original proposed Decision 13.8 on WFA was withdrawn without functional approval; its detailed design is reserved for Portion 14. Next portion: Walk-Forward Analysis. Publication and implementation remain separate.
