@@ -3153,3 +3153,166 @@ Public conceptual design references discussed include QuantConnect LEAN, Nautilu
 ### Portion 15 completion status
 
 17 approved decisions: 9 MVP v1 (15.2, 15.6, 15.9–15.11, 15.13–15.15, 15.17), 8 MVP v1 Partial (15.1, 15.3–15.5, 15.7–15.8, 15.12, 15.16). Revised 15.3 is counted once; rejected individual allocation proposal is not an approved decision. Upon verified append-only publication, cumulative design is 15 of 20 portions (75%), 201 approved decisions (32 MVP v1 including the 13.7 scope boundary, 164 MVP v1 Partial, 5 Future). Design approval/publication and implementation/verification are separate. Next portion: Portfolio, Orders and Positions.
+
+# Portion 16 — Portfolio, Orders and Positions
+
+**Scope and objective:** Extend the common portfolio, order, position, risk and financial accounting facilities for the separately maintained financial states of Backtesting, WFA, Paper Trading and future Live Trading. Preserve the common Paper Trading account and concurrent strategy architecture approved in Portion 15. Reuse common calculation, execution and interface components rather than duplicate accounting systems. All MVP trading is simulated. Examples discussed during design are illustrative, not mandatory limits, prices, charges or tariff schedules.
+
+**Approved clarification:** Revised 16.1 replaces the initially proposed Paper-Trading-only Portfolio workspace with common portfolio management and context-specific views across environments. This does not combine financial states, create shared-capital historical backtests, alter the independent WFA window methodology or authorize actual trading. Preserve previously approved requirements except explicit supersessions, including Portion 15's single shared Paper Trading account and Portion 13's removal of a separate Forward Testing environment.
+
+## 16.1 — Common Portfolio Management Across All Trading Environments (Revised and Approved)
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Reuse one common portfolio management engine and applicable portfolio interfaces across Backtesting, WFA and Paper Trading, maintaining independent financial states, balances, positions, orders, risk and trading history for each applicable activity. Historical Backtesting portfolios are independent per simulation; WFA maintains separate portfolios for individual IS and OOS evaluations, with stitched OOS equity an analytical result rather than a continuously funded account. Paper Trading maintains one continuous common virtual account and portfolio shared by its running strategies, not individual strategy capital accounts. Historical states remain inspectable and read-only after completion; current prices do not alter historical valuations. Provide an environment selector and contextual access from individual Backtesting and WFA results and Paper Trading activities.
+
+Reuse Overview (account financial position), Positions (intraday and carry-forward), Holdings (applicable delivery securities), Orders (order lifecycle), Funds & Margin (funds, capital, margin and capital movements) and Risk (applicable limits and restrictions) views. Apply only information and controls appropriate to the selected environment. Paper Trading remains the operational strategy monitoring workspace; Portfolio provides financial position and exposure monitoring. Both retrieve the same authoritative financial records and reuse common components. Detailed performance and trade history use Portion 17 facilities. Preserve approved Dashboard integration, valuation scope and freshness, simulated labeling and independent refresh. Opening the interface does not start or stop trading.
+
+**Future:** Actual Live Trading portfolios with actual brokerage account authority, advanced portfolio analytics, benchmark comparison, sector allocation analysis, multiple simultaneously active accounts and shared-capital multi-strategy historical Backtesting. Reuse applicable common components in future Live Trading without combining actual and simulated funds.
+
+## 16.2 — Portfolio Financial Accounting
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Maintain consistent authoritative definitions and calculations across applicable environments and related Dashboard, Portfolio and reporting views: initial capital (opening funding); net contributed capital (initial capital plus deposits less withdrawals); cash balance (recorded account cash); available funds (funds eligible for new trades); withdrawable funds (funds eligible for withdrawal); reserved funds (pending-order commitments); used margin (position commitments); position value (applicable securities valuation); exposure (applicable market exposure); realized P&L (recognized closed trades and applicable settlements); unrealized P&L (open-position P&L); net P&L (combined realized and unrealized P&L after incurred charges); portfolio equity (net account financial value). Distinguish account equity from available buying power, cash and withdrawable amounts. Preserve independent historical accounting and continuous shared Paper Trading accounting.
+
+Apply instrument-specific rules already approved in 10.5 and 11.8: delivery equity requires full purchase value and applicable costs; intraday equity uses applicable margin, exposure and P&L; futures use applicable contract margin, distinct notional and mark-to-market settlement; long options use premium and current valuation; short options use premium received, margin and liabilities. Funds availability follows applicable settlement and margin rules. Reconcile portfolio equity to net contributed capital plus net P&L, explicitly identifying and reconciling other supported non-trading adjustments. No double counting of settlements, reservations, realized/unrealized amounts or charges. Margin reservations are not expenses; futures notional is not invested cash. Do not clamp negative equity to zero or fabricate valuations. Apply appropriate financial precision, currency, tick-size and settlement rounding. Extend existing portfolio manager, position book and P&L facilities rather than create another accounting engine.
+
+**Future:** Advanced collateral management, cross-position portfolio margin benefits and sophisticated financing models. Applicable verified margin and settlement data remain implementation prerequisites.
+
+## 16.3 — Portfolio Valuation and Mark-to-Market
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Value open positions using the latest eligible historical observation at the simulation time in Backtesting, the corresponding eligible observation within each WFA window, and latest valid market price in Paper Trading. Prefer eligible current last traded price (LTP) as the standard Paper Trading valuation reference for supported instruments during market hours; use official closing or applicable settlement price after market closure when available. Valuation prices are distinct from execution prices; preserve approved bid/ask preference and disclosed valid LTP fallback for simulated execution. Apply contract-specific settlement valuation for expired derivatives, not an invented ordinary execution.
+
+During interruption retain the last verified valuation with timestamp and stale status; where unavailable display unavailable. Identify incomplete/stale overall valuation when constituent positions cannot be reliably valued. Resume updates on valid observations. Stale valuations must not authorize new trades or falsely establish risk compliance. Display daily and cumulative P&L, accounting for applicable prior closing/baseline values, current-day trades, settlement and incurred charges. Historical values remain original and chronological; no use of future observations. Preserve valuation references, freshness and scope across interfaces.
+
+**Future:** Advanced theoretical derivative pricing and sophisticated independent valuation models; actual brokerage valuation for future Live Trading. Official closing and settlement coverage must be verified during implementation.
+
+## 16.4 — Positions and Holdings Management
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Classify intraday equity, current-day delivery equity (with delivery status), and intraday/carry-forward derivatives in Positions; show carried-forward delivery equity in Holdings, distinguishing unsettled from settled holdings. Both views use the same underlying financial records without double counting. Provide instrument-wise and strategy-wise grouping, maintaining strategy ownership and consolidated quantities. Show instrument/exchange, product, strategy/revision, long/short direction, quantity, average entry price, current market price, entry date/time, applicable current value or exposure, margin, daily/cumulative P&L, stop-loss, target, trailing protection, derivative expiry and settlement status as applicable. Open position details with related orders, fills and originating strategy.
+
+For compatible same-instrument positions, consolidated average entry price is quantity-weighted; retain attributable strategy entry prices and quantities when another strategy exits. Reconcile consolidated position and strategy records without duplicated financial exposure; preserve approved netted-product opposing-entry restrictions under 15.5. Historical views are read-only; filtering, grouping and detail inspection are available. Square-off controls apply to the active Paper Trading account only, subject to 15.6 and 16.6. Extend the existing symbol-based position book for independent strategy ownership within the common account.
+
+**Future:** Advanced position conversion, pledging and sophisticated holdings management.
+
+## 16.5 — Order Book and Order Lifecycle
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Maintain distinct environment-specific order records using common order lifecycle functionality. Trace creation, validation, acceptance/pending status, applicable stop trigger-pending/triggered state, confirmed execution, rejection, cancellation and expiry. Triggering/submission is not execution. Preserve rejected, cancelled and expired records with understandable reasons. Display order identity, originating strategy/revision/activity, instrument/exchange/product, direction, order type, requested/filled/remaining quantity, requested/trigger/limit/executed prices, relevant creation/trigger/execution/cancellation timestamps, applicable reservations/margin/charges, execution evidence and fill model, material status changes, linked positions/protective orders/fills/trades and failure reasons. Preserve unique identities, ownership and approved execution and chronology safeguards.
+
+Distinguish an order, an individual fill/execution and a completed trade; do not count entry and exit orders as two completed round-trip trades. Preserve partial-fill accounting capability and applicable confirmed quantities without artificial volume-based partial fills. Filter by environment, strategy, revision, instrument, date, type, side and status. Historical records remain read-only; Paper Trading controls follow 16.6 and 15.6. Link relevant records and preserve complete order history.
+
+**Future:** Advanced exchange order types, exchange queue modelling and actual broker order reconciliation.
+
+## 16.6 — Manual Intervention in Automated Trading
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Through the common execution engine, allow user cancellation of pending entry orders, manual full or partial position exits, square-off of selected/all positions and previously approved individual/account-wide pause and stop controls in the active Paper Trading account. Do not bypass strategy ownership, actual remaining quantity, applicable lot/price/validity, risk and financial safeguards. Use valid simulated execution feedback, not assumed fills; preserve outstanding exit instructions when execution is unavailable. Retain previously approved confirmation for Square Off & Stop Strategy and Square Off & Stop All. Historical records remain read-only.
+
+After a confirmed manual reduction, recognize applicable realized P&L for executed quantity, retain ownership, reconcile remaining position quantity and linked protective orders to the actual remaining exposure, and record the manual exit reason. A manual exit does not automatically restore the removed quantity from the original entry signal; subsequent entries require fresh valid strategy conditions and all applicable qualification/risk checks. A manual position reduction does not itself stop a strategy. Clearly identify manual interventions in trading history and performance reports; include their financial outcomes in actual simulated account performance while distinguishing manually influenced from fully automated outcomes. Preserve 15.6 controls and linked protective order safeguards.
+
+**Future:** Independent discretionary manual buy/sell trading and manual alteration of strategy-defined stop-loss or target rules.
+
+## 16.7 — Funds, Margin and Buying Power Management
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Provide common Funds & Margin views and authoritative available funds, cash, used capital/margin, reservations, settlement-aware eligibility and applicable withdrawable funds. Apply previously approved instrument-specific funding rules: full value and costs for equity delivery, applicable margin and costs for intraday equity/futures, premium and costs plus applicable obligations for long options, and risk-based margin and costs for short options. Use verified applicable margin requirements and preserve approved historical exploratory estimation modes and their qualification restrictions. No arbitrary leverage multiplier or strategy-wise mandatory capital allocation.
+
+Reserve applicable funds/margin when accepting an entry; on confirmed fill reconcile reservation to purchase debit or position margin, release unused reservations on cancellation/rejection, release position commitments on closure according to applicable margin/settlement rules, and recalculate requirements on relevant market changes. Revalidate funds before execution as applicable; prevent concurrent double utilization and unnecessary double reservation for linked protective orders. Margin commitments are distinct from expenses and equity. Apply the previously approved account-level risk and margin shortfall rules: restrict applicable new entries, identify shortfall and affected exposure, notify user, preserve necessary exits and apply mandatory liquidation where required. No automatic virtual capital injection; preserve unresolved exposure if eligible execution unavailable.
+
+**Future:** Advanced collateral pledging, cross-position margin benefits and sophisticated financing facilities. Margin and settlement data coverage remains an implementation prerequisite.
+
+## 16.8 — Portfolio Transaction Ledger
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Maintain a traceable financial ledger for each independent Backtest, each applicable IS/OOS evaluation, and the continuous common Paper Trading account (including separate archived account periods). Record initial funding, deposits/withdrawals, applicable purchase debits and sale credits, brokerage and statutory charges, futures mark-to-market settlements, options premiums, margin reservations/releases, supported corporate-action adjustments and derivative expiry settlements. Distinguish cash transactions, commitments and valuation changes; no double accounting of margin or trading P&L. Each applicable financial entry includes unique identity, timestamp, transaction type, amount, account/simulation, related order/trade, strategy identity where applicable and resulting balance. Explain changes from opening to closing balance. Preserve records and traceable adjustments/reversals rather than silently overwriting financial history; completed historical ledgers remain read-only. Use authoritative records for balance reconciliation after interruption/restart. Provide date-range, transaction-type and strategy filtering and export via common reporting facilities.
+
+**Future:** Advanced multi-currency accounting, financing arrangements and actual brokerage statement reconciliation.
+
+## 16.9 — Brokerage, Taxes and Transaction Charges
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Extend the common cost calculation facility in 10.6 for Backtesting, WFA and Paper Trading. Include applicable brokerage, STT, CTT where applicable, exchange transaction charges, SEBI turnover charges, GST, stamp duty, DP charges, clearing/settlement charges and other applicable transaction levies. Personal income and capital gains taxes are outside this model. Use centrally managed reusable brokerage profiles and effective-date-based schedules: applicable historical charges for Backtesting/WFA, currently applicable selected brokerage profile for Paper Trading. Preserve historically verified, specified/estimated and explicit zero-cost research modes and their qualification restrictions; do not silently assume missing costs are zero. Record effective charge assumptions with the activity/transaction; later profile changes shall not alter completed records.
+
+Apply applicable charging bases, transaction sides, instrument/product rules, caps, rounding and per-order/turnover/premium/settlement semantics. Avoid duplicate per-order charges on partial fills. Record incurred charges in the common ledger, attribute to originating strategy where applicable, and distinguish gross P&L, brokerage, statutory charges, total charges and net P&L. Slippage already included in fill price is not a second expense. Extend existing brokerage and economic policy facilities; no new numerical tariffs approved. Verify coverage and accuracy at implementation.
+
+**Future:** Actual broker-reported charges, automatic tariff synchronization, advanced financing charges and comprehensive international fee models.
+
+## 16.10 — Portfolio Risk and Exposure Monitoring
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Reuse approved strategy/account risk controls rather than create a second system or additional mandatory restrictions. Display basic long, short, gross and net exposure, instrument-wise and strategy-wise exposure, margin utilization, pending entry commitments, available funds and margin shortfalls. Distinguish exposure, invested cash, margin and equity; identify applicable derivative contract notional separately. Apply appropriate instrument-specific exposure calculations and disclose limitations. Show configured risk limits and actual utilization/restrictions: within limit, approaching limit (informational warning only), limit reached, disabled optional limit, unknown where insufficient reliable data. Warnings do not impose extra trading restrictions. Preserve authoritative restriction reasons and history. Backtesting and individual WFA windows show historical risk information read-only; Paper Trading shows current common account and strategy status. Integrate previously approved risk checks, valuation freshness and recovery safeguards.
+
+**Future:** Advanced correlation/exposure analytics, sector concentration limits, VaR, options Greeks, portfolio stress testing and actual Live Trading account monitoring.
+
+## 16.11 — Settlement and Corporate Actions
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Record applicable delivery securities awaiting settlement, sale proceeds and settlement status, release funds according to applicable rules, recognize futures daily mark-to-market credits/debits and apply previously approved contract-specific derivative expiry settlement. Use effective-dated exchange rules and calendars, including settlement holidays; no permanently hardcoded T+1 assumption. Preserve 11.10 settlement safeguards, including required pre-expiry exit and unresolved obligation reporting for physically settled derivatives; do not manufacture cash settlement or ordinary closure. Full physical delivery accounting for derivatives remains deferred.
+
+Extend 6.8's essential verified corporate action information into basic portfolio accounting for supported stock splits, bonus shares, cash dividends, symbol changes and applicable derivative contract adjustments. Reconcile quantities, cost basis, instrument identity and applicable protective orders using verified event data. A split alone must not generate fictitious gain or loss; track dividend entitlement, payment and settlement according to verified records, separately identifiable from ordinary trading profit. Avoid double counting adjusted historical prices and corporate-action benefits. Preserve raw executable prices and approved data integrity rules. If reliable action/settlement data or supported semantics are unavailable, disclose affected positions, financial uncertainty and applicable execution/qualification restrictions; do not invent dividends, adjustments or settlement. Reliable data coverage is an implementation prerequisite.
+
+**Future:** Rights issues, mergers/demergers, complex restructuring, comprehensive automated corporate action processing and complete physical derivative delivery accounting.
+
+## 16.12 — Portfolio Selection and Historical Inspection
+
+**Scope: MVP v1.**
+
+Provide environment and portfolio selection: individual Backtest result; WFA result, window and IS/OOS evaluation; current common Paper Trading account or archived account period. Future actual Live Trading account selection remains deferred. Open current Paper Trading portfolio by default from main Portfolio navigation or Dashboard; contextual navigation from research results opens the corresponding historical portfolio. Clearly identify selected environment, strategy/revision/activity, instrument and relevant period where applicable, with historical read-only status. Preserve independent simulation balances, original charges, valuation and accounting records. Current prices must not change historical results. Stitched WFA results are analytical performance, not a continuously funded portfolio; do not combine independent evaluations, unrelated archived periods or actual/simulated funds into a common account. Use common reusable interfaces and applicable controls only.
+
+## 16.13 — Portfolio Workspace Integration and Navigation
+
+**Scope: MVP v1.**
+
+Reuse common Portfolio Overview, Positions, Holdings, Order Book, Funds Statement, Risk and transaction detail components across applicable environments and Paper Trading views. Operational controls are available only for the applicable active Paper Trading account. Provide direct contextual navigation: Dashboard to current Paper Trading portfolio; Backtesting result to selected portfolio; WFA window to selected IS/OOS portfolio; Paper Trading to positions; Strategies Paper Trading P&L to detailed strategy performance; position to associated orders; order to related executions/trades; trade to instrument chart with entry/exit markers; funds to ledger entry; risk warning to relevant restriction. Preserve selected environment, revision, activity, instrument and reporting period where applicable and restore relevant selections/filters on return navigation. Historical records remain read-only. Use authoritative common financial records and calculation components, not duplicate financial databases or accounting systems merely for different views. Future Live Trading reuses applicable views without mixing financial authority.
+
+## 16.14 — Portfolio Functional Validation
+
+**Scope: MVP v1.**
+
+Reuse and extend existing portfolio, execution, brokerage, risk, Backtesting, WFA and Paper Trading automated tests and applicable integration/end-to-end validation. Verify common behaviour under equivalent inputs and the required independent financial states before declaring approved MVP functionality complete. No separate independent review requirement.
+
+| Category | Required verification |
+|---|---|
+| Environment separation | Independent Backtest simulations and IS/OOS evaluations, correct historical selection, common Paper Trading account, archived periods, no actual/simulated mixing. |
+| Accounting | Reconcile cash, net contributed capital, equity, realized/unrealized/net P&L, costs and financial adjustments; instrument-specific accounting and no double counting. |
+| Valuation | Chronological eligible historical/live/closing/settlement marks, daily/cumulative P&L, stale/unavailable/incomplete valuation and no unsupported trading authorization. |
+| Positions and holdings | Correct classification, settlement, ownership, consolidated quantities and cost basis, same-symbol attribution and no duplicate exposure. |
+| Orders and manual intervention | Complete lifecycle, distinct orders/fills/completed trades, rejection reasons, pending-entry cancellation, confirmed partial/full manual exits, protection reconciliation and fresh-entry requirement. |
+| Funds and margin | Shared funds without double utilization, correct reservations/releases, instrument-specific margin, settlement-aware availability and shortfall restrictions/liquidation. |
+| Ledger and costs | Traceable credits/debits, adjustments, running balances, recovery reconciliation, effective-date charge calculations, no double charges, correct strategy attribution and no artificial profit from capital movements. |
+| Risk | Accurate exposure, optional limit status, warnings distinct from restrictions, preservation of existing strategy/account risk safeguards. |
+| Settlement and corporate actions | Applicable effective-date schedules, supported quantities/cost basis/entitlement adjustments, no invented profit or settlement and appropriate handling of unsupported/missing records. |
+| Integration | Matching financial figures across views for identical scope/timestamp, contextual navigation and filters, read-only historical records, applicable active-account controls only. |
+
+Critical acceptance examples: two separate ₹1 lakh backtests do not affect each other's portfolio; concurrent Paper Trading orders cannot double-use funds; cancelling a pending order releases its reservation without profit; confirmed manual partial exit reduces remaining protection correctly; virtual deposit increases equity without trading profit; a split of one share into two doubles quantity and halves unit cost basis without artificial profit; stale market data produces a freshness warning; reopening historical portfolio preserves original financial state; margin shortfall enforces applicable restrictions and liquidation rules; views reconcile at matching scope and timestamp. These are validation requirements, not executed test results. Preserve earlier admission, execution, data integrity and recovery safeguards; no actual market orders in MVP v1.
+
+### Portion 16 — Repository comparison and implementation boundaries
+
+Design-stage source observations at verified baseline `74ff7d9cf4000dedaf6cfecf01d9babac9c276c0`:
+
+| Existing components | Observed foundation and required extension |
+|---|---|
+| `core/portfolio/portfolio_manager.py`, `core/portfolio/position_book.py`, `core/portfolio/pnl_snapshot.py` | Inspected existing cash, position value, equity, realized/unrealized P&L and drawdown foundations. Inspected open/close accounting methods support long positions and disallow another open position for the same symbol; position book is symbol-keyed. Extend to appropriate instrument/product accounting, separate environment states, common Paper Trading funds, multiple strategy owners, margin/settlement, valuation freshness and cash-flow-aware accounting. Existing code does not establish these new capabilities. |
+| `core/entities/position.py`, `core/entities/broker_position.py`, `core/execution/order.py`, `core/execution/order_response.py` | Existing position and order-related source availability; extend lifecycle, ownership, linked records and manual exit handling as applicable; inspect full interfaces during implementation. |
+| `core/execution/brokerage_model.py` | Inspected simplified capped brokerage and combined tax calculation. Reuse and extend with separately applicable effective-dated charges, profiles, financial precision and attribution under 10.6 and 16.9. Other existing economic policy facilities remain applicable. |
+| `core/risk/portfolio_risk_manager.py`, `frontend/src/pages/PortfolioPage.tsx` | Existing source availability. Reuse applicable risk controls and portfolio frontend, extending shared account risk/exposure and common context-specific views. |
+| Existing tests including `tests/portfolio/test_portpolio_manager.py`, `tests/execution/test_brokerage_model.py`, `tests/execution/test_trade_execution_engine.py`, `tests/risk/test_risk_manager.py`, and existing Backtesting, WFA and Paper Trading tests | Relevant test suites located, not executed; extend for 16.14. No assertion of current runtime correctness. |
+
+Public conceptual design references discussed include QuantConnect LEAN, NautilusTrader, AmiBroker, Zerodha Kite/Console, Interactive Brokers, Angel One and NSE Clearing. External claims were not independently reverified during consolidation; no new dependency or exact third-party interface replication is mandated. The approved design is not evidence that all supported instruments have verified tariff, margin, settlement or corporate-action coverage. Common-account concurrency, multi-owner position accounting, persistent ledger, manual intervention, settlement/corporate actions and common portfolio views remain implementation and verification work. Detailed cash-flow-adjusted performance and reporting calculations belong to Portion 17, notifications to Portion 18, settings to Portion 19 and saving/logout/reopening to Portion 20. No application code, tests, dependencies or stored results were modified or runtime-tested during consolidation.
+
+### Portion 16 completion status
+
+14 approved decisions: 3 MVP v1 (16.12–16.14), 11 MVP v1 Partial (16.1–16.11). Revised 16.1 is counted once. Upon verified append-only publication, cumulative functional design is 16 of 20 portions (80%), 215 approved decisions (35 MVP v1 including the 13.7 scope boundary, 175 MVP v1 Partial, 5 Future). Design approval/publication and implementation/verification are separate. Next portion: Performance Reports and Trade History.
