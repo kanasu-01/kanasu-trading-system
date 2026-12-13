@@ -3611,3 +3611,79 @@ Design-stage source observations at baseline `7ed0bfe6510af284fdf9238dbf86ac011b
 ### Portion 20 completion status
 
 3 approved decisions, all MVP v1 Partial (20.1–20.3). Upon verified append-only publication, cumulative functional design is 20 of 20 portions (100%), 236 approved decisions (45 MVP v1 including the 13.7 scope boundary, 185 MVP v1 Partial, 6 Future). All functional design portions are approved. Design approval/publication and implementation/verification are separate. Preserve earlier approved requirements subject to explicit later supersessions. The next phase is to compare the complete approved product design against the actual repository and establish a practical implementation sequence, maximizing reuse of existing code and avoiding unnecessary redevelopment, under the active Global SOP. This completion statement does not certify implementation or runtime verification, change milestone implementation status, or authorize protected Git operations for subsequent work.
+
+---
+
+# Portion 21 — Error Handling, Logging and Diagnostics
+
+Owner-approved additional portion following completion of Portion 20. These cross-cutting requirements apply throughout Kanasu and shall be incorporated from the beginning of implementation and testing, not postponed until other functionality is complete. Consolidate and reuse earlier approved safeguards including 1.17–1.18, 2.9, 3.12, 4.12, 11.13, 15.10, 15.16, 17.6, 18.5 and 19.3. Distinguish technical logs for troubleshooting, security and consequential settings audit records, authoritative trading and financial records, and user notifications. Do not duplicate their authoritative records or apply technical log deletion to other record categories. Technical implementation decisions remain the development agent's responsibility under the active Global SOP.
+
+## 21.1 — Common Error Handling Framework
+
+**Scope: MVP v1.**
+
+Use a consistent error handling methodology across frontend and backend. Explain invalid user inputs and allow correction; attempt safe recovery from temporary network failures; request authorized reauthentication for broker authentication failures; prevent invalid research execution when required historical data is missing; restrict the affected strategy or activity when indicator calculation fails; reject unaffordable entries and record the reason; protect existing records and restrict affected operations during database failure; suspend affected new entries when portfolio reconciliation fails until applicable reconciliation succeeds; record and retry notification delivery failures without interrupting trading; preserve valid data, record diagnostics and isolate unexpected application failures wherever safe.
+
+Provide understandable error messages with corrective actions wherever possible. Never silently ignore consequential errors. Distinguish ordinary trading outcomes (including insufficient funds and rejected orders) from software failures. Prevent retries from duplicating trades, orders or research executions. Preserve existing protective exits wherever reliable execution remains possible. Allow unaffected activities to continue only when their safety and integrity can be established; failures affecting shared integrity trigger applicable shared restrictions. Record technical diagnostic details separately from user-facing messages. Preserve all previously approved risk, recovery, data integrity and financial reconciliation safeguards. Specific exception classes, retry mechanisms and internal architecture are implementation decisions.
+
+## 21.2 — Common Logging Framework
+
+**Scope: MVP v1.**
+
+Provide one common structured logging framework throughout Kanasu with these severity levels:
+
+| Level | Purpose | Example |
+|---|---|---|
+| DEBUG | Detailed troubleshooting | Indicator calculation details |
+| INFO | Normal operational events | Strategy started successfully |
+| WARNING | Abnormal but manageable conditions | Temporary data connection interruption |
+| ERROR | Failed operation | Historical data download failed |
+| CRITICAL | Serious system or financial integrity failure | Common portfolio reconciliation failure |
+
+Record timestamp, severity, module/service, environment (Backtesting, WFA, Paper Trading or System), activity/request identity, strategy identity and revision, instrument, error code, message and technical diagnostic details as applicable. Default logging level INFO; support temporary DEBUG logging for selected modules when troubleshooting. Preserve ERROR and CRITICAL records regardless of ordinary logging preferences, subject to applicable technical retention and storage safeguards. Logging must not unnecessarily delay trading or market data processing. Avoid unnecessary tick-by-tick or indicator-calculation logging in normal operation. Never record passwords, API secrets, authentication tokens or other confidential credentials. Maintain separate authoritative trading, financial and security audit records unaffected by technical logging preferences. Logging library, internal format and storage architecture are implementation decisions.
+
+## 21.3 — Log Retention and Storage Management
+
+**Scope: MVP v1.**
+
+Apply separate technical log retention defaults:
+
+| Record category | Default retention |
+|---|---|
+| DEBUG technical logs | 7 days |
+| INFO technical logs | 30 days |
+| WARNING technical logs | 90 days |
+| ERROR technical logs | 180 days |
+| CRITICAL technical logs | 365 days |
+| Security audit records | 180 days under 3.12, subject to its existing conditions |
+| Notification history | Indefinite under 18.6 |
+| Trading and financial records | Previously approved long-term retention |
+| Research results/evidence | Previously approved retention and dependency safeguards |
+
+Provide automatic log rotation, compression of older technical logs and deletion of expired technical logs. Allow configurable technical retention periods and maximum technical log storage capacity under Settings. Warn before available storage becomes critically low. Preserve diagnostic records associated with unresolved critical incidents until resolution, within safe storage limits. Detect logging failures and storage exhaustion without unnecessarily interrupting unaffected trading activities; retain all previously approved safety and integrity restrictions. Technical cleanup must never delete trading or financial records, research evidence or separately governed audit records. No additional paid logging service required.
+
+## 21.4 — Technical Logs and Diagnostics Interface
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Provide Settings → System & Services → Logs & Diagnostics, reusing existing service monitoring and activity navigation. Display recent technical logs, message/error-code search, severity/module/environment/strategy filters, date range, automatic refresh, expandable error details, selected-log export (TXT, CSV or JSON), Copy Diagnostics for troubleshooting, and log storage usage and retention settings. Error notifications link to corresponding diagnostic records wherever available; strategy and activity pages provide direct access to relevant logs. Exclude confidential credentials from exported/copied diagnostics. Viewing/exporting logs must not interfere with trading activities. Display actual retained coverage and identify unavailable records. Restrict technical log access to authenticated users, preserving previously approved security audit access restrictions. This partially advances the service logs interface previously deferred under 1.18.
+
+**Future:** Advanced observability dashboards, distributed tracing and AI-based diagnostics.
+
+## 21.5 — Error Investigation and Recovery Tracking
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Assign a unique incident reference to significant errors/incidents and associate related logs, notifications and recovery attempts. Identify affected services, strategies and trading activities; record recovery attempts and actual outcomes. Support incident statuses Unresolved (problem active), Recovering (recovery in progress), Action Required (user intervention necessary) and Resolved (successful recovery verified). Automatically mark an incident resolved only when applicable recovery checks succeed; acknowledgement is not resolution and must not bypass trading restrictions or approved resumption safeguards. Present incident details through the existing Logs & Diagnostics interface, without a separate incident management workspace or external monitoring service.
+
+Illustrative market data interruption lifecycle under one incident reference: connection lost, affected new entries suspended, automatic reconnection attempted, connection restored, missing data recovery initiated, trading state successfully reconciled, eligible activities resumed and incident marked resolved. These steps illustrate associated events, not guaranteed timings or automatic resumption without the approved readiness, qualification and risk checks.
+
+**Future:** Automated root-cause analysis, predictive failure detection and advanced incident management.
+
+### Portion 21 — Repository comparison and implementation boundaries
+
+Design-stage source inspection at baseline `f3aef1a744932fdcfb24b15fbce7e684bd30a19f` confirms `core/logging/logger.py` uses Python named loggers and `core/logging/log_config.py` configures INFO by default with timestamp, severity, logger name and message, file and console handlers. Reuse and extend these foundations as appropriate; the inspected configuration alone does not establish structured activity context, severity-based retention, automatic rotation/compression, secret redaction, incident tracking or an authenticated diagnostics interface. Validate common error handling, isolation and recovery, logging failure/storage safeguards, confidential data protection, independent retention and authoritative record preservation, incident traceability and diagnostic navigation/export through normal functional and regression tests. Public conceptual references discussed include Zerodha Kite Connect, QuantConnect LEAN, NautilusTrader, Tradetron, Render and Python logging; external documentation was not independently reverified during consolidation. No exact third-party interface replication or additional mandatory paid service is specified. No application code, tests, dependencies or runtime records were modified or runtime-tested during design consolidation.
+
+### Portion 21 completion status
+
+5 approved decisions: 3 MVP v1 (21.1–21.3), 2 MVP v1 Partial (21.4–21.5). Upon verified append-only publication, cumulative functional design is 21 of 21 portions (100%), 241 approved decisions (48 MVP v1 including the 13.7 scope boundary, 187 MVP v1 Partial, 6 Future). This supersedes the earlier 20-portion completion count, without removing or reopening prior approved functionality. All functional design portions are approved. Design approval/publication and implementation/verification are separate. The next phase is repository-to-design implementation gap analysis and practical implementation sequencing under the active Global SOP, maximizing reuse of existing code. This completion statement neither certifies implementation or runtime verification nor changes milestone implementation status or authorizes subsequent protected Git operations.
