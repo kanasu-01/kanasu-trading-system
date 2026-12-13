@@ -3567,3 +3567,47 @@ Design-stage source observations at baseline `f7f2e1b25b23171cf8edabe1943369cebb
 ### Portion 19 completion status
 
 5 approved decisions: 4 MVP v1 (19.1, 19.2, 19.4, 19.5), 1 MVP v1 Partial (19.3). Upon verified append-only publication, cumulative functional design is 19 of 20 portions (95%), 233 approved decisions (45 MVP v1 including the 13.7 scope boundary, 182 MVP v1 Partial, 6 Future). Design approval/publication and implementation/verification are separate. Next portion: Saving Progress, Logout and Reopening.
+
+---
+
+# Portion 20 — Saving Progress, Logout and Reopening
+
+Consolidate and reuse previously approved persistent sessions, multiple tabs, background execution, recovery, unsaved changes handling, logout, authentication expiry, saved configurations/results, chart preferences and continuous Paper Trading records (including 1.13, 1.15–1.17, 2.8, 3.5, 3.7, 3.10, 7.9, 10.11, 12.15, 13.10, 15.10 and 15.13). Preserve these requirements except for the explicitly approved MVP v1 scope extensions below. Saving, restoring, reopening or authenticating never automatically executes a test, activates a strategy, submits an order or resets capital.
+
+## 20.1 — Automatic Saving of Unfinished Work
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Distinguish automatically preserved unfinished drafts from explicitly finalized saved configurations. Automatically save drafts for unfinished strategy creation, unfinished strategy modifications, unfinished Backtesting configuration and unfinished WFA configuration. Automatically save applicable chart and display preferences. Finalized strategy changes require explicit Save; financial and risk settings require explicit Save and validation. Continue automatic preservation of trading records and research results under earlier approved requirements. Passwords, API credentials and other sensitive authentication inputs must never be retained as unfinished drafts.
+
+Provide clear draft-saving feedback (e.g. Saving draft, Draft saved, Draft not saved). After unexpected browser closure, make the last successfully saved draft available for continuation following authenticated reopening. Do not claim that unsaved inputs are recovered when they were not successfully persisted. Automatic draft saving must not modify a finalized strategy revision, change a running strategy, start Backtesting/WFA/Paper Trading, or overwrite conflicting saved changes from another device. Retain previously approved Save/Discard/Stay safeguards and explicit finalization requirements. This advances basic automatic draft saving and recovery from Future under 2.8 into MVP v1.
+
+**Future:** Advanced draft version history, conflict merging and configurable autosave intervals.
+
+## 20.2 — Reopening Kanasu and Restoring the Workspace
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Under Settings → General → Startup Page, provide System Default (Unified Dashboard), Restore Last Workspace (last-used workspace) and Custom Startup Page (user-selected supported workspace). Unified Dashboard remains the default until the user changes the preference. Restore applicable last-used page and selected strategy, saved chart preferences/instrument/timeframe, last selected Backtest/WFA result or report, available unfinished drafts, filters and display preferences. Restore only information and workspaces permitted by current authentication and authorization. Retrieve actual current server activity status rather than presenting outdated trading information as current. If the preferred workspace is unavailable, open Unified Dashboard and explain the reason without changing the saved preference.
+
+Reopening shall not start a backtest, activate a strategy, submit an order or reset portfolio capital. Preserve approved security, session expiry, logout, historical result integrity and background activity continuity. This advances basic configurable startup pages and workspace restoration from Future under 1.4–1.7 into MVP v1; it does not advance comprehensive cross-device workspace synchronization.
+
+**Future:** Advanced multi-window restoration, exact chart viewport restoration and comprehensive cross-device workspace synchronization.
+
+## 20.3 — Recovery of Unfinished Work Across Devices
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Store eligible unfinished drafts securely on the Kanasu server rather than exclusively within a browser. After authentication, enable continuation from another device using the last successfully saved draft. Provide cross-device availability of unfinished strategy drafts, saved strategies, unfinished Backtesting/WFA configurations, research results, portfolio and trading records, and application settings except device-specific preferences. Theme and screen layout remain device-specific; authentication sessions remain device-specific under existing security requirements.
+
+Prevent simultaneous edits from silently overwriting another device's changes; display last successful draft save time and preserve unsaved modifications on conflicts. Require authentication for private drafts and never persist sensitive credentials as recoverable drafts. Never execute a strategy or test automatically when restoring unfinished work. Reuse the existing Kanasu server and common persistence mechanisms; no separate synchronization service or additional cloud subscription is required. This advances basic server-side draft storage and cross-device retrieval with basic conflict protection from the earlier Future scope; preserve prior safeguards for finalized saved records, concurrent modifications and running activities.
+
+**Future:** Real-time collaborative editing, advanced conflict merging and comprehensive workspace synchronization.
+
+### Portion 20 — Repository comparison and implementation boundaries
+
+Design-stage source observations at baseline `7ed0bfe6510af284fdf9238dbf86ac011ba75f8f`: the repository tree contains existing session and research persistence foundations including `core/app/session_manager.py`, `core/paper_trading/paper_trading_session.py`, `core/research/research_session.py`, `core/runtime/live_paper_session.py` and associated persistence/runtime tests. Reuse applicable existing facilities; file presence alone does not establish secure persistent draft saving, cross-device restoration or the complete approved browser/session behaviour. Extend applicable functional and regression testing for successful and failed draft saves, unexpected closure and recovery, conflicts, authenticated cross-device retrieval, preferred-page fallback, fresh server status, separation of drafts from finalized revisions, protection of secrets and absence of unintended execution. Public conceptual references discussed include Zerodha Kite, TradingView and QuantConnect; external documentation was not independently reverified during consolidation. No exact third-party interface replication or additional mandatory service is specified. No application code, tests, dependencies or runtime records were modified or runtime-tested during design consolidation.
+
+### Portion 20 completion status
+
+3 approved decisions, all MVP v1 Partial (20.1–20.3). Upon verified append-only publication, cumulative functional design is 20 of 20 portions (100%), 236 approved decisions (45 MVP v1 including the 13.7 scope boundary, 185 MVP v1 Partial, 6 Future). All functional design portions are approved. Design approval/publication and implementation/verification are separate. Preserve earlier approved requirements subject to explicit later supersessions. The next phase is to compare the complete approved product design against the actual repository and establish a practical implementation sequence, maximizing reuse of existing code and avoiding unnecessary redevelopment, under the active Global SOP. This completion statement does not certify implementation or runtime verification, change milestone implementation status, or authorize protected Git operations for subsequent work.
