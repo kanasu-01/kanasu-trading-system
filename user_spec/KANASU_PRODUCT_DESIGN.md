@@ -3316,3 +3316,65 @@ Public conceptual design references discussed include QuantConnect LEAN, Nautilu
 ### Portion 16 completion status
 
 14 approved decisions: 3 MVP v1 (16.12–16.14), 11 MVP v1 Partial (16.1–16.11). Revised 16.1 is counted once. Upon verified append-only publication, cumulative functional design is 16 of 20 portions (80%), 215 approved decisions (35 MVP v1 including the 13.7 scope boundary, 175 MVP v1 Partial, 5 Future). Design approval/publication and implementation/verification are separate. Next portion: Performance Reports and Trade History.
+
+---
+
+# Portion 17 — Performance Reports and Trade History
+
+**Approved streamlined approach:** Consolidate and reuse reporting functionality already approved in Portions 12–16, rather than introduce redundant reports, pages, calculation engines or data stores. Decisions 17.1 and 17.2 are common integration requirements, not additional standalone reporting systems. Preserve all previously approved report metrics, detailed records, navigation, export formats, retention, financial accounting and WFA qualification requirements except the explicit clarifications below. Actual Live Trading remains Future.
+
+## 17.1 — Common Performance Reports and Trade History Workspace
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Provide a common Reports workspace using existing reporting components and authoritative financial records. Select an individual saved Backtest, a WFA result or individual IS/OOS window, or the current/archived common Paper Trading account with applicable strategy, revision or activity scope. Main Reports navigation defaults to the current common Paper Trading account. Contextual links from Strategies, Backtesting, WFA, Portfolio and Dashboard open the corresponding detailed report. Retain existing Backtesting and WFA result pages and reuse the same reporting components rather than duplicate them. Present applicable Overview, Performance Analysis, Equity and Drawdown, Period-wise Performance, Strategy-wise Performance, Trade History and Trading Costs sections. Preserve all previously approved detailed sections and context-sensitive navigation, including order/fill details, charts, configuration, reliability and qualification, where applicable. Historical records are read-only and unaffected by later strategy changes or current prices. Keep independent research portfolios, stitched analytical WFA results, common simulated account and future actual account separate. Do not invent separate strategy capital allocations or account equity curves.
+
+**Future:** Actual Live Trading reports and advanced customizable reporting dashboards.
+
+## 17.2 — Reporting Scope and Date Range Selection
+
+**Scope: MVP v1.**
+
+Reuse common report filters for environment, account/archived account period, all/single/multiple strategies, strategy revision/activity, exchange/market segment, instrument and long/short direction. Provide applicable reporting period presets: Today (current trading day), Yesterday (previous calendar day), This Week, This Month, This Quarter, This Financial Year (April–March), This Calendar Year, Last 7/30/90 Days, All Time and Custom. Preserve all previously approved period-wise analysis intervals including half-yearly analysis under 12.6. Default to the entire selected Backtest/WFA evaluation or since inception of the selected Paper account; future Live account uses its selected account inception. Respect original historical coverage and applicable reporting scope.
+
+Calculate selected-period account performance from appropriate opening and closing valuations, including positions carried into the period; do not reset capital or discard positions when filtering. Completed trade statistics belong to the closing period and charges to the period incurred, consistent with 12.6. Example ignoring charges: buy for ₹1,00,000 on Monday, Thursday closing value ₹1,05,000, Friday sale ₹1,07,000. The completed trade profit is ₹7,000, while Friday's account performance is ₹2,000. Filtering must not modify saved results, original qualification assessments or create independent strategy capital balances.
+
+## 17.3 — Portfolio Returns After Capital Deposits and Withdrawals
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Use Time-Weighted Return (TWR) as the primary common Paper Trading account performance percentage. Separate external capital additions/withdrawals from trading P&L. Determine returns using reliable account valuations immediately before and after each external cash movement and compound the resulting subperiod returns over the selected reporting period. Maintain distinct account equity and cash-flow-adjusted performance curves. External capital movements must not create artificial trading profits, losses or performance drawdowns. Show appropriate unavailable/undefined status where reliable valuations are missing or a percentage calculation is mathematically undefined; do not fabricate percentages. Preserve approved Backtest and WFA return methodologies and qualification criteria.
+
+Example: initial capital ₹1,00,000 increases through trading to ₹1,10,000; deposit ₹1,00,000; subsequent trading increases equity from ₹2,10,000 to ₹2,31,000. Net contributed capital ₹2,00,000; net trading profit ₹31,000; current equity ₹2,31,000; compounded TWR = (1.10 × 1.10 − 1) × 100 = 21%.
+
+**Future:** Money-Weighted Return (XIRR).
+
+## 17.4 — Individual Strategy Contribution to Portfolio Returns
+
+**Scope: MVP v1.**
+
+For the shared Paper Trading account, measure individual strategies' contribution to overall portfolio return, not independent account returns. For a selected period with no external capital movements, divide attributable period net P&L by the common account's opening equity for that period and express the result as a percentage. This clarifies the matching-period denominator in 15.12 (initial capital is the opening base for an inception period). With external movements, compute contribution within corresponding subperiods and link consistently with the approved compounded TWR so that all strategy contributions and separately identified unattributed account adjustments reconcile to overall portfolio return for matching scope and valuation. Include attributable realized and unrealized P&L changes and applicable charges. Preserve all previously approved strategy-level metrics; distinguish unavailable/undefined from zero. Label percentages Contribution to Portfolio Return, not Strategy Return. No separate strategy capital allocation or additional reporting page.
+
+Example with common opening equity ₹5,00,000 and no external cash flows: attributable net P&L of ₹25,000, ₹15,000, −₹10,000 and ₹5,000 for four strategies contributes +5%, +3%, −2% and +1%, respectively; overall net P&L ₹35,000 and portfolio return +7%.
+
+## 17.5 — Completed Trade Counting During Partial Exits
+
+**Scope: MVP v1.**
+
+Use Flat-to-Flat trade counting consistently across Backtesting, WFA, Paper Trading and future Live Trading. Count a completed trade only when the individual strategy's attributable position lifecycle has been fully closed, not when each order is submitted, fill occurs or position is partially reduced. Count independently by attributable strategy position rather than consolidated account position; preserve original ownership, revision and linked executions. Example: buy 100 shares, add 50, exit 75, exit 50, exit remaining 25; completed trade count is zero until final closure, then one. Recognize realized profit/loss and applicable charges immediately after each execution, even before final closure. Include the full completed lifecycle in completed-trade statistics such as win rate, profit factor and expectancy upon closure, without double counting. Preserve detailed order, fill, partial exit, protection and manual/risk exit records under earlier approved requirements. Preserve saved historical results; assess compatibility before reusing qualification evidence calculated under a different trade-counting convention, in accordance with existing qualification policy. No new qualification gates.
+
+## 17.6 — Financial Reconciliation Across All Reports
+
+**Scope: MVP v1.**
+
+Automatically reconcile the Dashboard, Portfolio, Strategies and detailed reports using the same authoritative financial records for identical scope, period and valuation time. Explain equity changes through opening equity, external capital movements, realized P&L, changes in unrealized P&L, applicable charges and other separately identified adjustments, without double counting. Example: opening equity ₹5,00,000 + deposit ₹1,00,000 + gross realized profit ₹30,000 + change in unrealized P&L ₹15,000 − charges ₹2,000 − withdrawal ₹50,000 = closing equity ₹5,93,000 and net trading profit ₹43,000. Applicable reports must reflect consistent financial outcomes. Automatically identify and display discrepancies, preserve underlying records, and mark affected reports unreliable until reconciled. Apply previously approved safety restrictions when discrepancies affect trading or available funds. No separate reconciliation page/database or manual daily reconciliation procedure.
+
+### Portion 17 — Repository comparison and implementation boundaries
+
+Design-stage source observations at baseline `e8bc1ca590eac3de239fdba9fea0280d212970b7`: `core/backtest/backtest_result.py` contains a canonical backtest result and equity derived from bar records; `core/backtest/performance_metrics.py` contains completed-trade and recorded-equity statistics, with starting-equity-based account return. Extend applicable common calculations for the approved cash-flow and attribution methodology and distinguish unavailable results from zero. `core/walk_forward/reporting.py` logs aggregated, stitched and per-window metrics. `frontend/src/PerformancePanel.tsx` contains simplified signal/close-price-based statistics; reporting must instead use authoritative execution and accounting records. `frontend/src/pages/PortfolioPage.tsx` is a placeholder. Existing backtest metrics/result and parity tests were located, not run. The published milestone register lists M9.8 as Being implemented. These observations are not proof of implementation or runtime verification of Portion 17.
+
+Reuse previous functional validation requirements, extending applicable tests to cover selected-period carried positions, cash-flow-neutral TWR and drawdown, linked strategy contributions and reconciliation, flat-to-flat partial exit counting and immediate realized accounting, historical evidence compatibility and discrepancy handling. No new independent test or review procedure is required. Public conceptual references discussed were Zerodha Console, Interactive Brokers PortfolioAnalyst and QuantConnect; their external documentation was not independently reverified during consolidation. No new dependency or exact third-party interface replication is mandated. No application code, tests, dependencies or runtime records were modified or runtime-tested during design consolidation.
+
+### Portion 17 completion status
+
+6 approved decisions: 4 MVP v1 (17.2, 17.4–17.6), 2 MVP v1 Partial (17.1, 17.3). The superseded initial 17.3 proposal is not counted as a separate approval. Upon verified append-only publication, cumulative functional design is 17 of 20 portions (85%), 221 approved decisions (39 MVP v1 including the 13.7 scope boundary, 177 MVP v1 Partial, 5 Future). Design approval/publication and implementation/verification are separate. Next portion: Notifications and Alerts.
