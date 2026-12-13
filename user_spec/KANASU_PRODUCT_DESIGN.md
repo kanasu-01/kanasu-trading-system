@@ -3378,3 +3378,99 @@ Reuse previous functional validation requirements, extending applicable tests to
 ### Portion 17 completion status
 
 6 approved decisions: 4 MVP v1 (17.2, 17.4–17.6), 2 MVP v1 Partial (17.1, 17.3). The superseded initial 17.3 proposal is not counted as a separate approval. Upon verified append-only publication, cumulative functional design is 17 of 20 portions (85%), 221 approved decisions (39 MVP v1 including the 13.7 scope boundary, 177 MVP v1 Partial, 5 Future). Design approval/publication and implementation/verification are separate. Next portion: Notifications and Alerts.
+
+---
+
+# Portion 18 — Notifications and Alerts
+
+Preserve previously approved common feedback, confirmations, progress, errors, operational monitoring, recovery and risk requirements (including 2.9, 15.10, 15.16 and 16.7). The explicitly approved MVP v1 scope below supersedes the corresponding Future deferrals in 2.9 and other earlier general navigation/notification descriptions; unrelated Future functionality remains deferred. Reuse existing authoritative operational events and records, without creating duplicate trading or monitoring engines.
+
+## 18.1 — Notification Centre
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Provide a common in-app Notification Centre accessible through a bell icon in the application header, with unread notification count, not a separate primary navigation destination. Classify notifications as Information (e.g. strategy started or backtest completed), Success (e.g. execution or connection restoration), Warning (e.g. insufficient funds or stale market data) or Critical (e.g. execution failure, account integrity failure or risk suspension), according to actual context. Receive material server-side events even when the browser is closed; preserve notifications for inspection after reopening. Mark individual/all notifications as read; navigate directly to relevant strategy, trade, activity or error. Avoid repeated identical notifications for an unresolved condition. Distinguish simulated Paper Trading from future actual Live Trading. Reading a critical notification does not resolve the condition or remove trading restrictions.
+
+**Future:** External channels except Telegram and email expressly approved in 18.3.
+
+## 18.2 — Events Requiring Notifications
+
+**Scope: MVP v1.**
+
+Generate meaningful notifications from actual server events, not inferred UI states:
+
+| Category | Events |
+|---|---|
+| Market Data | Download completed/failed, data gaps, connection lost/restored |
+| Backtesting | Completed, failed, cancelled |
+| WFA | Completed, failed, qualification passed/failed |
+| Strategy | Started, paused, resumed, stopped, eligibility withdrawn |
+| Trading | Entry executed, exit executed, partial exit, order rejected |
+| Risk Management | Risk limit reached, trading suspended, margin shortfall |
+| Portfolio | Capital added/withdrawn, financial reconciliation failure |
+| Broker Connection | Authentication required, connection lost/restored |
+| System | Service failure, successful recovery, unsuccessful recovery requiring intervention |
+
+Retain candle updates, indicator calculations, unmet entry conditions and ordinary trailing adjustments in applicable activity records rather than notification flooding. Backtesting and WFA produce activity-level notifications, not a separate notification for every historical trade. Group repeated occurrences of the same unresolved condition; recovery and subsequent recurrence remain separately identifiable.
+
+## 18.3 — Notification Delivery Channels
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** In-app Notification Centre, optional Telegram and optional email notifications. Telegram and email independently configurable and enabled only after user configuration. Provide Send Test Notification to verify configuration. Generate/deliver server-side independently of browser availability. Securely store notification credentials, record delivery failures without interrupting trading and explicitly label simulated Paper Trading messages. No mandatory additional paid notification service. Telegram and email are notification-only channels; no remote order placement or strategy controls. This revises earlier email deferral and introduces Telegram into MVP v1.
+
+**Future:** SMS, WhatsApp, browser/mobile push notifications and webhooks.
+
+## 18.4 — Notification Preferences
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Configure external delivery independently per event type and channel; restore defaults and persist preferences across application restarts and logout. Critical in-app notifications and existing safety warnings cannot be disabled. Disabling external notifications does not affect trading, risk controls or authoritative activity records. Delivery occurs only when the corresponding external channel is configured and enabled.
+
+Approved default preferences for the listed events:
+
+| Event | In-app | Telegram | Email |
+|---|---|---|---|
+| Entry executed | On | On | Off |
+| Exit executed | On | On | Off |
+| Order rejected | On | On | Off |
+| Backtest completed | On | Off | Off |
+| WFA completed | On | Off | Off |
+| Strategy qualification result | On | Off | Off |
+| Strategy started or stopped | On | On | Off |
+| Risk limit reached | On | On | On |
+| Margin shortfall | On | On | On |
+| Broker authentication required | On | On | On |
+| Market data interruption | On | On | Off |
+| Critical system failure | On | On | On |
+| Recovery completed | On | On | Off |
+
+**Future:** Quiet hours, scheduled summaries and individual strategy-specific notification preferences.
+
+## 18.5 — Notification Delivery Reliability
+
+**Scope: MVP v1.**
+
+Deliver promptly during normal operation; persist pending notifications and retry automatically within reasonable limits for temporary connectivity or external service failures. Show invalid-credential configuration errors requiring attention. Recover pending notifications after server restart; delayed messages identify delay and original event time. Record permanent failures and retain in-app notification. Notification delivery must not delay strategy execution, order processing or risk management. Prioritize critical notifications; prevent unnecessary duplicates and endless retries. Distinguish pending, sent, failed and unknown delivery status accurately; sending does not prove user readership. Notification delivery failure alone must not suspend trading. Complete server unavailability may prevent external notifications; do not guarantee delivery in that condition. Recover recorded pending notifications after service resumes. No mandatory paid monitoring service.
+
+## 18.6 — Notification History and Retention
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Retain event time, severity, source, understandable message, applicable channel delivery status, read/unread status and related activity/trade/error link. Search, filter and export notification history through common facilities. Retain meaningful notification history indefinitely in MVP v1 without duplicating underlying trade or operational records. Marking as read or clearing from recent display does not delete underlying financial, trading or risk records.
+
+**Future:** Automatic notification deletion and configurable retention policies.
+
+## 18.7 — User-Defined Market Alerts
+
+**Scope: Future.**
+
+Prioritize already approved automated trade execution, strategy operational, risk/portfolio and system/connection alerts in MVP v1. Defer independent user-defined price alerts, indicator alerts, watchlist alerts and multiple-condition market alerts. Future functionality shall reuse existing market data, indicator, condition evaluation and notification infrastructure; no separate market alert engine in MVP v1.
+
+### Portion 18 — Repository comparison and implementation boundaries
+
+Design-stage source observations at Portion 17 baseline `77e3ce8221b76e946ea98665c7d358a74413337d`: existing logging infrastructure (`core/logging/logger.py`) and earlier documented page-local status/error feedback provide foundations; a dedicated notification service was not established by source inspection. Extend actual server event sources, common UI feedback, persistent notification history, channel configuration/security and non-blocking delivery with applicable functional and regression tests for browser closure, restart, deduplication, channel failures, critical notifications, preferences and historical-event suppression. No application code, tests, dependencies or runtime records were modified or runtime-tested during design consolidation. Public conceptual references discussed include Zerodha Kite, TradingView, QuantConnect, Interactive Brokers, Telegram Bot API and Amazon SES; external documentation was not independently reverified during consolidation. No exact third-party interface replication or mandatory paid dependency is specified.
+
+### Portion 18 completion status
+
+7 approved decisions: 2 MVP v1 (18.2, 18.5), 4 MVP v1 Partial (18.1, 18.3, 18.4, 18.6), 1 Future (18.7). Upon verified append-only publication, cumulative functional design is 18 of 20 portions (90%), 228 approved decisions (41 MVP v1 including the 13.7 scope boundary, 181 MVP v1 Partial, 6 Future). Design approval/publication and implementation/verification are separate. Next portion: Application Settings and Service Management.
