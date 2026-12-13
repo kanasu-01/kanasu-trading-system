@@ -1673,3 +1673,238 @@ Source paths above are relative to the verified repository branch; `frontend/src
 ### Portion 7 completion status
 
 11 approved decisions, all MVP v1 Partial; 60 minimum validation scenarios. Functional design approved; publication and implementation are separate. After verified append-only publication, cumulative product design will comprise 7 of 20 portions and 98 approved decisions (4 MVP v1, 89 MVP v1 Partial, 5 Future). Earlier canonical text shall remain unchanged. Next design portion: Strategy Creation.
+
+# Portion 8 — Strategy Creation
+
+**Objective:** Provide one common no-code strategy builder, one authoritative saved strategy definition format and a common strategy execution framework across historical backtesting, forward testing and paper trading. Users construct their own strategies from conditional statements, market data, indicators and configurable rules. No strategy template system, user-facing dummy strategies or parallel legacy strategy execution path is required. Preserve the applicable instrument selection, data provenance, indicator, execution, research lineage, replay and walk-forward safeguards approved earlier. No actual market order submission in MVP v1. Detailed activity-specific execution models remain subject to the corresponding portions. All numerical examples and interface previews discussed during design are illustrative, not mandatory defaults or evidence of profitability.
+
+**Consolidation rule:** Decision 8.11 explicitly supersedes the template-related provisions initially approved in 8.1 and the requirement to preserve existing dummy strategies as separate executable strategies in 8.4, 8.5 and other Portion 8 discussion. The final approved meaning is incorporated below; superseded provisions are not operative. Retiring dummy strategies and their dummy results does not remove requirements to retain genuine future research and simulated trading results or previously accepted execution and research safeguards. No deletion of repository files or stored results is authorized by this design document itself.
+
+## 8.1 — Strategy Creation Approach
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Create new strategies from an empty configuration in the common no-code builder. Use the same builder to edit saved strategies and independently edit copies of existing user-created strategies. Duplication is an ordinary strategy management operation, not a separate template facility or execution system. Do not provide predefined or personal strategy templates, a template catalogue or alternative hardcoded user-facing strategies (8.11 supersedes the earlier template proposal).
+
+**MVP v1:** A section-based creation workspace covering basic information; market and instruments; entry and exit conditions; conditional position sizing; protective exits and strategy-level risk management; trading schedule; named parameters where required; review, validation and saving. Use the approved market/instrument selection and common indicator facilities rather than duplicating them. No programming knowledge is required for supported rules. Use the same authoritative strategy definition and common rule-evaluation framework for historical backtesting, forward testing and paper trading. Each activity references its applicable saved strategy revision, effective parameter values, data and execution settings and independent runtime state. Saving or editing does not start an activity or alter an activity already running. Retain suitable existing infrastructure rather than build a separate engine for each environment.
+
+**Future:** User-written strategy code, Pine Script compatibility/import, advanced visual programming and AI-assisted strategy configuration, subject to later explicit design. No strategy templates or template marketplace in the planned scope (including Future). No parallel execution path is authorized by these future considerations.
+
+## 8.2 — Strategy Information and Creation Workflow
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** One workspace with independently accessible sections, not a compulsory sequential wizard. Users can navigate between sections in any order without losing entered information; identify incomplete sections and validation errors. Keep strategy definition separate from activity-specific configuration.
+
+**MVP v1:** Mandatory strategy name and trading style (intraday or positional); optional description and category; automatically generated permanent strategy identity, creation and last-modified timestamps and maintained strategy revision. Categories such as Trend Following, Momentum, Mean Reversion, Breakout, Options, Other and Unclassified organize and filter strategies; category selection does not insert trading rules. Intraday strategies intend to open and close within the same applicable trading session, with mandatory session exit rules and entry cutoffs. Positional strategies may hold across sessions where eligible, subject to expiry, protective and strategy exit rules. A scheduled exit request is not a guaranteed fill.
+
+Workspace sections include basic information, market/instruments, entry conditions, exit conditions, position sizing, risk management/protective exits, schedule, named parameters and review/save. Save Draft permits incomplete work to be resumed. Validate checks configuration; Review generates the actual rule summary; Save Strategy saves a valid revision for later use; Cancel follows the previously approved Save/Discard/Stay behaviour. Validation and review are ordinary application features, not additional manual development review gates. A valid saved strategy is not necessarily profitable or immediately executable.
+
+The strategy definition contains rules, indicator parameters, primary strategy timeframe, sizing rules, protective and risk rules and schedule. Activity-specific settings include historical test dates, initial simulation capital and activity allocation, applicable transaction costs, execution resolution, dataset references and simulation execution settings. Preserve both strategy revision and activity-specific effective configuration. Do not duplicate strategies merely to change test periods or simulation settings. Do not allow activity-level settings to silently override mandatory strategy constraints.
+
+**Future:** Advanced tagging and classification, customizable forms, advanced draft recovery beyond approved restoration facilities, graphical flowchart construction and AI-assisted configuration.
+
+## 8.3 — Strategy Instrument Selection and Trading Direction
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Reuse Portion 5 selection, identities, eligibility, groups, contract rules, calendars and data checks. Signal instruments and execution instruments may differ within approved combinations. A spot index is observation-only and cannot be directly traded. Trade direction refers to the actual execution instrument, not the anticipated direction of the underlying market.
+
+| Signal instrument | Eligible execution instrument (subject to approved support) |
+|---|---|
+| Stock | Same stock; corresponding stock futures or options |
+| Spot index | Corresponding index futures or options |
+| Futures | Same futures contract or related options |
+| Options | Same options contract |
+
+**MVP v1:** Long only (buy to open, sell to close), short only (sell to open, buy to close), or both directions with independent rules, only where instrument, style and simulation model permit. Buying a put is a long position in the option despite a potentially bearish underlying view. Selecting both directions does not authorize simultaneous opposing positions or automatic reversal. Use fixed or rule-based futures/options contracts, applicable underlying, actual expiry listings, fixed strike or approved ATM/ITM/OTM offsets and Call/Put selection. Apply all previously approved Portion 5 contract-selection and historical eligibility rules, not just the illustrative dropdown options.
+
+Support single-instrument strategy execution, independent testing of the same strategy against multiple eligible instruments or a historically applicable group/universe, and separate signal/execution instruments within the above combinations. Independent tests are not shared-capital portfolio tests. Use historically applicable membership and instrument specifications without survivorship bias. Resolve dynamic contracts from observations available at the applicable decision time and keep the actual contract identity throughout the open position; do not substitute a different ATM contract. Record both signal and execution identities and relevant reference prices. Use execution-instrument prices, fills, quantity and applicable costs for P&L. Use one primary timeframe selected from 1m, 3m, 5m, 10m, 15m, 30m, 1h and 1d, with independently selected chart timeframe and compatible finer execution resolution under Portion 5. Chart changes do not alter strategy rules or execution.
+
+**Future:** Simultaneous multi-leg options strategies, shared-capital portfolio strategies, multiple independent signal instruments, multi-timeframe conditions and advanced multi-instrument decision logic.
+
+## 8.4 — Chartink-Style Strategy Condition Builder
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** A compact, inline, visual condition builder inspired by Chartink's selectable operands and logical groups, combined with a human-readable rule presentation inspired by Screener.in. The user chooses operands, configurable parameters, candle references and comparison operators without writing code. The generated readable summary must reflect actual configured logic. This is a design reference, not a dependency on either service. Indicators are operands, not predefined strategies.
+
+**MVP v1 inputs:** OHLC; volume and open interest where valid; all 12 indicators approved in Portion 7 (SMA, EMA, Supertrend, ADX/DMI, RSI, MACD, Stochastic, Bollinger Bands, ATR, session VWAP, OBV and Volume MA); numerical constants; previous completed candle values; highest/lowest values over a specified lookback; basic arithmetic (addition, subtraction, multiplication, division). Allow configurable indicator parameters, multiple instances, supported input sources and selection of applicable outputs (e.g. MACD line/signal/histogram, Bollinger bands, DMI components). Use the common approved indicator definitions and warm-up rules.
+
+**Comparisons:** Greater than, less than, greater/less than or equal, equal, not equal, crosses above and crosses below. A comparison such as A > B is true at each eligible candle satisfying it. A strict crosses-above event requires the previous comparable observation at or below B and the current observation above B; crosses-below is the converse. Do not conflate continuous state comparisons with crossover events. Existing dummy strategies need not remain as product strategies; distinguish and test both comparison semantics in the common builder.
+
+**Logical groups:** Explicit AND, OR and nested groups; grouping is visually apparent, without requiring users to infer programming precedence. For example: Close > EMA(50) AND [RSI(14) crosses above 50 OR MACD line crosses above its signal line]. Generate a corresponding readable expression. Reuse this condition-building method for sizing, protection, scheduling and risk restrictions wherever applicable, including supported contextual values introduced by those decisions.
+
+**Candle references:** Offset 0 means latest completed candle; 1 means previous completed candle; N means N completed candles ago. No future references. A highest-high breakout may use previous 20 completed candles excluding the current evaluation candle. Make the lookback/offset explicit. Ordinary strategy evaluation uses completed candles, not an unfinished candle. Protective monitoring remains separately eligible on finer observations under the execution model. Validate operands, units, arithmetic, indicator parameters, lookbacks and groups. Insufficient warm-up, missing required observations, division by zero or invalid calculations shall not manufacture a valid value or unsupported signal. Distinguish true, false and unavailable, and do not treat unavailable as ordinary false where that would authorize an unsupported entry. Record evaluated values and signal reasons. Apply identical rule semantics across supported environments and prevent future information leakage.
+
+**Future:** User-written expressions/code, advanced mathematical functions, advanced patterns, independent indicator timeframes, multiple signal instruments and custom runtime variables beyond the approved named parameters/contextual inputs.
+
+## 8.5 — Entry and Exit Rules
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Provide independent Long Entry, Long Exit, Short Entry and Short Exit condition groups as applicable to the selected direction. Long and short rules need not mirror one another. Use the common condition builder. Maintain authoritative position state based on confirmed simulated execution feedback, not signals alone.
+
+**MVP v1:** One open position per strategy instance. When flat and otherwise eligible, a satisfied entry rule generates an entry request. Repeated true entry conditions while open do not add positions. Applicable ordinary exit generates a full-position exit request. Both long and short entry conditions simultaneously true while flat cause no entry and a recorded conflict. Opposite entry while open does not automatically reverse. Rejected entry does not create a position; unsuccessful exit does not erase the open position. Prevent duplicate requests/positions and unsupported signals from unavailable data. Position becomes closed only through the applicable confirmed outcome. Wait for the next eligible opportunity after closure.
+
+**Re-entry:** For new no-code strategies, default to requiring a fresh signal (entry condition becomes false and subsequently true again); optionally allow re-entry while condition remains true at the next eligible completed candle. Apply cooldown, schedule, risk, data and execution restrictions in either case. Do not count an unavailable result as a verified false reset. The prior requirement to retain a separate legacy SMA re-entry behaviour is superseded by 8.11; preserve underlying feedback and execution safeguards.
+
+**Protective exits:** Stop-loss, take-profit, trailing stop, break-even/profit-locking and scheduled exits may trigger independently of ordinary exit conditions. Ordinary signals use completed candles; protective monitoring may use compatible finer observations. Exit requests do not guarantee fills. Detailed priority, execution timing and intrabar ambiguity rules are specified later without weakening accepted semantics.
+
+**Future:** Pyramiding, scaling into positions, partial exits, automatic reversal, simultaneous opposing positions and advanced multi-leg position adjustments. No legacy compatibility requirement for dummy strategies.
+
+## 8.6 — Position Sizing and Conditional Capital Allocation
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Independently configure quantity and allocation rather than embedding fixed quantity in entry logic. Multiple conditions can determine different allocations (for example 4% of available capital when reward-to-risk and other conditions qualify, otherwise 2%). Conditions are explicit, not an implicit assessment of favourable markets. Capital allocated is distinct from capital at risk.
+
+| Sizing method | Meaning |
+|---|---|
+| Fixed quantity | Specified whole shares or derivative lots |
+| Fixed capital | Specified monetary allocation per trade |
+| Percentage allocation | Percentage of current equity or explicitly selected available-capital basis |
+| Risk-based quantity | Configured loss budget relative to valid estimated stop distance, contract specifications and costs |
+
+**MVP v1:** Separate allocated capital for each activity; initial capital is activity-specific. Calculate current equity and available capital distinctly, supporting compounding. Use current authoritative values before entry, not future P&L. Fixed quantity is rejected if unaffordable rather than silently reduced; dynamically calculated quantities may be reduced to satisfy applicable allocation, quantity, margin and risk limits. Round down to valid shares/lots, skip if less than minimum tradable quantity and record reason. Validate available capital, applicable margin, estimated costs and instrument specifications before entry. Cash purchase uses price times quantity plus costs; long options require applicable premium times quantity and costs; futures and short options require a defensible margin model, not merely premium or quoted price. Block unsupported margin/short execution; no unlimited leverage. Apply effective-dated lot sizes, multipliers and tick specifications from Portion 5.
+
+**Conditional sizing:** Add, edit, remove and prioritize multiple rules using the common condition builder. Each rule selects a supported sizing method and its configuration. Separate long/short rule sets are permitted. First satisfied rule in explicit priority order determines requested size; do not sum allocations. Require an explicit fallback sizing rule or skip. Conditions may refer to supported prices, indicators, volume, estimated reward-to-risk and available strategy capital. Example: first if estimated reward-to-risk >= 3 and trend condition qualifies allocate 4% of available capital; else if ratio >= 2 and momentum condition qualifies allocate 3%; else if ratio >= 1.5 allocate 2%; otherwise skip. A simple two-rule 4%/2% configuration is also supported. All numbers are examples only.
+
+Risk-based sizing uses the loss budget divided by estimated risk per unit, adjusted for effective contract specifications, estimated costs and lot rules; enforce capital, margin and independent risk limits. Valid estimated entry and initial stop on the execution instrument are prerequisites for risk-based sizing; a reward-to-risk condition also requires valid estimated reward/target and risk/stop values before entry. Do not infer reward-to-risk or profitability from missing values; a higher ratio is not evidence of higher win probability. Required unavailable or invalid sizing inputs must not silently lead to an ordinary false-condition fallback that authorizes an entry. Skip affected entry when required inputs cannot be verified. Calculate protective configuration before sizing that depends on it; reject circular dependencies. Record evaluated conditions, matched rule, available capital/equity basis, requested amount or risk budget, final quantity and restrictions. Conditional sizing does not authorize adding to an open position. Limits do not guarantee maximum realized losses due to gaps, slippage and costs.
+
+**Future:** Advanced volatility-targeted sizing, Kelly criterion, portfolio risk allocation, dynamic leverage management, pyramiding, multi-leg margin offsets and advanced optimization.
+
+## 8.7 — Stop-Loss, Take-Profit and Trailing Stop-Loss
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Fixed and calculated protective levels; configurable independently by direction; initial protective rules may be conditional. Protective exits operate independently of ordinary completed-candle entry/exit conditions. Enable or disable individual mechanisms explicitly, subject to applicable mandatory restrictions. Risk sizing requires valid initial stop distance.
+
+| Mechanism | Supported methods (where valid) |
+|---|---|
+| Stop-loss | Fixed price, points, percentage, ATR multiple, indicator output, previous candle, lookback structure, supported calculated expression |
+| Take-profit | Fixed price, points, percentage, reward-to-risk multiple, ATR multiple, indicator output, lookback structure, supported calculated expression |
+| Trailing stop | Points, percentage, ATR, indicator output, recent candle structure and step-based trailing |
+
+**MVP v1:** Define multiple prioritized initial stop/target configurations using the common condition builder. First satisfied rule selects the applicable configuration; explicit fallback or no eligible entry when necessary. Example: ADX >= 30 AND favourable trend uses 2 ATR stop and 4R target; else ADX >= 20 uses 1.5 ATR stop and 3R target; else 1 ATR and 2R. R is initial price-risk distance per unit. Compute valid initial levels before reward-to-risk-dependent sizing, prohibit circular dependencies, validate on correct side of entry and applicable tick/specification rules.
+
+Trailing may activate immediately, after a favourable price move or when a supported condition is met. A trailing stop tightens in the favourable direction, never loosens due to subsequent calculations. Support multiple break-even and profit-locking adjustments; if several applicable valid adjustments compete, use the most protective stop. Example long entry 500, initial stop 490; at 510 move stop to 500, at 520 move stop to 510, at 530 move stop to 520. Nominal break-even/profit protection is not guaranteed realized break-even/profit after gaps, slippage and costs.
+
+Use actual execution-instrument observations for price-based protection. Distinguish pre-entry estimate from actual confirmed simulated fill; reconcile levels according to configured fixed-price or distance basis after fill, without invalidating required risk controls silently. Monitor during applicable execution periods, including outside entry windows. Do not invent missing prices, equate trigger with fill, or use future candle information to activate/adjust a stop retrospectively. If stop and target are both reached within one historical candle, apply separately approved historical execution ambiguity rules (do not infer an unobserved intrabar price sequence). Record initial levels, changes, activation and trigger observations, requests and confirmed outcomes. Full-position exits only for the new builder; actual execution sequencing and recovery remain subject to later execution portions and accepted safeguards.
+
+**Future:** Partial profit booking, multiple partial targets, multi-leg protective adjustments and advanced portfolio hedging.
+
+## 8.8 — Trading Schedule and Time-Based Conditions
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Flexible fixed-time and exchange-session-relative scheduling, using the verified calendar and instrument restrictions approved in Portion 5. Scheduling controls entry eligibility and independently scheduled exit requests, not guaranteed fills.
+
+**MVP v1:** Select weekdays, all eligible days, expiry days only or exclude expiry days using actual applicable contract expiry records, not assumed weekdays. Multiple valid non-overlapping entry windows; fixed IST times, minutes after actual opening or before actual closing, entry cutoff, scheduled exit, holding duration in time, completed candles or trading sessions, expiry/contract-specific cutoff. Validate windows against actual applicable regular/special/shortened sessions. Intraday requires a mandatory session-exit rule; positional may hold overnight where eligible, with optional scheduled exits and applicable mandatory contract restrictions. Entry restrictions shall never disable protective exits. Monitor existing positions when entry windows are closed. If scheduled exit is not executed, retain actual position state, report failure and apply approved recovery rules.
+
+Use the common condition builder for multiple prioritized conditional schedules, with first satisfied rule selecting the entry windows, subject to stricter session and instrument restrictions. Example: favourable trend and ADX >= 25 allow 09:30–14:45; else ADX >= 20 allow 10:00–12:00; otherwise block new entries. Times and thresholds illustrative. Changing eligibility does not automatically close positions. Required unavailable conditions must not create unsupported entry eligibility.
+
+Support maximum holding duration, cooldown after exit or stop-loss, daily trade count, consecutive-loss restrictions and expiry-day-specific schedules. Cooldowns work with approved re-entry rules. Count confirmed simulated entries, not signals or rejected requests. Use applicable session boundaries for daily counts. Coordinate loss restrictions with 8.9. Use historical simulated time for historical tests; not wall-clock time. Scheduled exits may be independent of primary candle timeframe, subject to available chronological execution observations. Never use subsequent observations to satisfy an earlier event retrospectively. Record requested scheduled event times, actual trigger times and execution outcomes. Server-side scheduling continues independently of browser navigation/closure.
+
+**Future:** Economic/earnings-event scheduling, news-driven restrictions, multi-timezone strategies and external event triggers.
+
+## 8.9 — Strategy-Level Risk Management
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Independent strategy-level risk restrictions in addition to position-level protective exits. Configure individual limits and conditional restrictions. The most restrictive applicable limit prevails; conditional position sizing cannot override a risk restriction. Do not assume any loss limit guarantees the maximum possible realized loss.
+
+**MVP v1 controls:** Maximum daily loss (amount or percentage); maximum overall loss relative to initial capital; maximum drawdown from peak equity; daily profit target (amount or percentage); maximum daily trades; maximum consecutive losing trades and losing days; maximum risk per trade; maximum capital allocation per trade; minimum estimated reward-to-risk ratio; maximum daily profit retracement. Controls are individually configurable subject to mandatory safety requirements, with explicit units, measurement bases, thresholds and applicable response. Use actual realized/unrealized P&L and applicable costs for equity-based controls. Distinguish initial capital, current equity, available capital, daily/session reference and peak equity. Measure daily controls by applicable exchange session and count confirmed entries. Overall loss and drawdown are distinct: an activity with initial 100,000, peak 120,000 and current 108,000 has +8% overall return but 10% peak-to-current drawdown. Preserve peaks, counters and restrictions on pause/resume and browser closure; do not reset drawdown on resume.
+
+**Responses:** Block new entries while continuing protective monitoring; request closure and suspend entries; suspend until next eligible session subject to all restrictions; suspend until explicitly manually resumed and revalidated; terminate activity after addressing open positions. Requests do not guarantee closure. Historical activity recovery/termination policies are set before execution; no discretionary decisions with later historical knowledge. Do not allow resume to bypass applicable risk limits. Record breaches, matched restrictions, requested action and actual outcome.
+
+**Conditional restrictions:** Use supported market and risk-state conditions with the common builder. Multiple applicable risk limits may overlap; most restrictive applicable restriction prevails rather than first-match allocation semantics. Example normal maximum allocation 4%; two consecutive losses cap 2%; 5% drawdown cap 1%; 10% drawdown blocks entry. Values illustrative. Daily profit protection supports configured activation profit, peak daily profit, maximum retracement and applicable action. Example peak daily profit 5,000 and permitted 30% retracement gives threshold 3,500 once active; trigger at/below threshold, not a promise of realized profit retained. Do not treat unavailable required risk state as permission to enter.
+
+Logical precedence of restrictions: system safety (data validity, eligibility, execution availability), strategy-level risk, position-level protection, ordinary strategy conditions, sizing/entry authorization. This is not a final detailed event sequencing algorithm; never let entry restrictions disable legitimate exits. Detailed execution sequencing and ambiguous observations remain for later portions.
+
+**Future:** Shared-capital portfolio risk, cross-strategy exposure, correlation analysis, VaR, advanced stress testing and portfolio hedging.
+
+## 8.10 — Strategy Parameters and Optimization Readiness
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Separate reusable named parameters from strategy logic; optional for simple rules (direct values still allowed). A parameter may be referenced wherever a compatible configurable value is required, including multiple conditions, indicator instances, entry/exit, sizing, protection, schedule and risk. Changing a parameter affects its references in the applicable new configuration, not unrelated indicators, saved results or active sessions.
+
+**MVP v1:** Named parameter, optional description, data type, default, valid range/choices, increment where meaningful, optimization eligibility. Types: whole number, decimal, percentage, Boolean, predefined choice and time. Validate compatible types, ranges and cross-parameter constraints; e.g. fast EMA period < slow EMA period where required by that particular strategy, positive stop distance, applicable allocation caps. Save reusable named parameter sets for the same strategy logic; parameter sets are not strategy templates. Permit overrides for a new activity, validate the resulting effective values before start and record exact strategy revision, resolved values and data references. Changes do not mutate existing activities or historical results. Named sets and overrides cannot bypass mandatory safety constraints.
+
+Allow eligible parameters to specify optimization search ranges/increments or candidate choices. Identify invalid combinations and exclude them from eligible candidate sets; recognize that candidate count grows with the product of possible values. Preserve approved M9.8 walk-forward and research boundaries, chronological training/validation/testing separation as applicable, reproducibility and prevention of future leakage/overfitting. Highest historical profit alone does not establish a robust strategy. Optimization results do not overwrite an original strategy or automatically deploy a new configuration. This is optimization readiness in the builder, not approval of a new optimization engine; detailed optimization/strategy comparison belongs to Portion 13 and accepted existing methodology remains authoritative.
+
+**Future:** Advanced Bayesian/genetic optimization, AI-assisted selection and automatic regime-dependent parameter adaptation. No template system.
+
+## 8.11 — Unified Strategy Builder Without Templates
+
+**Classification: MVP v1.**
+
+**Approved design:** One common no-code strategy builder, one authoritative definition format and one common strategy execution framework. Users create strategies directly through conditional statements with indicators as operands, not through predefined strategies. The existing SMA and PivotBoss strategies are dummy development/validation strategies; retire them from the user-facing product and do not retain or migrate their dummy results as a product requirement. Newly created strategies replace them. No legacy compatibility mode, duplicate strategy catalogue, parallel legacy execution option or separate template implementation. Do not build strategy templates in MVP v1 or Future unless a later explicit design decision changes this scope. No built-in/personal templates, catalogue, import, sharing or marketplace.
+
+All user-created strategies are saved and editable through the common builder. Existing approved duplication of a user-created saved strategy remains an ordinary management operation using the same builder; it is not a template system. Retain named parameter sets (values for one strategy logic) and chart/indicator preference facilities where previously approved; these are not strategy templates. Indicator building blocks remain available regardless of whether a strategy named for that indicator ever exists.
+
+Retain suitable existing candle processing, strategy lifecycle/feedback, execution, risk, backtesting, replay and walk-forward infrastructure. Adapt or replace dummy-dependent tests with equivalent coverage of the common framework, without weakening accepted research and execution safeguards. Existing dummy implementations may be removed once their dependencies are addressed under approved implementation scope; no separate legacy path is required. Preserve genuinely required future user strategy and activity results. This decision expressly supersedes template requirements in 8.1 and legacy dummy-strategy preservation requirements discussed in 8.4/8.5 and elsewhere in Portion 8; the final consolidated text reflects this. No current file/result deletion or protected Git operation is authorized by this specification.
+
+## 8.12 — Strategy Validation and Human-Readable Review
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Automatic configuration validation and an automatically generated, complete, understandable summary of actual configured rules. No additional manual approval or independent review procedure is introduced. Distinguish valid strategies from currently executable strategies and strategies that produce no trades.
+
+**MVP v1:** Validate automatically during editing and on the server before saving as usable. Check mandatory fields, applicable instruments/roles/directions, supported operands/operators and groups, indicator inputs/outputs and warm-up requirements, complete enabled entry/exit rules, sizing and conditional branches, protective calculations, time windows and mandatory schedule constraints, risk restrictions, named parameter types/references/dependencies and execution compatibility. Detect invalid arithmetic, incompatible units, missing references, circular dependencies and unsupported capabilities. Explain contradictory/unreachable conditions where reliably detectable; do not claim complete logical verification. Distinguish errors (prevent valid save/start; draft save allowed), warnings (inform without blocking unless mandatory restriction violated) and information (e.g. warm-up requirement). Selecting a message navigates to the relevant field. A zero-trade result is not proof of invalidity.
+
+Generate a summary directly from the actual strategy definition and relevant effective values: identity, instrument roles/timeframe/style/direction, all enabled entry/exit groups and grouping, sizing methods/conditional order/fallback, protective rules, schedules, risk limits and named parameters. No separate manually maintained interpretation that can drift from the real rules. Illustrative descriptions are not user-facing template configurations.
+
+Three automatic validation levels: (1) strategy configuration completeness/internal consistency, (2) activity readiness for applicable instruments, data coverage/warm-up, capital, margin and simulation capabilities, and (3) runtime validity of data, conditions, risk and execution prerequisites at the actual decision time. A valid saved strategy may be ineligible for an activity. Server validation prevents UI bypass. A failed runtime input must not manufacture a signal or execution. Retain accurate state and actionable diagnostic reasons.
+
+**Future:** Advanced logical analysis, automatic correction, AI diagnostics and formal verification.
+
+## 8.13 — Strategy Creation Testing and Reliability
+
+**Classification: MVP v1 Partial.**
+
+**Approved design:** Normal development testing of the shared strategy framework: functional and numerical unit testing, integration, browser, negative, reproducibility and regression testing. At least six distinct scenarios per category across twelve categories (72 minimum). The examples below specify coverage of approved behaviours; implementation may organize tests differently and add necessary cases. No extra independent review or manual development gate. Do not use dummy strategy retention as a requirement; internal test fixtures are allowed, not user-facing templates or separate executable product strategies.
+
+| Category | Minimum scenarios | Coverage examples |
+|---|---:|---|
+| Strategy creation/edit/save | 6 | Empty builder; navigation preserves edits; incomplete draft; valid save; independent copy; edit while running preserves original revision |
+| Instrument selection/direction | 6 | Same-stock signal/execution; index-to-option; index direct execution rejected; dynamic expiry/strike selection; fixed open-contract identity; short eligibility |
+| Condition evaluation/grouping | 6 | Greater-than state; strict crossover; crossunder; AND; nested OR/AND; arithmetic and unavailable data |
+| Indicator/candle reference | 6 | Known indicator calculation; configurable output; multiple instances; warm-up; previous candle offset; highest/lowest excluding current |
+| Entry/exit/re-entry | 6 | Long entry; short entry; simultaneous conflict; no additional position; fresh versus repeated re-entry; rejected entry/failed exit preserves actual state |
+| Conditional sizing | 6 | Fixed quantity; fixed capital; equity/available-capital distinction; risk budget; prioritized 4%/2% rule; margin/lot/quantity and invalid inputs |
+| Protective exits/trailing | 6 | Initial fixed/derived levels; target; conditional initial protection; trailing activation/no loosening; competing break-even adjustments; ambiguous historical triggers |
+| Schedule/cooldown | 6 | Multiple windows; holiday/special session; actual expiry day; market-relative cutoff; duration/cooldown; missed scheduled exit retains position |
+| Strategy risk | 6 | Daily loss; overall versus peak drawdown; consecutive losses; daily profit retracement; most restrictive conditional cap; suspension/resume counters |
+| Named parameters/sets | 6 | Reference reuse; independent unrelated values; valid override; type/range constraints; invalid candidate exclusion; reproducible resolved values |
+| Validation/invalid configurations | 6 | Missing mandatory field; unsupported output; incompatible units; circular dependency; configuration vs readiness failure; valid no-trade result |
+| Consistency/reproducibility | 6 | Same-input rule parity; actual fills distinguished from signals; deterministic repeat; future candle changes do not alter prior decisions; accepted replay/WFA safeguards; no user-facing dummy/template/parallel path |
+| **Total** | **72** | Minimum distinct scenario coverage; not a test-count ceiling |
+
+Identical strategy definition, parameter values, observations and initial state across supported environments must yield identical rule evaluations and strategy signals. Simulated fills and P&L may differ under different execution observations, costs and conditions; differences must be explainable and not hidden. Verify no future information leakage, valid warm-up, authoritative execution state, numeric calculations, missing-data behaviour, protective monitoring and risk restrictions. In particular, conditional allocation must apply the selected rule rather than add multiple allocations; simultaneous long/short signals block entry; a trailing stop cannot loosen; daily loss restrictions block new entries without disabling protective exits; a strategy edit cannot change a running activity. Adapt existing tests for the retirement of dummy strategies; preserve equivalent accepted execution, replay, research lineage, walk-forward and paper trading coverage. Use internal controlled fixtures as needed; no requirement to retain dummy user results.
+
+**Future:** Large-scale performance benchmarking, advanced randomized strategy testing and formal logical verification.
+
+### Portion 8 — Repository comparison and implementation boundaries
+
+Repository `kanasu-01/kanasu-trading-system`, branch `m9-v1-research-platform`, verified HEAD `7651eff7971b244c7459ec4e4894c1c4736ea0ba` and canonical predecessor blob `557cd74de4ad4d829e87177360aa79978a091720`. The following is static inspection, not evidence of runtime readiness.
+
+| Existing source / test area | Design implication |
+|---|---|
+| `core/strategies/base_strategy.py` | Parameterized base lifecycle, warm-up, execution feedback and diagnostics are useful common foundations. |
+| `core/strategies/strategy_factory.py` | Hardcoded SMA/PivotBoss mapping and registered research procedure constraints need dependency-aware adaptation to the common builder; preserve accepted research authority and lineage semantics, not separate dummy execution. |
+| `core/strategies/sma_crossover_strategy.py` | Dummy SMA uses greater-than/less-than with position state, not strict crosses-above/below. Retire dummy strategy per 8.11; verify both condition semantics and authoritative feedback with new fixtures. |
+| `core/strategies/pivotboss_swing_strategy.py` | Existing dummy state-machine code; not a validated user-facing strategy. Retire per 8.11 after dependencies addressed. |
+| `core/strategies/strategy_runner.py` | Candle processing, warm-up and ordered feedback useful for common runtime; no general condition builder established. |
+| `api/application_catalog.py` | Current catalogue exposes only SMA, RELIANCE/NSE, 5m/15m. Replace dummy strategy catalogue and extend supported selections according to approved portions, not via parallel catalogue. |
+| `core/config/backtest_config.py` | Existing initial capital, timeframe, strategy parameters and date range; broader declarative configuration and revision/effective values need development. |
+| `core/risk/risk_manager.py` | Existing fixed-fractional risk sizing, current-equity path and maximum allocation limit; conditional sizing, short/derivative margin and broader requirements not established. |
+| `core/risk/stop_loss_manager.py` | Existing long structure stop and tick rounding; common conditional protection, targets/trailing and short support need implementation verification. |
+| `tests/backtest/`, `tests/execution/`, `tests/risk/`, `tests/research/`, `tests/runtime/`, `tests/walk_forward/`, `frontend/tests/` | Relevant existing test files for execution, risk, lineage, parity, WFA and application state identified. Extend/adapt with equivalent coverage and run normal tests; file existence does not establish pass status. |
+
+Public design references discussed: Chartink visual scanner condition builder (primary interface reference), Screener.in readable queries, TradingView strategy conditions and inputs, Tradetron visual condition logic and QuantConnect research/execution separation. These are conceptual references only, not mandatory libraries, paid services or commitments to match every external feature. No additional market research was performed during consolidation; exact external claims are not acceptance requirements. The new strategy builder, conditional calculations, historical margin model and runtime compatibility remain unimplemented/unverified by this work. No application code changed, no dependency installed, no runtime tests executed, no stored results deleted. The three persistent Project control documents `KANASU_PROJECT_CONTEXT.md`, `KANASU_AUTOMATION_RUNNER_PROTOCOL.md` and `M9_4_INDEPENDENT_REVIEW_PROMPT.md` remain unavailable through earlier retrieval attempts; verified live canonical design and Global SOP registry blob `606ebadeeb9c296662491c26a204608bfa9efb6a` used as available controls. This is product design only, not M9.5 implementation or evidence of independent M9.4 audit completion. Separate human approvals for staging, commit and push; prior canonical bytes unchanged. No protected Git operation authorized by this append itself.
+
+### Portion 8 completion status
+
+13 approved decisions: 1 MVP v1 (8.11), 12 MVP v1 Partial; 72 minimum functional validation scenarios. Functional design approved; publication and implementation remain separate. Following verified append-only publication, cumulative product design comprises 8 of 20 portions (40%) and 111 approved decisions (5 MVP v1, 101 MVP v1 Partial, 5 Future). Next design portion: Strategy Management.
