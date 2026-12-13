@@ -2385,3 +2385,322 @@ Public design references discussed: QuantConnect LEAN order timing, fill models,
 ### Portion 11 completion status
 
 14 approved decisions: 2 MVP v1 (11.11, 11.14), 12 MVP v1 Partial; 84 minimum functional validation scenarios. Functional design approved; publication and implementation remain separate. Following verified append-only publication, cumulative product design comprises 11 of 20 portions (55%) and 145 approved decisions (9 MVP v1, 131 MVP v1 Partial, 5 Future). Next design portion: Historical Backtesting Results.
+
+---
+
+# Portion 12 — Historical Backtesting Results
+
+**Scope and objective:** Extend the existing Kanasu backtesting, common charts, replay, financial statistics and research evidence facilities to present, investigate, preserve and retrieve the outcomes of the historical backtests approved in Portions 10 and 11. Preserve the approved strategy identity, immutable revision, effective parameters, instruments, primary timeframe, execution resolution, historical data, financial assumptions and research lineage. No separate backtesting, replay, financial calculation or research evidence system is required. Detailed strategy comparison and optimization primarily belong to Portion 13. Examples and interactive demonstrations discussed during design are illustrative, not actual research results, required dummy records, fixed chart layouts, numerical thresholds, historical tariff schedules or exact implementation formulas beyond the approved calculation conventions. No actual market orders in MVP v1.
+
+## 12.1 — Historical Backtesting Results Workspace
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Retain the Configuration, Activities and Results destinations within the single Historical Backtesting workspace approved in 10.1. Results provides a list of saved backtests and a detailed page for each selected backtest. Open the Overview by default. Organize the detailed result into seven sections: Overview (key performance and financial information); Performance (financial and statistical analysis, equity, drawdown, period-wise returns and costs); Trades (completed trades and retained open positions); Orders (recorded order outcomes); Charts & Replay (historical visual investigation); Configuration (original effective settings); Reliability (assumptions, warnings, validation and research evidence). The same authoritative result page is accessible from the Results list, completed Activities, clickable strategy performance summaries and strategy activity history. Preserve applicable result and revision context. Opening an existing result does not rerun the simulation. Subsequent strategy changes do not modify earlier results. Clearly distinguish invalid, failed and incomplete runs from valid completed results. No duplicate results storage or conflicting financial calculations. Reuse existing result, metrics, frontend, chart, replay and research infrastructure.
+
+**Future:** Advanced strategy comparison and parameter optimization primarily addressed in Portion 13, subject to applicable scope decisions there.
+
+## 12.2 — Backtest Results List
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Provide persistent, searchable, sortable and filterable access to saved results, not limited to a fixed recent-run count. Default columns: backtest name/ID, strategy name, revision, instrument, primary timeframe, parameter set, historical testing period, initial capital, net P&L, net return (%), maximum drawdown (%), completed trades, win rate, profit factor, completion date and execution/evidence status. Optional columns: execution resolution, total trading charges, Sharpe ratio, CAGR and batch ID. Allow showing, hiding and rearranging columns according to preference. Search by strategy, instrument and run identity. Filter by strategy, revision, parameter set, market, instrument, timeframe, historical period, completion date, batch, validity and performance thresholds. Sort applicable columns, defaulting to most recently completed first. Selecting a result opens its detailed page; returning restores prior search, filters and sort. Preserve independently identifiable results. Retain profitable, loss-making and valid zero-trade results equally. Distinguish failed, invalid and incomplete activities and unavailable statistics (N/A, not zero). Do not silently combine revisions or infer paper eligibility from profitability or sorting.
+
+**Future:** Advanced saved filter presets and sophisticated multi-result comparisons, subject to the separate comparison portion.
+
+## 12.3 — Backtest Performance Overview
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Present result identity (strategy, revision, instrument, primary timeframe, historical period), key performance metrics, account equity curve, drawdown chart, winning/losing/breakeven trade distribution, financial summary and reliability information. Default key metrics: net account P&L, net return, maximum drawdown, profit factor, completed trades, win rate, Sharpe ratio and Sortino ratio. Financial summary includes initial capital, final equity, gross and net realized P&L, incurred charges, unrealized P&L and remaining open positions. Show validation results, warnings and applicable execution assumptions, including sufficient liquidity and ambiguity where present. Allow user customization of key metrics and remember display preferences. Relevant metrics link to detailed analysis. Provide understandable explanatory tooltips. Use the same authoritative recorded results and calculations as all other pages. Include retained positions in applicable account-level metrics; distinguish missing or undefined metrics from zero. Keep backtest validity separate from paper qualification.
+
+**Future:** Advanced custom dashboards and user-defined statistical formulas.
+
+## 12.4 — Financial and Statistical Performance Metrics
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Use consistent definitions across historical backtesting, forward testing and paper trading wherever applicable, without silently changing existing walk-forward or paper qualification calculations. Financial metrics: initial capital, final equity including open positions, gross realized P&L before charges, net realized P&L after applicable charges, unrealized P&L, net account P&L (final equity less initial capital), net return (net account P&L divided by initial capital), total incurred trading charges, slippage impact and CAGR. Slippage already incorporated in simulated execution prices is not deducted a second time.
+
+Completed-trade metrics: completed count, winning (positive net P&L), losing (negative net P&L) and breakeven (zero net P&L) counts; win rate (winners divided by completed trades); mean net winning profit, mean net losing loss, mean net P&L per completed trade, largest winning and losing trades, profit factor (sum of net winning profits divided by absolute sum of net losing losses), payoff ratio (average winning profit divided by absolute average losing loss), expectancy (estimated monetary net P&L per completed trade), maximum consecutive winning and losing streaks. Breakeven trades interrupt both streaks. Exclude unfinished trades from completed-trade statistics.
+
+Risk metrics: maximum monetary drawdown and maximum percentage drawdown from preceding equity peaks; maximum drawdown duration (longest period below a previous equity peak); recovery duration; annualized volatility of daily account returns; Sharpe ratio (return above risk-free rate relative to overall volatility); Sortino ratio (return above target rate relative to downside volatility); Calmar ratio (CAGR divided by maximum percentage drawdown); recovery factor (net account P&L divided by maximum monetary drawdown). Use authoritative recorded equity, including unrealized performance, and complete recorded equity series for drawdown rather than trade-only or daily-close-only series. Sharpe and Sortino use daily account returns including eligible no-trade days and a documented annualization convention, initially 252 trading days for Indian equity markets. Configurable annual risk-free rate, initially 0%, recorded and disclosed. Warn about annualized statistics from short periods. Distinguish undefined, missing or invalid statistics with N/A and explanation; profit factor may display infinity where positive winning profits exist without losing trades.
+
+Activity statistics: eligible trading sessions, sessions with confirmed executions, profitable and loss-making days by account P&L, average daily P&L over eligible sessions, average and maximum completed-trade holding duration, market exposure (proportion of eligible market time with open positions), maximum capital utilization (highest applicable proportion of equity committed to positions, margin and reservations), and final open-position count. Preserve distinction between account and instrument/trade returns. Use authoritative calculations consistently across pages and exports.
+
+**Future:** Advanced benchmark-relative statistics, Alpha, Beta, Information Ratio and probabilistic statistical analysis.
+
+## 12.5 — Equity Curve and Drawdown Analysis
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Synchronized equity and drawdown charts, with equity in rupees or cumulative percentage return, initial capital reference, optional highest recorded equity line, realized and unrealized P&L curves, monetary and percentage drawdown, synchronized inspection, zoom, pan, date selection and full-screen chart. Include initial capital as the first reference and all applicable valuations and incurred charges. Use complete authoritative equity records for statistics; retain significant peaks and troughs in simplified chart rendering. Viewing/zooming does not silently change full-run statistics. Disclose actual valuation resolution; no claim of tick accuracy from minute data.
+
+Provide detailed history of drawdown episodes: peak date/value, trough date/value, monetary and percentage loss, time to trough, recovery date, recovery duration and recovered/unrecovered status. Do not assume recovery at test end. Selecting an episode focuses corresponding charts, historical period and associated trade analysis. Provide optional buy-and-hold comparison only when a meaningful supported benchmark with suitable historical data and equivalent starting capital can be calculated; disclose assumptions and distinguish benchmark performance from strategy performance.
+
+**Future:** Monte Carlo drawdown analysis and multiple advanced benchmarks.
+
+## 12.6 — Period-wise Performance Analysis
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Calendar returns heatmap with monetary and percentage views, monthly/yearly results and periodic return charts. Support daily, weekly, monthly, quarterly, half-yearly, calendar-year, Indian financial-year (April–March) and custom date ranges. Selecting a period opens its statistics, trades, orders, equity, drawdown and historical chart without rerunning. Provide opening/closing equity, account P&L and return, realized P&L, change in unrealized P&L, within-period maximum drawdown, completed/winning/losing trades, win rate, profit factor, trading charges and trading days. Show best/worst period, average period return, profitable-period percentage and longest sequence of loss-making periods.
+
+Calculate periodic returns from opening and closing equity, including changes in valuations of positions spanning periods; compound monthly/yearly returns rather than add percentages. Attribute completed-trade statistics to closing period and charges to period incurred. Identify partial months/years and leave periods outside the test blank, not zero. Eligible no-trade periods include applicable open-position valuation changes. Distinguish within-period drawdown from inherited ongoing drawdown. Use original recorded results and historically applicable exchange calendars.
+
+**Future:** Advanced seasonality detection, statistical significance testing and automated favourable-period identification.
+
+## 12.7 — Detailed Trade History
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Provide detailed completed-trade records with configurable columns, search, filter and sort. Include trade ID, strategy/revision, exchange, instrument/contract, direction, entry signal and execution timestamps, price and reason, exit signal/trigger and execution timestamps, price and reason, executed quantities and associated fills, holding duration and applicable strategy candle count, gross P&L, brokerage/taxes/charges, net P&L, instrument and applicable trade-level returns, original stop-loss/target and protective levels, maximum favourable excursion (MFE), maximum adverse excursion (MAE), cumulative completed-trade net P&L and ambiguity/warnings. Keep completed trades distinct from open positions, unexecuted signals and rejected/cancelled orders. Preserve individual fill details and consistent trade grouping, without double-counting quantities, trades or costs. Cumulative completed-trade P&L is not account equity.
+
+Selecting a trade provides original entry/exit rule conditions, recorded indicator values and rule outcomes, associated orders/fills, historical chart markers, stop-loss/target/trailing changes, financial charges, slippage and applicable execution assumptions. MFE and MAE show favourable/adverse movement during actual holding, based on available chronological evidence; do not assume that a candle high/low occurred while a position was open if chronology is not established. Preserve the distinction between observed excursions and uncertain intrabar movements. Illustrative excursion calculations before charges do not replace net P&L.
+
+**Future:** Automated trade-pattern discovery and AI-based improvement suggestions.
+
+## 12.8 — Detailed Order History
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Read-only historical order book using authoritative order events and execution feedback. Include order and associated trade identities, strategy revision, exchange/instrument/contract, signal/submission/activation/trigger/execution times as applicable, side, order type, purpose (entry, ordinary/protective exit, mandatory liquidation), requested/executed/unexecuted quantities, requested/trigger/limit/fill prices, validity, recorded status, margin/reservations/charges, related protective orders, reasons and reliability warnings. Search, filter, sort and customize columns. Preserve complete chronological lifecycle, including accepted/pending, rejected, triggered but unfilled, executed, cancelled, expired and applicable partial-fill feedback. Show links to associated trades, charts, strategy conditions and protective orders where applicable.
+
+Report total submitted, fully executed, rejected, cancelled, expired and unfilled orders, completion/rejection rates, rejection reasons and counts, average simulated submission-to-fill duration and orders affected by ambiguity. Simulated duration is not actual exchange/broker latency. Reuse underlying order history functionality across historical, forward and paper environments, keeping each environment's simulated records separate; actual broker records only when future live trading is introduced. Revised 11.6 remains governing: sufficient-liquidity full requested quantity when eligible, no percentage volume restriction or artificial partial fills, retain partial-fill accounting and never fabricate executions without valid observations.
+
+**Future:** Actual exchange latency and order-book/queue-position analysis; live execution reporting subject to separate approval.
+
+## 12.9 — Chart-Based Backtest Analysis
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Extend common Portion 7 chart facilities using original historical data, strategy revision, parameters and recorded execution. Default visible historical candlesticks, original strategy indicators, executed long/short entries and exits, applicable stop-loss/target/trailing movements and holding zones. Configurable signals, rejected/unfilled orders, ambiguity markers, volume and open interest. Allow individual show/hide controls. Distinguish actual signals from recorded executions and additional research indicators from indicators actually used by the strategy. Change supported viewing timeframes independently of the strategy timeframe and execution resolution; no change to original signal timing or outcomes. Where signal and execution instruments differ, provide both charts with synchronized time navigation; show signals and execution prices on their respective instruments.
+
+Trade selection focuses entry/exit period; order selection focuses its historical event; entry/exit markers provide applicable conditions, reasons, fills and P&L; drawdown selection focuses historical period; date range zooms; double-clicking a marker opens associated details. Read-only investigation without rerunning. Data corrections and later strategy changes must not silently alter original analysis. Disclose unavailable original data. Chart adjustments do not modify stored results. Preserve applicable replay observation boundaries.
+
+**Future:** Advanced multi-chart layouts and automated chart pattern discovery.
+
+## 12.10 — Historical Backtest Replay
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Retain and extend existing replay controllers, page, chart, recorded bar and decision snapshot facilities, not a new replay engine. Replay any selected saved backtest instead of a fixed demonstration dataset. Retain play/pause, next/previous candle, reset and Run Full (jump to final recorded state). Add/extend adjustable speed, selectable starting date/time, progress slider, next/previous trade and execution event, keyboard shortcuts and synchronized instrument replay. Support candle-by-candle and event-by-event navigation using the same authoritative historical records. Show recorded indicators, strategy conditions/state, signals, order outcome, execution price/quantity, position, protective levels, available capital, realized/unrealized P&L and rejection reasons as applicable to the selected strategy. Preserve flexible decision panel rather than restricting to predefined indicators.
+
+Display recorded financial/execution state rather than inferring fills and P&L from BUY/SELL signals and closing prices. Moving backwards restores historical state. All replay charts, indicators, markers, tables, metrics and tooltips respect the current observation boundary, including higher-timeframe candle availability; do not reveal future executions or performance. Playback speed and viewing timeframe do not modify strategy or recorded outcomes. Final replay reconciles with original saved backtest. Viewing does not rerun the strategy. No broker connection required when original required records are available locally.
+
+**Future:** Tick-by-tick replay and interactive manual trading during replay.
+
+## 12.11 — Open-Position Reporting
+
+**Classification: MVP v1.**
+
+**MVP v1:** Provide a separate Open Positions at Backtest End section within Trades in accordance with 11.11. Show instrument/contract, direction, original entry, average entry price, remaining quantity, final eligible valuation price/time, unrealized P&L, incurred charges, applicable margin, last effective protective levels and reason for remaining open. Link to entry orders, strategy decisions and original charts. Distinguish normal retained positions, successfully closed optional end-of-test liquidation (completed trade), unsuccessful optional liquidation, mandatory exit failure and unresolved settlement. Assess mandatory failures under applicable validation rules, not as ordinary retained positions. Historical open positions are read-only historical records, not active positions; no current market updates, artificial report-only closing fills or transfer to paper/live accounts.
+
+Include open-position valuation in final equity, account P&L, return, equity curve, drawdown and applicable annualized/risk metrics. Exclude unfinished trades from completed count, win rate, profit factor, mean completed-trade P&L and expectancy. Reconcile completed-trade P&L, other realized amounts where applicable, open-position valuation and incurred charges with final equity. Count each incurred charge once, distinguish gross unrealized P&L from net contribution, and do not treat prospective closing charges as already incurred. Valuation uses eligible observations within original period.
+
+## 12.12 — Trading Costs and Slippage Analysis
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Detailed reporting of incurred brokerage, STT, exchange transaction charges, GST, SEBI charges, stamp duty, depository and other applicable approved charges, plus separate slippage impact. Use historically applicable profiles approved in Portion 10; distinguish verified and estimated tariffs and never silently treat missing applicable charges as zero or apply current tariffs to historical periods without basis. Report net P&L, trading charges, slippage and total execution cost impact; provide reconciliation from reference-price profit to execution-price gross profit and net profit where supported. Reference-price analysis uses the same recorded fills/quantities valued at pre-slippage reference prices, not a separately simulated zero-cost strategy. Retain per-fill reference and final simulated execution prices, effective slippage setting, quantity and monetary slippage impact. Slippage included in fills is not deducted again. Include all applicable incurred open-position costs; prospective closing charges are not incurred costs.
+
+Report total brokerage, statutory charges, slippage, turnover, average charges per executed order/completed trade, average slippage per executed order, entry and exit costs, costs relative to turnover and initial capital, and reference profit consumed by costs where meaningful. N/A with explanation for undefined or misleading percentages. Analyze by instrument, trade, order, entry/exit, day, week, month, year and custom period; navigate to relevant financial records. Viewing is read-only; evaluating full effects of changed cost assumptions requires a new backtest, since capital, sizing and subsequent trading decisions may change.
+
+**Future:** Automated cost sensitivity testing and advanced market-impact models, subject to other applicable design decisions.
+
+## 12.13 — Instrument-wise and Batch Backtest Results
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Use registered study, trial, job and evidence infrastructure for independent runs across instruments, periods and parameter sets. Preserve batch ID/name, strategy/revision, selected instruments, periods, parameter sets, per-run initial capital, planned/completed/failed/cancelled/excluded runs, reused verified results and original configuration. Actual planned population follows registered historical instrument membership episodes and variants, not necessarily a simple instrument count. Provide individual performance summaries, filters/sorting, detailed result navigation and reasons/status where results are unavailable.
+
+Show average/median/highest/lowest individual return, percentage of valid completed runs that are profitable, average and worst individual maximum drawdown, return dispersion, average applicable win rate and average applicable finite profit factor. Identify denominators; do not treat failed/cancelled/invalid/undefined statistics as zero. Preserve differing periods, capital and parameter configurations, and applicable evidence reuse without unintended duplication. Provide instrument-wise returns and drawdown charts, return distribution, profitable/loss-making run distribution and normalized equity curve comparison with periods identified. Individual simulations retain separate capital, positions and risk. Do not present summed profit, average return or average drawdown as shared-capital portfolio performance. Preserve existing study integrity and qualification safeguards.
+
+**Future:** Advanced parameter heatmaps/optimization and systematic strategy comparison primarily addressed in Portion 13; shared-capital portfolio simulation and portfolio-level correlation/risk analysis remain Future.
+
+## 12.14 — Backtest Reliability, Assumptions and Research Evidence
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Human-readable reliability report showing historical data source, coverage, resolution and validation; strategy revision, parameters and timeframe; execution eligibility, fill/confirmation assumptions; sufficient-liquidity assumption without volume restrictions or artificial partial fills; capital, margin, brokerage, taxes and slippage; historical sessions, instrument eligibility and settlement; execution ambiguity events and affected trades; financial reconciliation; dataset, configuration and result identities, original software revision and evidence; applicable qualification assessment and outstanding requirements. Provide event-level investigation of ambiguity, associated candles/orders/trades, recorded evidence and applied conservative policy. Distinguish conservatively resolved from unresolved events and report applicable counts and affected trade proportions. Apply earlier execution rules, including conservative stop-loss priority only in genuinely ambiguous eligible protective-order chronology; no invented fill or guaranteed stop price.
+
+Present understandable status (Valid, Valid with warnings, Invalid, Incomplete, Failed, Cancelled, Unknown) from authoritative execution and evidence states, without replacing them or collapsing independent dimensions of execution, validity and qualification. No arbitrary reliability score. Disclose relevant research limitations: look-ahead and survivorship bias, overfitting, small sample, intrabar ambiguity, estimated costs and liquidity assumptions. Identify detected issues, invalidate mandatory violations as required and disclose non-invalidating limitations. Passing automated validation does not establish absence of overfitting or all biases. Valid or profitable backtest does not confer paper eligibility. Preserve applicable qualification assessments, evidence and policies, including walk-forward safeguards.
+
+**Future:** Automated statistical bias detection, alternative intrabar scenario simulation and Monte Carlo robustness analysis. Detailed robustness and strategy optimization subject to Portion 13 decisions.
+
+## 12.15 — Backtest Result Preservation, Retrieval and Export
+
+**Classification: MVP v1 Partial.**
+
+**MVP v1:** Automatically preserve required original strategy/revision, effective parameters, configuration, historical data references, performance statistics, equity/drawdown, completed trades, orders/events, final open positions, decision/replay records, financial charges, validation/reliability and research evidence/provenance. Successful completion requires reliable result preservation. Reopen saved records without executing again. Provide open results/replay, rename, favourites, research notes, reuse configuration (prepare a new configuration, not automatically run), export, archive, restore, recoverable deletion and dependency-safe permanent deletion with explicit confirmation. Display metadata changes do not change original results or research identity. No arbitrary automatic expiration in MVP v1. Do not permanently delete records whose removal compromises registered studies, qualification, walk-forward or other research dependencies. Share identical immutable historical datasets by reference where possible, avoiding unnecessary duplication. Preserve earlier result when reproducing; reproduction is a new execution attempt subject to existing approved evidence reuse and lineage. Disclose unavailable original dataset/software and do not claim exact reproduction where unsupported.
+
+Support Excel (.xlsx) with organized numeric worksheets, CSV for individual tables (multiple tables may be packaged as ZIP as illustrated), JSON structured configuration/data/evidence and readable PDF report with charts/statistics/assumptions. Select complete or partial/filtered exports and identify scope. Applicable sections: overview/performance, equity/drawdown, period returns, trades, open positions, orders, costs/slippage, configuration, reliability/evidence and replay records. Suggested Excel organization includes separate Overview, Performance, Equity Curve, Drawdown, Monthly Returns, Yearly Returns, Trades, Open Positions, Orders, Trading Costs, Configuration and Reliability sheets. PDF provides readable replay summaries rather than machine-readable replay data. Preserve numeric cells in spreadsheets. For large exports offer split or machine-readable formats without silent truncation. Valid zero-trade results must export correctly even when trade collections are empty. CSV export does not replace approved Parquet historical storage. Reuse existing result/evidence/artifact storage and exporter infrastructure.
+
+**Future:** Scheduled report delivery, public result sharing and advanced automatic retention policies.
+
+## 12.16 — Backtest Results Validation and Regression Testing
+
+**Classification: MVP v1.**
+
+**MVP v1:** All applicable functional, integration and regression tests are mandatory for implemented scope. Reuse and extend existing test suites where compatible, not a separate test framework. Validate financial reconciliation and consistent authoritative metrics across views, replay and exports; immutable saved results after strategy changes; no future information in replay; invalid/incomplete results not presented as reliable completed runs; preservation of accepted research, walk-forward and paper qualification safeguards; no actual market orders. Correct defects and repeat applicable tests in accordance with current Global SOP. Minimum functional coverage below is not a cap on automated test cases; technical tests do not require separate functional approval. Illustrative independently calculable test: initial ₹100,000, three completed trades gross +₹5,000, −₹2,000, +₹3,000 with ₹100 charges each, gross unrealized +₹2,000 on one open position with ₹100 incurred charges. Expected completed net ₹5,700, final equity ₹107,600, return 7.60%, win rate 2/3, profit factor 7,800/2,100 ≈ 3.71, three completed trades and one open position. This is a proposed test, not an executed result.
+
+### Minimum functional validation scenarios
+
+The following 92 scenarios preserve the complete approved enumerated checklist (the preceding conversational total of 90 was a counting error, not a change to scope).
+
+**Results workspace and navigation (6)**
+
+1. Open the correct saved result.
+2. Navigate from strategy performance summary.
+3. Navigate from completed activity.
+4. Preserve original revision context.
+5. Restore result-list filters.
+6. Distinguish missing and invalid results.
+
+**Results list and filtering (6)**
+
+7. Search by strategy and instrument.
+8. Filter by revision and parameters.
+9. Sort performance correctly.
+10. Handle unavailable statistics.
+11. Display valid zero-trade results.
+12. Preserve column preferences.
+
+**Financial and statistical metrics (8)**
+
+13. Profitable backtest.
+14. Loss-making backtest.
+15. Breakeven trades.
+16. Zero completed trades.
+17. Profit factor without losses.
+18. Sharpe and Sortino edge cases.
+19. Trade expectancy calculation.
+20. Annualization and short-period warnings.
+
+**Equity and drawdown (7)**
+
+21. Include initial capital.
+22. Identify maximum monetary drawdown.
+23. Identify maximum percentage drawdown.
+24. Recovered drawdown.
+25. Unrecovered drawdown.
+26. Preserve chart peaks and troughs.
+27. Reconcile optional benchmark assumptions.
+
+**Period-wise performance (6)**
+
+28. Daily and weekly returns.
+29. Monthly and yearly compounding.
+30. Indian financial-year boundaries.
+31. Partial periods.
+32. Positions spanning multiple periods.
+33. Period-specific and inherited drawdown.
+
+**Trade history (6)**
+
+34. Long trade calculations.
+35. Short trade calculations.
+36. Multiple associated fills.
+37. Trading charge allocation.
+38. MFE and MAE chronology.
+39. Entry and exit rule investigation.
+
+**Order history (7)**
+
+40. Filled orders.
+41. Rejected orders.
+42. Cancelled orders.
+43. Expired orders.
+44. Triggered but unfilled orders.
+45. Linked protective orders.
+46. Applicable partial-fill accounting.
+
+**Chart analysis (5)**
+
+47. Correct execution prices and timestamps.
+48. Signal versus execution markers.
+49. Independent viewing timeframe.
+50. Separate signal and execution instruments.
+51. Historical dataset preservation.
+
+**Historical replay (7)**
+
+52. Forward stepping.
+53. Backward state restoration.
+54. Play and pause.
+55. Playback speed independence.
+56. Event navigation.
+57. No future information exposure.
+58. Replay final-state reconciliation.
+
+**Open-position reporting (6)**
+
+59. Normally retained position.
+60. Unrealized profit.
+61. Unrealized loss.
+62. Incurred charges.
+63. Failed mandatory exit or settlement.
+64. Successful optional liquidation.
+
+**Trading costs and slippage (5)**
+
+65. Individual charge reconciliation.
+66. Historical tariff selection.
+67. No duplicate slippage deduction.
+68. Open-position charges.
+69. Unavailable tariff information.
+
+**Batch results (5)**
+
+70. Independent simulation capital.
+71. Failed and cancelled runs.
+72. Correct aggregate denominators.
+73. Evidence reuse without unintended duplication.
+74. No misleading portfolio aggregation.
+
+**Reliability and evidence (5)**
+
+75. Valid result with warnings.
+76. Invalid or incomplete result.
+77. Intrabar ambiguity disclosure.
+78. Immutable research identity.
+79. Qualification safeguards.
+
+**Preservation and export (9)**
+
+80. Automatic result saving.
+81. Retrieval after server restart.
+82. CSV export.
+83. Excel export.
+84. JSON export.
+85. PDF report export.
+86. Zero-trade export.
+87. Dependency-safe deletion.
+88. Large export without silent truncation.
+
+**Regression and integration (4)**
+
+89. Existing backtest behaviour.
+90. Existing walk-forward safeguards.
+91. Existing paper qualification safeguards.
+92. Failure recovery and result integrity.
+
+## Portion 12 — Repository comparison and implementation boundaries
+
+Read-only comparison at branch `m9-v1-research-platform`, HEAD `414fd093afb96b1e9511d0ae3d7e2f85aa8ae2a9`, tree `6f37d25ba22e59394e4cbabe8e3533fd5379ac7f`, canonical predecessor blob `e94203b9c74c0bf8cda5099661853f04b066021a`. Global SOP registry blob `606ebadeeb9c296662491c26a204608bfa9efb6a` verified. No existing Portion 12 section at this baseline. Source inspection does not establish runtime correctness or completed implementation of the new requirements.
+
+| Existing component(s) | Observed foundation and required extension |
+|---|---|
+| `core/backtest/backtest_result.py`, `core/backtest/performance_metrics.py`, `api/models/backtest_models.py`, `api/routes/backtest_routes.py`, `frontend/src/pages/BacktestPage.tsx` | Canonical trade/bar result and equity series, existing metrics, typed backtest response and frontend result presentation. Extend for persistent result navigation, financial/period/statistical analysis, authoritative result state and consistent metrics. Existing zero/undefined metric behavior and initial-equity treatment require reconciliation with approved definitions. |
+| `core/entities/trade.py`, `core/execution/order.py`, `core/execution/order_response.py`, `core/execution/execution_feedback.py` | Basic trade/quantity/cost data, limited order types/statuses and feedback/rejection foundations. Extend for the approved lifecycle, trade grouping, rule/indicator evidence, excursions and final position reporting. |
+| `frontend/src/components/CandleChart.tsx`, `frontend/src/chart/markers/tradeMarkers.ts`, `frontend/src/chart/overlays/tradeZones.ts`, `frontend/src/pages/ReplayPage.tsx`, `frontend/src/runtime/replay/useReplayController.ts`, `core/backtest/replay/replay_controller.py`, `core/backtest/bar_record.py`, `frontend/src/PerformancePanel.tsx` | Existing chart, replay, decision snapshot and recorded equity/execution foundations. Frontend replay currently fetches fixed `RELIANCE_15m_bars.json` and uses fixed 600 ms interval. Replay performance panel uses BUY/SELL signals and closing prices rather than authoritative fills and financial records. Retain and extend; remove dependence on fixed demonstration data and simplified conflicting performance calculations for product replay. |
+| `core/execution/brokerage_model.py`, `core/execution/slippage_model.py`, `core/config/backtest_economic_policy.py` | Simplified brokerage/tax and percentage slippage with economic identity; extend reporting and applicable historical charge support under Portions 10 and 11. Historical tariff, margin, settlement and calendar coverage remain implementation prerequisites. |
+| `core/research/models/registered_study.py`, `core/research/registered_study_registration.py`, `core/research/successor_backtest_research_coordinator.py`, `core/research/models/research_evidence.py`, `core/research/models/backtest_run_manifest.py`, `core/research/sqlite_research_evidence_store.py` | Existing study revisions, trials, membership episodes, parameter variants, jobs, evidence reuse, immutable evidence and original configuration/data fingerprints. Extend result/diagnostic presentation without replacing identities or weakening research/qualification controls. |
+| `core/research/research_artifact_store.py`, `core/research/backtest_research_orchestrator.py`, `core/backtest/exporters/csv_exporter.py`, `core/backtest/exporters/json_exporter.py`, existing walk-forward exporters | Existing content-addressed artifacts, manifest/result fingerprints, evidence persistence and structured exports. CSV/JSON exporters currently reject empty record collections; extend for valid zero-trade exports, retrieval, additional formats and approved retention safeguards. |
+| `tests/backtest/test_performance_metrics.py`, `tests/runtime/test_backtest_result_parity.py`, `tests/api/test_backtest_http.py`, `frontend/tests/BacktestPage.test.tsx`, `tests/research/test_research_artifact_store.py` and applicable existing execution/research tests | Existing financial accounting, parity, typed API, frontend result and artifact integrity coverage. Extend for approved scope and preserve accepted protections. No runtime test execution established during design consolidation. |
+
+Public design references discussed: TradingView strategy reports, chart navigation, commission/slippage and replay; QuantConnect results, research records, performance and fills; AmiBroker reports, individual instrument results, drawdown and replay; AlgoTest trade logs and performance reporting; Indian brokerage charge and order-history presentation. These are conceptual comparisons, not selected dependencies or commitments to replicate each platform. External claims have not been independently reverified during consolidation and are not acceptance requirements. No application code, tests, dependencies, stored results or GitHub branch changed during preparation. No protected Git operation is authorized by this append itself.
+
+### Portion 12 completion status
+
+16 approved decisions: 2 MVP v1 (12.11, 12.16), 14 MVP v1 Partial; 92 minimum functional validation scenarios. Functional design approved; publication and implementation remain separate. Following verified append-only publication, cumulative product design comprises 12 of 20 portions (60%) and 161 approved decisions (11 MVP v1, 145 MVP v1 Partial, 5 Future). Next design portion: Strategy Refinement and Comparison.
