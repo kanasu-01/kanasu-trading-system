@@ -3474,3 +3474,96 @@ Design-stage source observations at Portion 17 baseline `77e3ce8221b76e946ea9866
 ### Portion 18 completion status
 
 7 approved decisions: 2 MVP v1 (18.2, 18.5), 4 MVP v1 Partial (18.1, 18.3, 18.4, 18.6), 1 Future (18.7). Upon verified append-only publication, cumulative functional design is 18 of 20 portions (90%), 228 approved decisions (41 MVP v1 including the 13.7 scope boundary, 181 MVP v1 Partial, 6 Future). Design approval/publication and implementation/verification are separate. Next portion: Application Settings and Service Management.
+
+---
+
+# Portion 19 — Application Settings and Service Management
+
+Consolidate and reuse settings already approved in earlier portions. Preserve existing requirements and Future boundaries except for the explicit scope extensions below. No duplicate settings systems or independent service administration infrastructure.
+
+## 19.1 — Centralized Application Settings
+
+**Scope: MVP v1.**
+
+Provide one centralized Settings workspace accessible through the common application header, with the following organization:
+
+| Section | Settings and controls |
+|---|---|
+| General | Application preferences and default behaviour |
+| Appearance | Light/Dark/System theme and display preferences |
+| Account & Security | Previously approved account and security controls |
+| Broker & API Connections | Angel One credentials, authentication and connection status |
+| Market Data | Data sources, download schedules and storage preferences |
+| Brokerage & Charges | Reusable transaction-cost profiles |
+| Qualification Policy | Backtesting and WFA qualification criteria |
+| Risk Management | Common Paper Trading account risk limits |
+| Notifications | Telegram, email and event preferences |
+| Data Management | Storage, backup and restoration |
+| System & Services | Service status, diagnostics and applicable recovery controls |
+
+Reuse settings controls in their respective workspaces; changes from either location update the same authoritative settings. Strategy-specific configuration remains within Strategies; individual Backtesting and WFA configurations remain within their own workspaces. The section list does not automatically promote previously deferred functionality into MVP v1. Preserve approved authentication, secret handling, deployment security and prohibition of actual market orders.
+
+## 19.2 — Applying Settings Changes
+
+**Scope: MVP v1.**
+
+Apply settings according to functional impact:
+
+| Setting | Effective point |
+|---|---|
+| Application theme and display preferences | Immediately |
+| Notification preferences | Future notification events |
+| Market data download schedule | Subsequent scheduled downloads |
+| Account-level risk limits | Immediately after successful save and validation |
+| Qualification policy | Upon saving, followed by approved eligibility reassessment |
+| Brokerage and charges | Applicable effective dates and saved execution configuration |
+| Strategy parameters | New qualified activation; existing activities retain original configuration |
+| Backtesting configuration | Subsequent backtest executions |
+| WFA configuration | Subsequent WFA executions |
+| Broker connection settings | After successful connection validation and safe reconciliation |
+
+Validate before saving; indicate when changes become effective. Preserve previous valid settings if saving fails. Do not unintentionally restart activities, reset capital or alter historical results. Require confirmation only for consequential changes in accordance with previously approved safeguards. Restore defaults by category without deleting strategies, credentials, historical results or trading records. Preserve mandatory financial, security and risk controls. Example: reduction of maximum daily loss from ₹10,000 to ₹5,000 when current daily loss is ₹6,000 triggers applicable approved entry restrictions immediately after successful saving; protective exits continue. Preserve approved risk resumption rules, qualification history and existing activity configuration.
+
+## 19.3 — Application and Service Status Management
+
+**Scope: MVP v1 Partial.**
+
+**MVP v1:** Extend basic connectivity/status facilities under 1.9 and 1.18 with a common service status page accessible through Settings → System & Services and the existing service status indicator. Provide actual available information and applicable safe retry/reconnect controls:
+
+| Service | Information and applicable controls |
+|---|---|
+| Kanasu Server | Availability and last successful communication |
+| Database & Storage | Availability and storage capacity |
+| Angel One API | Authentication, connectivity and reconnect |
+| Historical Data | Download status, last successful update and retry |
+| Live Market Data | Connection, data freshness and reconnect |
+| Backtesting | Running activities and execution availability |
+| WFA | Running activities and execution availability |
+| Paper Trading | Operational and recovery status |
+| Telegram | Configuration and test notification |
+| Email | Configuration and test notification |
+| Backup | Last successful backup and failure status |
+
+Use labelled status indicators: Operational (green), Degraded (yellow), Unavailable (red), Recovering (blue), Inactive (neutral/white; intentionally disabled or unconfigured), and Unknown (cannot verify actual current status). Maintain accessible labels independent of colour. Reuse approved recovery mechanisms; reconnecting does not reset capital, duplicate orders, bypass risk restrictions or activate stopped strategies. Preserve applicable freshness, authentication and reconciliation safeguards. This partially supersedes the earlier deferral of individual service monitoring in 1.18.
+
+**Future:** Advanced infrastructure monitoring, resource utilization charts and comprehensive service administration. Arbitrary server restart, shutdown, deployment management and advanced infrastructure diagnostics remain outside the MVP application interface.
+
+## 19.4 — Settings History and Change Tracking
+
+**Scope: MVP v1.**
+
+Maintain consequential change history for account-level risk limits, Backtesting and WFA qualification policies, brokerage and transaction charges, market data source configuration and broker connection configuration (excluding secrets). Retain previous/new values, change timestamp and effective timestamp where applicable. Do not record routine theme, ordinary display preference or notification preference changes in this settings history. Never include passwords, API keys, tokens or other confidential credentials. Reuse existing approved qualification-policy versioning, security audit records and execution configuration preservation; no separate audit system. Preserve the original effective settings of historical results. Existing mandatory security and operational records remain unaffected.
+
+## 19.5 — Backup Destination and Retention Settings
+
+**Scope: MVP v1.**
+
+Complete the previously undecided backup destination and retention defaults under 6.11. Maintain one primary historical archive and one independent, incrementally updated complete logical backup archive; no daily duplicate copy of the entire archive. Provide user-configured independent storage destination. Retain approved daily backup frequency, incremental method and long-term historical market data retention subject to licensing and approved safeguards. Default older corrected data version retention to 90 days, configurable; preserve research-referenced versions for as long as required by saved research. Retain daily operational database snapshots for 30 days. Preserve monthly restoration verification (configurable under 6.11). Enable backup encryption for sensitive data. Consistent operational backups also cover strategies, saved configurations, research results, trading records, portfolio records and essential application settings. No particular cloud provider, paid subscription or additional backup software is mandated. Clearly identify lack of independent protection when independent storage is unconfigured. Preserve all 6.11 backup consistency, integrity, protected dependencies, restoration authorization, verification, licensing and recovery safeguards; retention defaults do not authorize deleting primary records or required historical inputs.
+
+### Portion 19 — Repository comparison and implementation boundaries
+
+Design-stage source observations at baseline `f7f2e1b25b23171cf8edabe1943369cebb53a558`: repository configuration foundations include `core/config/`, `core/broker/angelone_config.py`, backtest economic policy, and research qualification services. Reuse these and existing security, risk, data, backup and notification foundations as applicable. A complete centralized Settings workspace has not been established by source inspection. Extend normal functional and regression tests for settings validation and failed saves, effective timing, historical immutability, risk and qualification changes, safe service recovery, secret exclusion from change records, and incremental backup/retention/restoration safeguards. No application code, tests, dependencies or runtime records were modified or runtime-tested during design consolidation. Public conceptual references discussed include Zerodha Kite/Console, Interactive Brokers, QuantConnect, AmiBroker and Restic; external documentation was not independently reverified during consolidation. No exact third-party interface replication or new mandatory dependency is specified.
+
+### Portion 19 completion status
+
+5 approved decisions: 4 MVP v1 (19.1, 19.2, 19.4, 19.5), 1 MVP v1 Partial (19.3). Upon verified append-only publication, cumulative functional design is 19 of 20 portions (95%), 233 approved decisions (45 MVP v1 including the 13.7 scope boundary, 182 MVP v1 Partial, 6 Future). Design approval/publication and implementation/verification are separate. Next portion: Saving Progress, Logout and Reopening.
