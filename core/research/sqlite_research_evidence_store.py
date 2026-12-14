@@ -16,13 +16,33 @@ from core.runtime.dataset_context import DatasetContext
 
 
 class SQLiteResearchEvidenceStore:
-    def __init__(self, database_path: str | Path):
+    def __init__(self, database_path: str | Path, *, read_only: bool = False):
         self.database_path = Path(database_path)
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self._initialize_schema()
+        self.read_only = read_only
+        if not read_only:
+            self.database_path.parent.mkdir(parents=True, exist_ok=True)
+            self._initialize_schema()
 
     def _connect(self) -> sqlite3.Connection:
+        if self.read_only:
+            return sqlite3.connect(self.database_path.resolve().as_uri() + "?mode=ro", uri=True)
         return sqlite3.connect(self.database_path)
+
+    def list_backtest_results(self) -> list[dict]:
+        """Selection metadata only. Never expose final outcomes in Replay selection."""
+        if not self.database_path.is_file():
+            return []
+        with closing(self._connect()) as connection:
+            connection.row_factory = sqlite3.Row
+            return [dict(row) for row in connection.execute(
+                """
+                SELECT e.evidence_id, e.created_at, e.symbol, e.timeframe, e.status
+                FROM research_evidence e
+                JOIN research_artifacts a ON a.artifact_id = e.result_fingerprint
+                WHERE a.artifact_kind = 'BACKTEST_RESULT'
+                ORDER BY e.created_at DESC, e.evidence_id
+                """
+            )]
 
     def _initialize_schema(self) -> None:
         with closing(self._connect()) as connection:

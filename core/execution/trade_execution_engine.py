@@ -23,7 +23,7 @@ from core.strategies.base_strategy import (
 )
 
 from core.execution.brokerage_model import (
-    BrokerageModel,
+    BrokerageModel, BrokerageResult,
 )
 
 from core.execution.slippage_model import (
@@ -39,6 +39,7 @@ from core.runtime.runtime_context import (
     RuntimeContext,
 )
 from core.execution.execution_feedback import (
+    ConfirmedExecution,
     ExecutionFeedback,
     ExecutionFeedbackType,
     ExecutionPositionState,
@@ -88,6 +89,7 @@ class TradeExecutionEngine:
 
         self.logger = get_logger(__name__)
 
+        self.executions: tuple[ConfirmedExecution, ...] = ()
         self.last_execution_event = None
 
         self.last_execution_price = None
@@ -137,6 +139,7 @@ class TradeExecutionEngine:
         return self.portfolio_manager.position_book.get_position(symbol)
 
     def _reset_execution_diagnostics(self) -> None:
+        self.executions = ()
         self.last_execution_event = None
         self.last_execution_price = None
         self.last_execution_quantity = None
@@ -147,39 +150,38 @@ class TradeExecutionEngine:
         if not isfinite(value):
             raise ValueError(f"{name} must be finite")
 
-    def _entry_cost(self, *, entry_price: float, quantity: int) -> float:
+    def _charges(self, turnover: float) -> BrokerageResult:
         if not self.runtime_context.execution_config.brokerage_enabled:
-            return 0.0
-
-        transaction_cost = self.brokerage_model.calculate(
-            turnover=entry_price * quantity,
-        ).total_cost
-        self._require_finite(transaction_cost, "entry transaction cost")
-        return transaction_cost
+            return BrokerageResult(0.0, 0.0, 0.0)
+        return self.brokerage_model.calculate(turnover=turnover)
 
     def _largest_affordable_quantity(
-        self,
-        *,
-        candidate_quantity: int,
-        entry_price: float,
-        available_cash: float,
+        self, *, candidate_quantity: int, entry_price: float, available_cash: float,
     ) -> Optional[tuple[int, float]]:
-        """Return the largest affordable quantity and its final entry cost."""
+        """Compatibility projection for callers requesting just the debit."""
+        entry = self._affordable_entry(
+            candidate_quantity=candidate_quantity,
+            entry_price=entry_price,
+            available_cash=available_cash,
+        )
+        return (entry[0], entry[1].total_cost) if entry else None
 
+    def _affordable_entry(
+        self, *, candidate_quantity: int, entry_price: float, available_cash: float,
+    ) -> Optional[tuple[int, BrokerageResult]]:
         self._require_finite(entry_price, "actual entry fill")
         self._require_finite(available_cash, "authoritative cash")
 
         if candidate_quantity < 1 or available_cash < 0:
             return None
 
-        def required_cash(quantity: int) -> tuple[float, float]:
-            transaction_cost = self._entry_cost(
-                entry_price=entry_price,
-                quantity=quantity,
-            )
-            required = entry_price * quantity + transaction_cost
+        def required_cash(quantity: int) -> tuple[float, BrokerageResult]:
+            turnover = entry_price * quantity
+            charges = self._charges(turnover)
+            self._require_finite(charges.total_cost, "entry transaction cost")
+            required = turnover + charges.total_cost
             self._require_finite(required, "required entry cash")
-            return required, transaction_cost
+            return required, charges
 
         full_required, full_cost = required_cash(candidate_quantity)
         if full_required <= available_cash:
@@ -293,7 +295,7 @@ class TradeExecutionEngine:
                 reason=ExecutionRejectionReason.INVALID_QUANTITY,
             )
 
-        affordable = self._largest_affordable_quantity(
+        affordable = self._affordable_entry(
             candidate_quantity=qty,
             entry_price=entry_price,
             available_cash=portfolio_state.cash,
@@ -305,7 +307,8 @@ class TradeExecutionEngine:
                 timestamp=candle.timestamp,
                 reason=ExecutionRejectionReason.INSUFFICIENT_CASH,
             )
-        qty, entry_transaction_cost = affordable
+        qty, charges = affordable
+        entry_transaction_cost = charges.total_cost
 
         if not self.portfolio_risk_manager.can_open_new_trade(
             open_trade_risks_pct=[],
@@ -334,6 +337,9 @@ class TradeExecutionEngine:
             self.drawdown_manager.observe_equity(
                 self.portfolio_manager.snapshot().equity
             )
+        self.executions += (ConfirmedExecution(
+            "BUY", symbol, candle.timestamp, reference_price, entry_price, qty, charges,
+        ),)
         self.last_execution_event = "BUY"
         self.last_execution_price = entry_price
         self.last_execution_quantity = qty
@@ -374,13 +380,17 @@ class TradeExecutionEngine:
             exit_price = reference_price
         self._require_finite(exit_price, "actual exit fill")
         exit_quantity = open_position.quantity
-        self._close_position(
+        charges = self._close_position(
             symbol=symbol,
             exit_price=exit_price,
             exit_reason=exit_reason,
             candle=candle,
             observe_equity_risk=observe_equity_risk,
         )
+        self.executions += (ConfirmedExecution(
+            diagnostic_event, symbol, candle.timestamp, reference_price,
+            exit_price, exit_quantity, charges, self.completed_trades[-1].pnl,
+        ),)
         self.last_execution_event = diagnostic_event
         self.last_execution_price = exit_price
         self.last_execution_quantity = exit_quantity
@@ -764,20 +774,13 @@ class TradeExecutionEngine:
         exit_reason: str,
         candle: Candle,
         observe_equity_risk: bool,
-    ) -> None:
-
+    ) -> BrokerageResult:
         open_position = self._get_open_position(symbol)
-
         if open_position is None:
-            return
+            raise RuntimeError(f"Cannot close absent position for {symbol}")
 
-        exit_transaction_cost = 0.0
-
-        if self.runtime_context.execution_config.brokerage_enabled:
-            turnover = exit_price * open_position.quantity
-            exit_transaction_cost = self.brokerage_model.calculate(
-                turnover=turnover,
-            ).total_cost
+        charges = self._charges(exit_price * open_position.quantity)
+        exit_transaction_cost = charges.total_cost
         self._require_finite(exit_transaction_cost, "exit transaction cost")
 
         total_transaction_cost = (
@@ -818,6 +821,8 @@ class TradeExecutionEngine:
             f"Exit={trade.exit_price:.2f} | "
             f"PnL%={trade.pnl_pct:.2f}"
         )
+
+        return charges
 
     def get_runtime_position(
         self,

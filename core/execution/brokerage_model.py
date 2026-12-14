@@ -48,10 +48,12 @@ class BrokerageModel:
 
         taxes = turnover * self.tax_rate
 
-        total_cost = brokerage + taxes
-
+        # Keep the established per-fill debit (also used for affordability).
+        # Allocate the rounding remainder to the combined taxes/charges line.
+        total_cost = round(brokerage + taxes, self.rounding_digits)
+        brokerage = round(brokerage, self.rounding_digits)
         return BrokerageResult(
-            brokerage=round(brokerage, self.rounding_digits),
-            taxes=round(taxes, self.rounding_digits),
-            total_cost=round(total_cost, self.rounding_digits),
+            brokerage=brokerage,
+            taxes=round(total_cost - brokerage, self.rounding_digits),
+            total_cost=total_cost,
         )

@@ -84,24 +84,15 @@ class SimpleChartVisualizer:
             label="Close Price",
         )
 
-        # Plot signals from BarRecords
-        for r in visible:
-            if r.execution_event == "BUY":
+        for record in visible:
+            for fill in record.executions or ():
+                buy = fill.event == "BUY"
                 plt.scatter(
-                    mdates.date2num(r.timestamp),
-                    r.close,
-                    color="green",
-                    marker="^",
-                    s=80,
+                    mdates.date2num(fill.timestamp), fill.price,
+                    color="green" if buy else "red", marker="^" if buy else "v", s=80,
                 )
-            elif r.execution_event in ["SELL", "STOP_EXIT"]:
-                plt.scatter(
-                    mdates.date2num(r.timestamp),
-                    r.close,
-                    color="red",
-                    marker="v",
-                    s=80,
-                )
+        if any(record.executions is None for record in visible):
+            plt.text(0.02, 0.95, "Complete executions unavailable", transform=plt.gca().transAxes)
 
         plt.title(f"Replay Mode | Bars: {upto_index + 1} / {len(records)}")
         plt.xlabel("Time")

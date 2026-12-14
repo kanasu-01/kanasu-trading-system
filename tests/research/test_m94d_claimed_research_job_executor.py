@@ -3527,6 +3527,8 @@ def _m94q_fresh_financial_flat_payload(original, *, gain):
         record.update(
             cash=cash,
             equity=cash,
+            executions=(),
+            financials=copy.deepcopy(original["bar_records"][0]["financials"]),
             position_size=0.0,
             drawdown=0.0,
             execution_event=None,
@@ -3990,7 +3992,9 @@ def test_m94q_fresh_numeric_large_finite_integer_valid(
         original, gain=False,
     )
 
+    payload["initial_capital"] = 10**200
     for index, record in enumerate(payload["bar_records"]):
+        record["financials"]["initial_capital"] = 10**200
         record["cash"] = 10**200
         record["equity"] = 10**200
         payload["equity_curve"][index] = (
@@ -4194,7 +4198,9 @@ def test_m94q_fresh_manifest_capital_binding(
         original,
         gain=False,
     )
+    result["initial_capital"] = result_initial_capital
     for record in result["bar_records"]:
+        record["financials"]["initial_capital"] = result_initial_capital
         record["cash"] = result_initial_capital
         record["equity"] = result_initial_capital
 

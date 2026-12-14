@@ -1,134 +1,128 @@
-// frontend/src/pages/BacktestPage.tsx
-
+import { useSearchParams } from "react-router-dom";
 import { CandleChart } from "../components/CandleChart";
 import { DecisionBox } from "../components/DecisionBox";
+import { SavedBacktests } from "../components/SavedBacktests";
 import { PerformancePanel } from "../PerformancePanel";
 import { Button } from "@/components/ui/button";
-
 import { AppLayout } from "../app/AppLayout";
-
 import { useReplayController } from "../runtime/replay/useReplayController";
 
 export function ReplayPage() {
+  const [params, setParams] = useSearchParams();
+  const evidence = params.get("evidence");
+  return (
+    <AppLayout>
+      <main className="space-y-5 p-4">
+        <h1 className="text-xl font-semibold">Historical Replay</h1>
+        <SavedBacktests onOpen={(id) => setParams({ evidence: id })} />
+        {evidence && <Playback key={evidence} evidence={evidence} />}
+      </main>
+    </AppLayout>
+  );
+}
+
+function Playback({ evidence }: { evidence: string }) {
   const {
     records,
     cursor,
     isPlaying,
     error,
-
+    runId,
+    symbol,
+    timeframe,
+    timezone,
+    status,
+    speed,
+    setSpeed,
+    atEnd,
     nextBar,
     prevBar,
     play,
     pause,
     reset,
     runFullReplay,
-  } = useReplayController();
+    capital,
+  } = useReplayController(evidence);
+  const bar = records[cursor];
 
-  const currentBar = records[cursor];
-
+  if (error) return <p role="alert">{error}</p>;
+  if (!runId) return <p>Loading replay data…</p>;
+  if (!bar)
+    return (
+      <p>
+        Run {runId} · Initial capital ₹{capital} · No recorded candles to
+        replay.
+      </p>
+    );
   return (
-    <AppLayout>
-      <div
-        style={{
-          height: "100%",
-          display: "flex",
-          flexDirection: "column",
-          padding: 12,
-          boxSizing: "border-box",
-        }}
-      >
-        {/* Controls */}
-        <div style={{ marginBottom: 8 }}>
-          <Button variant="outline" size="sm" onClick={prevBar}>
-            ◀
-          </Button>
-          <Button variant="outline" size="sm" onClick={nextBar}>
-            ▶
-          </Button>
-          <Button
-            variant="default"
-            size="sm"
-            onClick={play}
-            disabled={isPlaying}
-          >
-            ⏵
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={pause}
-            disabled={!isPlaying}
-          >
-            ⏸
-          </Button>
-
-          <Button variant="outline" size="sm" onClick={reset}>
-            ↺
-          </Button>
-
-          <Button variant="default" size="sm" onClick={runFullReplay}>
-            ⚡ Run Full
-          </Button>
-        </div>
-
-        {error && (
-          <div
-            style={{
-              color: "red",
-              marginBottom: 8,
-            }}
-          >
-            Error: {error}
-          </div>
-        )}
-
-        {!currentBar ? (
-          <div>Loading replay data…</div>
-        ) : (
-          <div
-            style={{
-              flex: 1,
-              display: "flex",
-              flexDirection: "column",
-              minHeight: 0,
-            }}
-          >
-            {/* CHART */}
-            <div
-              style={{
-                flex: 1,
-                minHeight: 0,
-              }}
-            >
-              <CandleChart records={records} cursor={cursor} />
-            </div>
-
-            {/* PERFORMANCE PANEL */}
-            <PerformancePanel records={records} cursor={cursor} />
-
-            {/* DECISION PANEL */}
-            <div
-              style={{
-                height: 140,
-                paddingTop: 8,
-                borderTop: "1px solid #333",
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 8,
-                overflowY: "auto",
-              }}
-            >
-              {Object.entries(
-                typeof currentBar.decision_snapshot === "string"
-                  ? JSON.parse(currentBar.decision_snapshot)
-                  : (currentBar.decision_snapshot ?? {}),
-              ).map(([key, value]) => (
-                <DecisionBox key={key} label={key} value={value} />
-              ))}
-            </div>
-          </div>
-        )}
+    <>
+      <div className="break-all text-sm text-slate-400">
+        {symbol} · {timeframe} · {bar.strategy} · Run {runId} · Evidence{" "}
+        {status} · {evidence}
       </div>
-    </AppLayout>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={prevBar}
+          disabled={!cursor}
+          aria-label="Previous candle"
+        >
+          ◀
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={nextBar}
+          disabled={atEnd}
+          aria-label="Next candle"
+        >
+          ▶
+        </Button>
+        <Button size="sm" onClick={play} disabled={isPlaying || atEnd}>
+          Play
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={pause}
+          disabled={!isPlaying}
+        >
+          Pause
+        </Button>
+        <Button variant="outline" size="sm" onClick={reset}>
+          Reset
+        </Button>
+        <Button size="sm" onClick={runFullReplay}>
+          Run Full
+        </Button>
+        <select
+          className="rounded bg-slate-800 p-1"
+          aria-label="Playback speed"
+          value={speed}
+          onChange={(event) => setSpeed(Number(event.target.value))}
+        >
+          {[0.5, 1, 2, 4].map((rate) => (
+            <option value={rate} key={rate}>
+              {rate}×
+            </option>
+          ))}
+        </select>
+        <span className="text-sm">
+          Candle {cursor + 1} · {bar.timestamp}
+        </span>
+      </div>
+      <div className="h-72">
+        <CandleChart records={records} cursor={cursor} timezone={timezone} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <DecisionBox label="Strategy signal" value={bar.signal} />
+        <DecisionBox label="Strategy state" value={bar.state} />
+        {Object.entries(bar.decision_snapshot).map(([key, value]) => (
+          <DecisionBox key={key} label={key} value={value} />
+        ))}
+      </div>
+      <PerformancePanel records={records} cursor={cursor} />
+    </>
   );
 }

@@ -13,7 +13,6 @@ from core.runtime.runtime_context import (
 from core.runtime.dataset_context import (
     DatasetContext,
 )
-from core.entities.trade import Trade
 from core.logging.logger import get_logger
 from core.backtest.backtest_result import BacktestResult
 from core.execution.pending_intent import PendingIntent
@@ -37,14 +36,18 @@ class BacktestEngine:
         self.dataset_context = dataset_context
         self.logger = get_logger(__name__)
         self.initial_capital = initial_capital
+        self._started = False
+        self._initialize_account()
+
+    def _initialize_account(self) -> None:
         self.session_id = str(uuid.uuid4())[:8]
-        self.runner = StrategyRunner(strategy)
+        self.runner = StrategyRunner(self.strategy)
 
         self.bar_recorder = BarRecorder()
 
         self.execution_engine = TradeExecutionEngine(
-            strategy=strategy,
-            account_capital=initial_capital,
+            strategy=self.strategy,
+            account_capital=self.initial_capital,
             session_id=self.session_id,
             runtime_context=self.runtime_context,
             risk_per_trade_pct=self.runtime_context.risk_per_trade_pct,
@@ -61,6 +64,9 @@ class BacktestEngine:
         *,
         history_bars=None,
     ) -> BacktestResult:
+        if self._started:
+            self._initialize_account()
+        self._started = True
         self.logger.info(
             f"BACKTEST STARTED | "
             f"Session={self.session_id} | "
@@ -116,20 +122,18 @@ class BacktestEngine:
 
                 state = self.execution_engine.portfolio_manager.snapshot()
 
+                position = self.execution_engine.get_runtime_position(self.dataset_context.symbol)
                 self.bar_recorder.record(
                     candle=candle,
                     strategy=self.strategy,
                     signal=(signal.value if signal is not None else None),
-                    execution_event=self.execution_engine.last_execution_event,
-                    execution_price=self.execution_engine.last_execution_price,
-                    execution_quantity=self.execution_engine.last_execution_quantity,
-                    equity=state.equity,
-                    cash=state.cash,
-                    position_size=state.position_size,
-                    drawdown=state.drawdown,
+                    executions=self.execution_engine.executions,
+                    state=state,
+                    initial_capital=self.initial_capital,
+                    open_charges=position.entry_transaction_cost if position else 0.0,
                 )
 
-            except Exception as e:
+            except Exception:
 
                 self.logger.exception(
                     f"Backtest runtime failure " f"at candle: " f"{candle.timestamp}"
@@ -150,6 +154,7 @@ class BacktestEngine:
             trades=trades,
             bar_records=self.bar_recorder.records,
             session_id=self.session_id,
+            initial_capital=self.initial_capital,
         )
 
     # -------------------------------------------------

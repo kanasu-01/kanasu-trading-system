@@ -1,5 +1,11 @@
 from dataclasses import dataclass
 
+from pydantic import TypeAdapter
+from core.backtest.backtest_result import BacktestResult
+from core.backtest.bar_record import BarRecord
+from core.entities.trade import Trade
+from core.research.saved_backtest import load_saved_backtest
+
 from api.models.backtest_models import (
     BacktestEquityPoint,
     BacktestRunRequest,
@@ -238,7 +244,53 @@ def execute_backtest_request(
             )
         )
 
-    result = research_execution.result
+    return _result_response(
+        result=research_execution.result,
+        attempt_id=research_execution.attempt_id,
+        evidence_id=research_execution.evidence_id,
+        evidence_status=research_execution.evidence_status.value,
+        strategy_id=request.strategy_id,
+        strategy_params=request.strategy_params.model_dump(),
+        dataset_context=dataset_context,
+        start=request.start, end=request.end,
+    )
+
+
+def list_saved_backtests():
+    config = load_app_config()
+    return SQLiteResearchEvidenceStore(
+        config.research_database_path, read_only=True,
+    ).list_backtest_results()
+
+
+def get_saved_backtest(evidence_id: str) -> BacktestRunResponse:
+    config = load_app_config()
+    evidence, attempt, session_id, manifest, payload = load_saved_backtest(
+        config.research_database_path, config.research_artifact_root, evidence_id,
+    )
+    result = BacktestResult(
+        trades=[Trade(**trade) for trade in payload["trades"]],
+        bar_records=TypeAdapter(list[BarRecord]).validate_python(payload["bar_records"]),
+        session_id=session_id,
+        initial_capital=payload["initial_capital"],
+    )
+    name = manifest["strategy_name"]
+    return _result_response(
+        result=result,
+        attempt_id=attempt.attempt_id if attempt else None,
+        evidence_id=evidence.evidence_id,
+        evidence_status=evidence.status.value,
+        strategy_id="sma_crossover" if name == "SMACrossOver" else name,
+        strategy_params=manifest["strategy_params"],
+        dataset_context=evidence.dataset_context,
+        start=evidence.requested_range.start, end=evidence.requested_range.end,
+    )
+
+
+def _result_response(
+    *, result: BacktestResult, attempt_id, evidence_id, evidence_status,
+    strategy_id, strategy_params, dataset_context, start, end,
+) -> BacktestRunResponse:
 
     summary = BacktestSummaryResponse.model_validate(
         PerformanceMetrics.summarize_backtest(result)
@@ -271,18 +323,19 @@ def execute_backtest_request(
 
     return BacktestRunResponse(
         run_id=result.session_id,
-        attempt_id=research_execution.attempt_id,
-        evidence_id=research_execution.evidence_id,
-        evidence_status=(
-            research_execution.evidence_status.value
-        ),
+        attempt_id=attempt_id,
+        evidence_id=evidence_id,
+        evidence_status=evidence_status,
         status="completed",
-        symbol=request.symbol,
-        timeframe=request.timeframe,
-        strategy_id=request.strategy_id,
-        start=request.start,
-        end=request.end,
-        timezone=request.timezone,
+        symbol=dataset_context.symbol,
+        timeframe=dataset_context.timeframe,
+        strategy_id=strategy_id,
+        strategy_params=strategy_params,
+        initial_capital=result.initial_capital,
+        bar_records=result.bar_records if result.initial_capital is not None else None,
+        start=start,
+        end=end,
+        timezone=dataset_context.timezone,
         summary=summary,
         equity_curve=[
             BacktestEquityPoint(

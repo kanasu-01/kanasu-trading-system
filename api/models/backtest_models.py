@@ -1,4 +1,6 @@
 from datetime import datetime
+
+from core.backtest.bar_record import BarRecord
 from typing import Literal, Self
 
 from pydantic import (
@@ -245,3 +247,14 @@ class BacktestRunResponse(StrictApiModel):
     equity_curve: list[BacktestEquityPoint]
 
     trades: list[BacktestTradeResponse]
+    initial_capital: float | None = None
+    strategy_params: dict | None = None
+    bar_records: list[BarRecord] | None = None
+
+
+class SavedBacktestOption(StrictApiModel):
+    evidence_id: str
+    created_at: datetime
+    symbol: str
+    timeframe: str | None
+    status: str

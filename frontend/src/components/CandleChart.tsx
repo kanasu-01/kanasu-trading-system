@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { toUnixSeconds } from "../chart/utils/time";
 import { createKanasuChart } from "../chart/core/createChart";
 import { buildFastSMAData, buildSlowSMAData } from "../chart/indicators/sma";
@@ -8,6 +8,8 @@ import { renderTradeZones } from "../chart/overlays/tradeZones";
 
 import type {
   IChartApi,
+  ISeriesMarkersPluginApi,
+  Time,
   ISeriesApi,
   CandlestickData,
 } from "lightweight-charts";
@@ -15,10 +17,12 @@ import type { BarRecord } from "../types/BarRecord";
 type Props = {
   records: BarRecord[];
   cursor: number;
+  timezone?: string;
 };
 
-export function CandleChart({ records, cursor }: Props) {
+export function CandleChart({ records, cursor, timezone }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const markerRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const fastSMARef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -28,27 +32,31 @@ export function CandleChart({ records, cursor }: Props) {
   // -----------------------------------------
   // Create chart ONCE
   // -----------------------------------------
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!containerRef.current) return;
 
     const { chart, candleSeries, fastSMA, slowSMA } = createKanasuChart(
       containerRef.current,
+      timezone,
     );
 
     chartRef.current = chart;
+    markerRef.current = createSeriesMarkers(candleSeries, []);
     seriesRef.current = candleSeries;
     fastSMARef.current = fastSMA;
     slowSMARef.current = slowSMA;
 
     return () => {
+      tradeAreasRef.current = [];
+      markerRef.current?.detach();
       chart.remove();
     };
-  }, []);
+  }, [timezone]);
 
   // -----------------------------------------
   // Update candles as replay advances
   // -----------------------------------------
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!seriesRef.current) return;
 
     const visibleBars: CandlestickData[] = records
@@ -86,8 +94,8 @@ export function CandleChart({ records, cursor }: Props) {
 
     const markers = buildTradeMarkers(records, cursor);
 
-    createSeriesMarkers(seriesRef.current, markers);
-  }, [records, cursor]);
+    markerRef.current?.setMarkers(markers);
+  }, [records, cursor, timezone]);
 
   return (
     <div

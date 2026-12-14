@@ -224,19 +224,20 @@ class SQLiteResearchCatalogStore:
         database_path: str | Path,
         *,
         attempt_id_factory: Callable[[], str] | None = None,
+        read_only: bool = False,
     ):
         self.database_path = Path(database_path)
-        self.database_path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
-        self._attempt_id_factory = (
-            attempt_id_factory or _default_attempt_id
-        )
-        self._initialize_schema()
+        self.read_only = read_only
+        self._attempt_id_factory = attempt_id_factory or _default_attempt_id
+        if not read_only:
+            self.database_path.parent.mkdir(parents=True, exist_ok=True)
+            self._initialize_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database_path)
+        if self.read_only:
+            connection = sqlite3.connect(self.database_path.resolve().as_uri() + "?mode=ro", uri=True)
+        else:
+            connection = sqlite3.connect(self.database_path)
 
         connection.create_function(
             "kanasu_utc_microseconds",
@@ -749,6 +750,15 @@ class SQLiteResearchCatalogStore:
             ) from error
 
         return attempt
+
+    def attempt_for_evidence(self, evidence_id: str) -> RunAttempt | None:
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT attempt_id FROM run_attempts WHERE evidence_id = ?", (evidence_id,)
+            ).fetchall()
+        if len(rows) > 1:
+            raise ValueError("Ambiguous Backtest evidence ownership")
+        return self.load_run_attempt(rows[0][0]) if rows else None
 
     def load_run_attempt(
         self,

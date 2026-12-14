@@ -21,6 +21,7 @@ class BacktestResult:
     trades: List[Trade]
     bar_records: List[BarRecord]
     session_id: str
+    initial_capital: float | None = None
 
     @property
     def equity_curve(self) -> List[Tuple]:

@@ -1,125 +1,65 @@
-// src/runtime/replay/useReplayController.ts
+import { useEffect, useState } from "react";
+import { getSavedBacktest } from "@/api/backtestApi";
+import type { BacktestRunResponse } from "@/types/backtest";
 
-import {
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-
-import type {
-  BarRecord,
-} from "../../types/BarRecord";
-
-export function useReplayController() {
-  const [records, setRecords] = useState<
-    BarRecord[]
-  >([]);
-
+// The page keys this controller by immutable evidence ID. Never carry a
+// cursor, loaded result or pending timer from one selection to the next.
+export function useReplayController(evidenceId: string) {
+  const [result, setResult] = useState<BacktestRunResponse>();
   const [cursor, setCursor] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [error, setError] = useState("");
 
-  const [isPlaying, setIsPlaying] =
-    useState(false);
-
-  const [error, setError] = useState<
-    string | null
-  >(null);
-
-  const timerRef = useRef<number | null>(
-    null
-  );
-
-  // -----------------------------------------
-  // LOAD REPLAY DATA
-  // -----------------------------------------
   useEffect(() => {
-    fetch("/replay/RELIANCE_15m_bars.json")
-      .then((res) => {
-        if (!res.ok) {
-          throw new Error(
-            "Failed to load replay JSON"
-          );
-        }
-
-        return res.json();
-      })
-      .then((data: BarRecord[]) => {
-        if (!Array.isArray(data)) {
-          throw new Error(
-            "Replay JSON is not an array"
-          );
-        }
-
-        setRecords(data);
-        setCursor(0);
-      })
-      .catch((err) => {
-        console.error(err);
-        setError(err.message);
-      });
-  }, []);
-
-  // -----------------------------------------
-  // CONTROLS
-  // -----------------------------------------
-
-  const nextBar = () =>
-    setCursor((c) =>
-      Math.min(c + 1, records.length - 1)
-    );
-
-  const prevBar = () =>
-    setCursor((c) => Math.max(c - 1, 0));
-
-  const play = () => {
-    if (timerRef.current !== null) return;
-
-    setIsPlaying(true);
-
-    timerRef.current = window.setInterval(
-      () => {
-        setCursor((c) => {
-          if (c >= records.length - 1) {
-            pause();
-            return c;
-          }
-
-          return c + 1;
-        });
+    let active = true;
+    getSavedBacktest(evidenceId).then(
+      (data) => {
+        if (active) setResult(data);
       },
-      600
+      (error) => {
+        if (active) setError(error.message);
+      },
     );
-  };
+    return () => {
+      active = false;
+    };
+  }, [evidenceId]);
 
-  const pause = () => {
-    setIsPlaying(false);
+  const bars = result?.bar_records ?? [];
+  const last = bars.length - 1;
+  const isPlaying = playing && cursor < last;
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = window.setTimeout(() => setCursor(cursor + 1), 600 / speed);
+    return () => window.clearTimeout(timer);
+  }, [isPlaying, cursor, speed]);
 
-    if (timerRef.current !== null) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-  };
-
-  const reset = () => {
-    pause();
-    setCursor(0);
-  };
-
-  const runFullReplay = () => {
-    pause();
-    setCursor(records.length - 1);
-  };
+  function seek(index: number) {
+    setPlaying(false);
+    setCursor(Math.max(0, Math.min(index, last)));
+  }
 
   return {
-    records,
+    // All downstream panels, overlays and tooltips receive only this prefix.
+    records: bars.slice(0, cursor + 1),
+    runId: result?.run_id,
+    symbol: result?.symbol,
+    timeframe: result?.timeframe,
+    timezone: result?.timezone,
+    status: result?.evidence_status,
+    capital: result?.initial_capital,
     cursor,
     isPlaying,
+    speed,
+    setSpeed,
     error,
-
-    nextBar,
-    prevBar,
-    play,
-    pause,
-    reset,
-    runFullReplay,
+    atEnd: cursor >= last,
+    nextBar: () => seek(cursor + 1),
+    prevBar: () => seek(cursor - 1),
+    play: () => setPlaying(true),
+    pause: () => setPlaying(false),
+    reset: () => seek(0),
+    runFullReplay: () => seek(last),
   };
 }

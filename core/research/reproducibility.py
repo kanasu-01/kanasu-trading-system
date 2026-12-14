@@ -5,6 +5,7 @@ unsupported values fail, and timestamps retain their supplied representation.
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict, fields
 from datetime import datetime
 from enum import Enum
 import hashlib
@@ -14,6 +15,9 @@ import re
 from typing import Any
 
 from core.backtest.backtest_result import BacktestResult
+from core.backtest.bar_record import FinancialSnapshot
+from core.execution.brokerage_model import BrokerageResult
+from core.execution.execution_feedback import ConfirmedExecution
 from core.config.backtest_config import BacktestConfig
 from core.config.execution_config import ExecutionConfig
 from core.config.backtest_economic_policy import BacktestEconomicPolicy
@@ -575,6 +579,9 @@ def _trade_payload(trade) -> dict[str, Any]:
 
 
 def _bar_record_payload(record) -> dict[str, Any]:
+    # Preserve the original canonical field set and fingerprints for legacy bars.
+    if record.executions is not None or record.financials is not None:
+        return asdict(record)
     return {
         "timestamp": record.timestamp,
         "open": record.open,
@@ -605,6 +612,7 @@ def stable_backtest_result_payload(
         raise TypeError("result must be a BacktestResult")
 
     return {
+        **({"initial_capital": result.initial_capital} if result.initial_capital is not None else {}),
         "trades": [
             _trade_payload(trade)
             for trade in result.trades
@@ -847,6 +855,131 @@ def _result_financial_isclose(
         ) from error
 
 
+_EXECUTION_FIELDS = frozenset(field.name for field in fields(ConfirmedExecution))
+_CHARGE_FIELDS = frozenset(field.name for field in fields(BrokerageResult))
+_FINANCIAL_FIELDS = frozenset(field.name for field in fields(FinancialSnapshot))
+
+
+def _reconcile_recorded_financials(result: dict) -> None:
+    """Check recorded settlements against trades and close snapshots, without repricing."""
+    capital = _require_result_finite_number(result["initial_capital"], label="initial_capital")
+    if capital <= 0:
+        raise ValueError("Backtest initial capital must be positive")
+
+    def check(actual, expected, label):
+        if expected is None:
+            if actual is None:
+                return
+        elif _result_financial_isclose(
+            _require_result_finite_number(actual, label=label), expected,
+            rel_tol=1e-12, abs_tol=1e-7,
+        ):
+            return
+        raise ValueError(f"Backtest {label} does not reconcile")
+
+    trades = result["trades"]
+    entry = None
+    gross = net = costs = 0.0
+    count = wins = losses = 0
+    for bar in result["bar_records"]:
+        fills = bar["executions"]
+        if not isinstance(fills, tuple):
+            raise ValueError("Backtest requires ordered executions")
+        if len(fills) > 1 and (
+            len(fills) != 2 or not all(isinstance(fill, dict) for fill in fills)
+            or [fill.get("event") for fill in fills] != ["BUY", "STOP_EXIT"]
+        ):
+            raise ValueError("Invalid same-candle execution order")
+        for fill in fills:
+            _require_result_mapping(
+                fill, expected_fields=_EXECUTION_FIELDS,
+                label="Backtest execution",
+            )
+            _require_result_string(fill["event"], label="execution event")
+            if fill["timestamp"] != bar["timestamp"] or not _require_result_string(
+                fill["symbol"], label="execution symbol"
+            ):
+                raise ValueError("Backtest execution identity mismatch")
+            qty = _require_result_integer(fill["quantity"], label="execution quantity")
+            price = _require_result_finite_number(fill["price"], label="execution price")
+            reference = _require_result_finite_number(fill["reference_price"], label="reference price")
+            if qty <= 0 or price <= 0 or reference <= 0:
+                raise ValueError("Backtest execution must have positive prices and quantity")
+            charges = _require_result_mapping(
+                fill["charges"], expected_fields=_CHARGE_FIELDS,
+                label="Backtest charges",
+            )
+            for key, value in charges.items():
+                if _require_result_finite_number(value, label=key) < 0:
+                    raise ValueError("Backtest charges cannot be negative")
+            cost = charges["total_cost"]
+            check(cost, charges["brokerage"] + charges["taxes"], "itemized charges")
+            costs += cost
+            if fill["event"] == "BUY":
+                if entry is not None or fill["net_pnl"] is not None:
+                    raise ValueError("Invalid Backtest entry")
+                entry = fill
+                continue
+
+            reasons = {"STOP_EXIT": "STOP_LOSS", "SELL": "STRATEGY_EXIT"}
+            if entry is None or count >= len(trades) or fill["event"] not in reasons:
+                raise ValueError("Unmatched Backtest exit")
+            trade = trades[count]
+            if not (
+                trade["symbol"] == entry["symbol"] == fill["symbol"]
+                and trade["quantity"] == qty == entry["quantity"]
+                and trade["entry_time"] == entry["timestamp"]
+                and trade["exit_time"] == fill["timestamp"]
+                and trade["entry_price"] == entry["price"]
+                and trade["exit_price"] == price
+                and trade["exit_reason"] == reasons[fill["event"]]
+            ):
+                raise ValueError("Backtest fills do not match completed trade")
+            check(trade["transaction_cost"], entry["charges"]["total_cost"] + cost, "trade charges")
+            check(fill["net_pnl"], trade["pnl"], "execution net P&L")
+            net += trade["pnl"]
+            gross += trade["gross_pnl"]
+            wins += trade["pnl"] > 0
+            losses += trade["pnl"] < 0
+            count += 1
+            entry = None
+
+        last = fills[-1] if fills else {}
+        if (bar["execution_event"], bar["execution_price"], bar["execution_quantity"]) != (
+            last.get("event"), last.get("price"), last.get("quantity")
+        ):
+            raise ValueError("Backtest final execution diagnostic mismatch")
+        quantity = entry["quantity"] if entry else 0
+        if bar["position_size"] != quantity:
+            raise ValueError("Backtest executions do not match holdings")
+        open_cost = entry["charges"]["total_cost"] if entry else 0.0
+        open_gross = (bar["close"] - entry["price"]) * quantity if entry else 0.0
+        pnl = bar["equity"] - capital
+        check(pnl, gross + open_gross - costs, "account equity")
+        facts = _require_result_mapping(
+            bar["financials"], expected_fields=_FINANCIAL_FIELDS,
+            label="Backtest financial snapshot",
+        )
+        for key, expected in {
+            "initial_capital": capital,
+            "position_value": bar["close"] * quantity,
+            "gross_realized_pnl": gross, "net_realized_pnl": net,
+            "gross_unrealized_pnl": open_gross, "unrealized_pnl": open_gross - open_cost,
+            "total_incurred_charges": costs, "open_position_charges": open_cost,
+            "account_pnl": pnl, "account_return_pct": pnl / capital * 100,
+            "completed_trade_count": count, "net_profitable_trade_count": wins,
+            "net_losing_trade_count": losses, "net_breakeven_trade_count": count - wins - losses,
+            "net_profitable_trade_rate_pct": wins / count * 100 if count else None,
+            "mean_net_pnl_per_completed_trade": net / count if count else None,
+        }.items():
+            if key.endswith("_count"):
+                _require_result_integer(facts[key], label=key)
+            check(facts[key], expected, key)
+
+    if count != len(trades):
+        raise ValueError("Backtest missing confirmed executions")
+
+
 def validate_stable_backtest_result_payload(
     payload: Any,
 ) -> dict[str, Any]:
@@ -854,13 +987,19 @@ def validate_stable_backtest_result_payload(
     Validate the exact stable Backtest-result contract emitted by
     stable_backtest_result_payload.
 
-    This is structural/semantic validation only. It does not recompute
-    signals, fills, costs, positions, P&L or any Backtest economics.
+    Extended records also reconcile the supplied executions and account
+    snapshots. No strategy or execution model is run on retrieval.
     """
 
+    extended = isinstance(payload, dict) and "initial_capital" in payload
+    result_fields = _BACKTEST_RESULT_FIELDS
+    bar_fields = _BACKTEST_BAR_RECORD_FIELDS
+    if extended:
+        result_fields = result_fields | {"initial_capital"}
+        bar_fields = bar_fields | {"executions", "financials"}
     result = _require_result_mapping(
         payload,
-        expected_fields=_BACKTEST_RESULT_FIELDS,
+        expected_fields=result_fields,
         label="Backtest result payload",
     )
 
@@ -1044,7 +1183,7 @@ def validate_stable_backtest_result_payload(
     ):
         record = _require_result_mapping(
             raw_record,
-            expected_fields=_BACKTEST_BAR_RECORD_FIELDS,
+            expected_fields=bar_fields,
             label=f"Backtest bar record {index}",
         )
 
@@ -1465,9 +1604,8 @@ def validate_stable_backtest_result_payload(
             return reduced_quantity == trade["quantity"]
 
         # M4 may enter and then protectively exit on one bar.
-        # The post-bar account is flat and BarRecord retains only
-        # the final exit diagnostic, so no net holdings reduction
-        # is observable across the two snapshots.
+        # The compatibility diagnostic holds the exit. The extended
+        # contract additionally verifies both ordered fills below.
         return (
             previous_quantity == 0
             and current_quantity == 0
@@ -2101,6 +2239,8 @@ def validate_stable_backtest_result_payload(
                 "cannot contain execution settlement evidence"
             )
 
+    if extended:
+        _reconcile_recorded_financials(result)
     return result
 
 
@@ -2147,6 +2287,8 @@ def validate_backtest_result_manifest_capital_binding(
             "must be strictly positive"
         )
 
+    if "initial_capital" in result and result["initial_capital"] != initial_capital:
+        raise ValueError("Backtest initial capital does not match authoritative run manifest")
     bar_records = result.get("bar_records")
 
     if not isinstance(bar_records, list):
@@ -2224,6 +2366,28 @@ def validate_backtest_result_manifest_capital_binding(
                     "Backtest trade symbol does not match authoritative run manifest"
                 )
 
+    if "initial_capital" in result:
+        # Bind close marks and chart observations to the exact original dataset.
+        context = DatasetContext(**manifest["dataset_context"])
+        request = TimeRange(**manifest["request"])
+        candles = [
+            Candle(**{key: bar[key] for key in ("timestamp", "open", "high", "low", "close", "volume")})
+            for bar in bar_records
+        ]
+        if dataset_fingerprint(context, request, candles) != manifest["dataset_fingerprint"]:
+            raise ValueError("Backtest observations do not match manifest dataset")
+        for bar in bar_records:
+            if not request.start <= bar["timestamp"] < request.end:
+                raise ValueError("Backtest valuation outside historical range")
+            if bar["strategy"] != manifest["strategy_name"]:
+                raise ValueError("Backtest strategy does not match manifest")
+            for fill in bar["executions"]:
+                if fill["symbol"] != manifest["dataset_context"]["symbol"]:
+                    raise ValueError("Backtest fill symbol does not match manifest")
+                if not execution["brokerage_enabled"] and fill["charges"]["total_cost"]:
+                    raise ValueError("Backtest disabled brokerage requires zero charges")
+                if not execution["slippage_enabled"] and fill["reference_price"] != fill["price"]:
+                    raise ValueError("Backtest disabled slippage requires unchanged prices")
     if execution["brokerage_enabled"]:
         return
 

@@ -96,7 +96,13 @@ class PerformanceMetrics:
                 )
             return []
 
+        # The first observation is normally still flat under next-bar timing.
+        # Retain the funding reference even if its first valuation differs.
         equity_values = []
+        if result.initial_capital is not None:
+            if not isfinite(result.initial_capital) or result.initial_capital <= 0:
+                raise ValueError("Backtest initial capital must be finite and positive")
+            equity_values.append(result.initial_capital)
         for index, record in enumerate(result.bar_records):
             try:
                 equity = float(record.equity)

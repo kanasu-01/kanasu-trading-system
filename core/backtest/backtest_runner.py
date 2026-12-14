@@ -23,6 +23,14 @@ from core.backtest.performance_metrics import (
 def print_performance_summary(result: BacktestResult):
 
     metrics = PerformanceMetrics.summarize_backtest(result)
+    if result.bar_records:
+        last = result.bar_records[-1]
+        if last.financials is not None:
+            # Keep the established summary fields and add the close-marked facts.
+            metrics = {**asdict(last.financials), **metrics}
+            metrics.update(cash=last.cash, equity=last.equity, position_size=last.position_size)
+        else:
+            print("Complete execution and charge records unavailable.")
 
     print("\n=== PERFORMANCE METRICS ===")
 

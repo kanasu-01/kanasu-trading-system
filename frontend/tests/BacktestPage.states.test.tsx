@@ -75,6 +75,12 @@ BacktestConfigResponse = {
 
 const result:
 BacktestRunResponse = {
+  evidence_id: "evidence-original",
+  evidence_status: "ACCEPTED",
+  attempt_id: "attempt-original",
+  initial_capital: null,
+  bar_records: null,
+  strategy_params: null,
   run_id: "run-state-1",
   status: "completed",
   symbol: "RELIANCE",

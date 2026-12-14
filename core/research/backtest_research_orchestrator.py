@@ -412,6 +412,7 @@ class BacktestResearchOrchestrator:
         result_fingerprint: str | None = None,
         artifact_references: tuple[str, ...] = (),
         persist: bool = True,
+        runtime_session_id: str | None = None,
     ) -> ResearchEvidence:
         provenance = {
             "computation_kind": ComputationKind.BACKTEST.value,
@@ -427,6 +428,10 @@ class BacktestResearchOrchestrator:
             provenance["observed_repository_revision"] = (
                 identity.repository_revision
             )
+
+        # Non-exact development runs have no RunAttempt to retain their session.
+        if runtime_session_id is not None:
+            provenance["runtime_session_id"] = runtime_session_id
 
         record = ResearchEvidence(
             evidence_id=self._evidence_id_factory(),
@@ -1310,6 +1315,7 @@ class BacktestResearchOrchestrator:
                 )
             ),
             persist=(attempt is None),
+            runtime_session_id=result.session_id if attempt is None else None,
         )
 
         if attempt is not None:

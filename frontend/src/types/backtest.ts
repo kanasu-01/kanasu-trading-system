@@ -1,3 +1,5 @@
+import type { BarRecord } from "./BarRecord";
+
 export interface MarketConfig {
   id: string;
   name: string;
@@ -83,6 +85,12 @@ export interface BacktestTrade {
 
 export interface BacktestRunResponse {
   run_id: string;
+  evidence_id: string;
+  evidence_status: "ACCEPTED" | "INCOMPLETE" | "FAILED";
+  attempt_id: string | null;
+  strategy_params: Record<string, unknown> | null;
+  initial_capital: number | null;
+  bar_records: BarRecord[] | null;
   status: "completed";
   symbol: string;
   timeframe: string;
@@ -93,4 +101,12 @@ export interface BacktestRunResponse {
   summary: BacktestSummary;
   equity_curve: BacktestEquityPoint[];
   trades: BacktestTrade[];
+}
+
+export interface SavedBacktestOption {
+  evidence_id: string;
+  created_at: string;
+  symbol: string;
+  timeframe: string | null;
+  status: string;
 }

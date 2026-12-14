@@ -1,8 +1,13 @@
+import { formatFillPrice } from "@/chart/utils/price";
 import { useEffect, useState } from "react";
 
+import { Link } from "react-router-dom";
+import { SavedBacktests } from "@/components/SavedBacktests";
+import { PerformancePanel } from "@/PerformancePanel";
 import { ApiRequestError } from "@/api/apiClient";
 import {
   getBacktestConfig,
+  getSavedBacktest,
   runBacktest,
 } from "@/api/backtestApi";
 import { AppLayout } from "@/app/AppLayout";
@@ -132,11 +137,12 @@ function toRfc3339(
 
 function summaryItems(
   summary: BacktestSummary,
+  hasSnapshot: boolean,
 ): Array<{
   label: string;
   value: string | number;
 }> {
-  return [
+  const completed = [
     {
       label: "Completed Trades",
       value: summary.completed_trade_count,
@@ -159,6 +165,8 @@ function summaryItems(
         summary.net_profitable_trade_rate_pct,
       ),
     },
+  ];
+  const returns = [
     {
       label: "Mean Positive Return",
       value: formatPercent(
@@ -177,6 +185,8 @@ function summaryItems(
         summary.mean_instrument_return_pct,
       ),
     },
+  ];
+  const financial = [
     {
       label: "Gross Realized PnL",
       value: formatNumber(
@@ -196,12 +206,6 @@ function summaryItems(
       ),
     },
     {
-      label: "Transaction Costs",
-      value: formatNumber(
-        summary.completed_trade_transaction_cost_total,
-      ),
-    },
-    {
       label: "Account PnL",
       value: formatNumber(
         summary.account_pnl,
@@ -212,6 +216,14 @@ function summaryItems(
       value: formatPercent(
         summary.account_return_pct,
       ),
+    },
+  ];
+  return [
+    ...(hasSnapshot ? [] : [...completed, ...financial]),
+    ...returns,
+    {
+      label: "Completed trade charges",
+      value: formatNumber(summary.completed_trade_transaction_cost_total),
     },
     {
       label: "Max Equity Drawdown",
@@ -297,6 +309,22 @@ export function BacktestPage() {
     useState<BacktestRunResponse | null>(
       null,
     );
+
+  const [showSaved, setShowSaved] = useState(false);
+  const [opening, setOpening] = useState(false);
+
+  async function openSaved(id: string) {
+    setOpening(true);
+    setBacktestResult(null);
+    setRunError(null);
+    try {
+      setBacktestResult(await getSavedBacktest(id));
+    } catch (error) {
+      setRunError(errorMessage(error, "Saved result unavailable"));
+    } finally {
+      setOpening(false);
+    }
+  }
 
   const [isRunning, setIsRunning] =
     useState(false);
@@ -477,7 +505,7 @@ export function BacktestPage() {
         selectedTimezone &&
         startValue &&
         endValue,
-    ) && !isRunning;
+    ) && !isRunning && !opening;
 
   return (
     <AppLayout>
@@ -806,6 +834,14 @@ export function BacktestPage() {
           </Card>
         </DashboardSection>
 
+        <div className="mb-5 space-y-3">
+          <Button variant="outline" onClick={() => setShowSaved(!showSaved)}>
+            {showSaved ? "Hide saved Backtests" : "Browse saved Backtests"}
+          </Button>
+          {showSaved && <SavedBacktests key={backtestResult?.evidence_id} onOpen={openSaved} disabled={opening || isRunning} />}
+          {opening && <p>Opening saved Backtest…</p>}
+        </div>
+
         <DashboardSection title="Results">
           {!backtestResult ? (
             <Card>
@@ -817,6 +853,19 @@ export function BacktestPage() {
             </Card>
           ) : (
             <div className="space-y-6">
+              {backtestResult.evidence_id && (
+                <div className="space-y-2 break-all text-sm">
+                  <div>Evidence {backtestResult.evidence_status} · {backtestResult.evidence_id}</div>
+                  {backtestResult.attempt_id && <div>Attempt {backtestResult.attempt_id}</div>}
+                  {backtestResult.strategy_params && (
+                    <div>Recorded parameters · {Object.entries(backtestResult.strategy_params)
+                      .map(([name, value]) => name.replaceAll("_", " ") + " " + String(value)).join(" · ")}</div>
+                  )}
+                  <Link className="text-sky-400 underline" to={`/replay?evidence=${encodeURIComponent(backtestResult.evidence_id)}`}>
+                    Replay this Backtest
+                  </Link>
+                </div>
+              )}
               <Card>
                 <CardContent className="p-6">
                   <div className="grid grid-cols-1 gap-4 text-sm md:grid-cols-2 xl:grid-cols-4">
@@ -904,9 +953,14 @@ export function BacktestPage() {
                 </CardContent>
               </Card>
 
+              {backtestResult.bar_records?.length ? (
+                <PerformancePanel records={backtestResult.bar_records} cursor={backtestResult.bar_records.length - 1} />
+              ) : backtestResult.bar_records ? (
+                <p>Initial capital ₹{backtestResult.initial_capital} · No recorded candles.</p>
+              ) : <p>Complete executions and incurred charges are unavailable.</p>}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 {summaryItems(
-                  backtestResult.summary,
+                  backtestResult.summary, Boolean(backtestResult.bar_records?.length),
                 ).map((item) => (
                   <MetricCard
                     key={item.label}
@@ -1057,9 +1111,7 @@ export function BacktestPage() {
                                   }
                                 </td>
                                 <td className="p-2 text-right">
-                                  {formatNumber(
-                                    trade.entry_price,
-                                  )}
+                                  {formatFillPrice(trade.entry_price)}
                                 </td>
                                 <td className="p-2">
                                   {
@@ -1067,9 +1119,7 @@ export function BacktestPage() {
                                   }
                                 </td>
                                 <td className="p-2 text-right">
-                                  {formatNumber(
-                                    trade.exit_price,
-                                  )}
+                                  {formatFillPrice(trade.exit_price)}
                                 </td>
                                 <td className="p-2 text-right">
                                   {formatNumber(

@@ -46,8 +46,8 @@
 | 40 | M9.6 | Confirm candidates using walk-forward analysis | Implemented |
 | 41 | M9.7 | Persist qualified paper-trading campaigns | Implemented |
 | 42 | M9.8 | Integrate the complete research workspace | Being implemented |
-| 43 | M9.8.1 | Financial accounting and replay reconciliation | Not implemented |
-| 44 | M9.8.1A | Reconcile a single historical long-cash run across execution, accounting, saved records and replay on isolated fixtures | Not implemented |
+| 43 | M9.8.1 | Financial accounting and replay reconciliation | Being implemented |
+| 44 | M9.8.1A | Reconcile a single historical long-cash run across execution, accounting, saved records and replay on isolated fixtures | Being implemented |
 | 45 | M9.8.1B | Extend common financial records to account, evaluation, owner, revision, ordered changes, linked reversals and recoverable balances | Not implemented |
 | 46 | M9.8.2 | Authentication and application security | Not implemented |
 | 47 | M9.8.3 | Error handling, logging, diagnostics and service status | Not implemented |
@@ -93,4 +93,4 @@ Approved planning baseline: 13 December 2026. The roadmap continues M9.8 against
 
 ### Next step
 
-M9.8.1A: prepare, approve and publish its concise human-language specification before implementation. No new roadmap milestone is yet implemented or being implemented.
+M9.8.1A is being implemented against the [approved specification](user_spec/M9.8.1A.md) on isolated fixtures. Completion requires passing tests, authorized publication, GitHub verification and owner approval.
