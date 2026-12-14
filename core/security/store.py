@@ -7,13 +7,14 @@ import math
 import os
 import secrets
 import sqlite3
+import stat
 import time
 from contextlib import closing, contextmanager
 from functools import lru_cache
 from pathlib import Path
 
 from core.logging.logger import get_logger
-from core.security.passwords import matches, new_hash
+from core.security.passwords import matches, new_hash, validate_corpus
 
 log = get_logger(__name__)
 DAY = 86400
@@ -112,36 +113,84 @@ def _restriction(now, owner):
 
 class SecurityStore:
     def __init__(self, directory=None, clock=time.time):
-        self.directory = Path(
-            directory or os.getenv("KANASU_SECURITY_DIR", "data/security")
+        location = (
+            directory
+            if directory is not None
+            else os.getenv("KANASU_SECURITY_DIR", "data/security")
         )
+        if not str(location).strip():
+            raise OSError("Empty security directory")
+        self.directory = Path(location).absolute()
         self.clock = clock
         self.path = self.directory / "owner.sqlite3"
         self.retention = int(os.getenv("KANASU_AUDIT_DAYS", "180")) * DAY
         if self.retention < DAY:
             raise ValueError("Invalid audit retention.")
-        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if self.directory.is_symlink() or self.path.is_symlink():
-            raise PermissionError("Use a private security directory.")
-        if os.name == "posix" and (
-            self.directory.stat().st_mode & 0o077
-            or self.directory.stat().st_uid != os.geteuid()
+        self._identity = None
+        if self.directory.exists() or self.directory.is_symlink():
+            self._check_files(allow_missing=True)
+
+    @staticmethod
+    def _private(path, *, directory=False):
+        info = path.lstat()
+        if not (
+            stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
         ):
-            raise PermissionError("Security directory must be owner-only.")
-        descriptor = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
+            raise PermissionError("Unexpected security storage file type")
+        if not directory and info.st_nlink != 1:
+            raise PermissionError("Security files cannot be shared by hard links")
+        if os.name == "posix" and (info.st_uid != os.geteuid() or info.st_mode & 0o077):
+            raise PermissionError("Security storage must be owner-only")
+        return info.st_dev, info.st_ino
+
+    def _check_files(self, *, allow_missing=False):
+        self._private(self.directory, directory=True)
+        for suffix in ("-journal", "-wal", "-shm"):
+            try:
+                self._private(self.path.with_name(self.path.name + suffix))
+            except FileNotFoundError:
+                pass  # SQLite creates and removes these as needed.
+        try:
+            identity = self._private(self.path)
+        except FileNotFoundError:
+            if allow_missing and self._identity is None:
+                return
+            raise
+        if self._identity is not None and self._identity != identity:
+            raise PermissionError("Security database changed while in use")
+        self._identity = identity
+
+    def _initialize(self):
+        # Only explicit console creation can provision the database. Never
+        # silently initialize an empty volume on restart or repair a wrong DB.
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._check_files(allow_missing=True)
+        if self._identity is not None:
+            raise ValueError(
+                "Owner storage already exists. Check the configured volume."
+            )
+        if any(self.directory.glob(self.path.name + "-*")):
+            raise PermissionError("Unexpected security database side files")
+        descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
         os.close(descriptor)
-        if os.name == "posix" and self.path.stat().st_mode & 0o077:
-            raise PermissionError("Security database must be owner-only.")
-        with closing(sqlite3.connect(self.path)) as db:
-            db.executescript(SCHEMA)
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, creating=False):
         try:
-            with closing(sqlite3.connect(self.path, timeout=15)) as db, db:
+            self._check_files()
+            uri = self.path.as_uri() + "?mode=rw"
+            with closing(sqlite3.connect(uri, uri=True, timeout=15)) as db, db:
                 db.row_factory = sqlite3.Row
                 # Serialize verification and counters across threads/processes.
-                db.execute("BEGIN IMMEDIATE")
+                if creating:
+                    db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+                else:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not db.execute("SELECT 1 FROM owner WHERE id=1").fetchone():
+                        raise sqlite3.DatabaseError(
+                            "Owner missing from security storage"
+                        )
+                self._check_files()
                 now = self.clock()
                 db.execute("DELETE FROM events WHERE at<=?", (now - self.retention,))
                 expired = db.execute(
@@ -174,11 +223,11 @@ class SecurityStore:
             if action in ("create", "recover")
             else None
         )
-        with self.transaction() as (db, now):
+        if action == "create":
+            self._initialize()
+        with self.transaction(creating=action == "create") as (db, now):
             owner = db.execute("SELECT * FROM owner").fetchone()
             if action == "create":
-                if owner:
-                    raise ValueError("Owner already exists.")
                 db.execute(
                     "INSERT INTO owner(id,username,encoded,changed) VALUES(1,?,?,?)",
                     (username, encoded, now),
@@ -263,6 +312,8 @@ class SecurityStore:
             record(db, now, "logout")
 
     def change(self, token, current, password, confirmation):
+        # Scan a new corpus before acquiring the SQLite writer lock.
+        validate_corpus()
         with self.transaction() as (db, now):
             owner = db.execute("SELECT * FROM owner").fetchone()
             if not _session(db, token):

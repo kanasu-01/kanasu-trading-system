@@ -77,6 +77,7 @@ async def run_application_lifespan():
 def test_api_startup_recovers_stale_running_attempt(
     tmp_path,
     monkeypatch,
+    provisioned_owner,
 ):
     database_path = tmp_path / "research.sqlite3"
     running = prepare_running_attempt(database_path)
@@ -120,6 +121,7 @@ def test_api_startup_recovers_stale_running_attempt(
 def test_api_startup_recovery_is_idempotent(
     tmp_path,
     monkeypatch,
+    provisioned_owner,
 ):
     database_path = tmp_path / "research.sqlite3"
     running = prepare_running_attempt(database_path)
@@ -155,6 +157,7 @@ def test_api_startup_recovery_is_idempotent(
 def test_api_startup_recovers_research_jobs_before_orphan_attempts(
     tmp_path,
     monkeypatch,
+    provisioned_owner,
 ):
     calls = []
 

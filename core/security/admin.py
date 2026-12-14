@@ -2,6 +2,7 @@
 
 import argparse
 import getpass
+import sqlite3
 import sys
 import warnings
 from datetime import datetime, timezone
@@ -16,6 +17,15 @@ def main():
     parser.add_argument("action", choices=("create", "recover", "revoke", "audit"))
     action = parser.parse_args().action
     load_dotenv()
+    try:
+        _run(parser, action)
+    except (OSError, sqlite3.Error):
+        parser.error(
+            "Check private owner storage and configured breach corpus. Administration failed."
+        )
+
+
+def _run(parser, action):
     store = SecurityStore()
     if action == "audit":
         with store.transaction() as (db, _):

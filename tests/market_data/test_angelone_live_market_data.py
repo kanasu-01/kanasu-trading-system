@@ -535,6 +535,7 @@ def test_broker_login_uses_configured_retry_policy(
 
 def test_broker_login_exhausts_configured_retry_policy(
     monkeypatch,
+    provisioned_owner,
 ):
     attempts = []
     sleeps = []

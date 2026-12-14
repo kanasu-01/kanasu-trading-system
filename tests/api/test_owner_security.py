@@ -1,4 +1,5 @@
 import hashlib
+import os
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -50,7 +51,7 @@ def events(store):
         return [dict(row) for row in db.execute("SELECT * FROM events ORDER BY rowid")]
 
 
-def test_every_route_private_by_default_and_no_public_creation():
+def test_every_route_private_by_default_and_no_public_creation(provisioned_owner):
     client = browser()
     for path, methods in app.openapi()["paths"].items():
         for method in methods:
@@ -140,6 +141,10 @@ def test_password_policy_and_storage(store, tmp_path, monkeypatch):
         secrets.token_hex(7),
         " " * 15,
         "1234567890" * 2,
+        "123456789012345",
+        "6543210987654321",
+        "qwertyuiopasdfghjkl",
+        "P@ssw0rd12345678",
         "password" * 2,
         "Correct Horse Battery Staple",
         "a" * 1025,
@@ -615,6 +620,7 @@ def test_broker_scope_independence_expiry_and_no_secret_leaks(
 
 def test_digest_corpus_and_access_log_privacy(tmp_path, monkeypatch):
     import logging
+
     from core.logging.log_config import SafeAccessLog
     from core.security.passwords import _compromised
 
@@ -622,7 +628,9 @@ def test_digest_corpus_and_access_log_privacy(tmp_path, monkeypatch):
     digests = sorted(hashlib.sha1(item.encode()).hexdigest().upper() for item in values)
     path = tmp_path / "breaches"
     path.write_text(
-        "".join(entry + ":" + str(i) + "\r\n" for i, entry in enumerate(digests))
+        "".join(
+            entry + ":" + str(i) + "\r\n" for i, entry in enumerate(digests, start=1)
+        )
     )
     monkeypatch.setenv("KANASU_BREACH_FILE", str(path))
     assert all(_compromised(value) for value in values)
@@ -650,6 +658,7 @@ def test_non_private_directory_fails_closed(tmp_path):
 
 def test_provider_jwt_expiry_fails_closed(store):
     import base64
+
     from core.broker.angelone import AngelOneBroker
     from core.broker.angelone_config import AngelOneConfig
 
@@ -665,3 +674,272 @@ def test_provider_jwt_expiry_fails_closed(store):
         broker.get_live_market_data_session()
     assert broker._auth_token is broker._feed_token is None
     assert events(store)[-1]["reason"] == "expired"
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+@pytest.mark.parametrize("final_newline", [True, False])
+def test_offline_corpus_boundaries(tmp_path, monkeypatch, newline, final_newline):
+    from core.security.passwords import _compromised
+
+    path = tmp_path / "screening"
+    monkeypatch.setenv("KANASU_BREACH_FILE", str(path))
+    values = sorted(
+        (secrets.token_urlsafe() for _ in range(11)),
+        key=lambda item: hashlib.sha1(item.encode()).digest(),
+    )
+    rows = [
+        hashlib.sha1(value.encode()).hexdigest().encode() + b":12"
+        for value in values[1::2]
+    ]
+    for length in range(1, len(rows) + 1):
+        path.write_bytes(
+            newline.join(rows[:length]) + (newline if final_newline else b"")
+        )
+        for index, value in enumerate(values):
+            assert _compromised(value) == (index % 2 == 1 and index < length * 2)
+
+
+def test_corpus_invalid_revision_fails_closed(store, tmp_path, monkeypatch, caplog):
+    from core.security.passwords import validate_corpus
+
+    client = browser()
+    signin(client, store)
+    replacement = secrets.token_urlsafe()
+    payload = {
+        "current": store.password,
+        "password": replacement,
+        "confirmation": replacement,
+    }
+    path = tmp_path / "screening"
+    monkeypatch.setenv("KANASU_BREACH_FILE", str(path))
+    a, b = "0" * 40, "F" * 40
+    path.write_text(a + ":1\n" + b + ":2\n")
+    validate_corpus()
+    for invalid in (
+        "",
+        "garbage",
+        a,
+        a + ":",
+        a + ":0",
+        a + ":-1",
+        a + ":abc",
+        a + ":1:2",
+        "G" * 40 + ":1",
+        a + ":1\n\n",
+        b + ":1\n" + a + ":2",
+        a + ":1\n" + a + ":2",
+        a + ":1\n" + b + ":1\ninvalid",
+        a + ":1" * 99,
+    ):
+        path.write_text(invalid)
+        with pytest.raises(OSError):
+            validate_corpus()
+    # Failures on both a malformed and a missing configured corpus preserve
+    # the old password, sessions and restrictions. No dictionary-only fallback.
+    for name in ("screening", "absent"):
+        monkeypatch.setenv("KANASU_BREACH_FILE", str(tmp_path / name))
+        failed = client.post(PASSWORD, json=payload)
+        assert failed.status_code == 503
+        assert "no-store" in failed.headers["cache-control"]
+        assert replacement not in failed.text + caplog.text
+        with pytest.raises(OSError):
+            store.administer("recover", password=replacement, confirmation=replacement)
+        empty = SecurityStore(tmp_path / "empty")
+        with pytest.raises(OSError):
+            empty.administer("create", "tester", replacement, replacement)
+        assert not empty.path.exists()
+        assert client.get(CONFIG).status_code == 200
+        signin(browser(), store)
+    # Atomic replacement is recognized without restarting the application.
+    monkeypatch.setenv("KANASU_BREACH_FILE", str(path))
+    fresh = tmp_path / "fresh"
+    fresh.write_text(hashlib.sha1(replacement.encode()).hexdigest() + ":3\n")
+    fresh.replace(path)
+    assert client.post(PASSWORD, json=payload).status_code == 400
+    fresh.write_text(a + ":1\n")
+    fresh.replace(path)
+    assert client.post(PASSWORD, json=payload).status_code == 200
+    store.password = replacement
+    signin(client, store)
+
+
+def test_missing_or_wrong_storage_is_never_initialized_by_api(tmp_path):
+    import sqlite3
+
+    instance = security_store()
+    assert not instance.directory.exists()
+    for action in ("audit", "recover", "revoke"):
+        with pytest.raises(OSError):
+            if action == "audit":
+                with instance.transaction():
+                    pytest.fail("unexpected storage initialization")
+            elif action == "recover":
+                password = secrets.token_urlsafe()
+                instance.administer(action, password=password, confirmation=password)
+            else:
+                instance.administer(action)
+    assert browser().get(SESSION).status_code == 503
+    assert not instance.directory.exists()
+    instance.directory.mkdir(mode=0o700)
+    instance.path.touch(mode=0o600)
+    with sqlite3.connect(instance.path) as db:
+        db.execute("CREATE TABLE unrelated(id INTEGER)")
+    db.close()
+    original = instance.path.read_bytes()
+    assert browser().get(CONFIG).status_code == 503
+    assert instance.path.read_bytes() == original
+    instance.path.write_bytes(b"invalid sqlite file")
+    assert browser().get(SESSION).status_code == 503
+    assert instance.path.read_bytes() == b"invalid sqlite file"
+
+
+def test_lost_or_replaced_owner_storage_blocks_active_session(store):
+    import shutil
+
+    client = browser()
+    signin(client, store)
+    moved = store.path.rename(store.directory / "detached")
+    assert client.get(CONFIG).status_code == 503
+    assert not store.path.exists()
+    shutil.copy2(moved, store.path)
+    assert client.get(CONFIG).status_code == 503
+    moved.replace(store.path)
+    assert client.get(CONFIG).status_code == 200
+    with store.transaction() as (db, _):
+        db.execute("DELETE FROM owner")
+    assert client.get(CONFIG).status_code == 503
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits")
+def test_private_sqlite_files_and_permission_drift(store):
+    import sqlite3
+    import stat
+    from contextlib import closing
+
+    client = browser()
+    signin(client, store)
+    previous = os.umask(0)
+    try:
+        with store.transaction() as (db, _):
+            db.execute("UPDATE owner SET until=0, failures=1")
+            journal = Path(str(store.path) + "-journal")
+            assert stat.S_IMODE(journal.stat().st_mode) == 0o600
+        with closing(sqlite3.connect(store.path)) as writer:
+            assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+            writer.execute("SELECT * FROM owner").fetchall()
+            for suffix in ("-wal", "-shm"):
+                side = Path(str(store.path) + suffix)
+                assert stat.S_IMODE(side.stat().st_mode) == 0o600
+                side.chmod(0o644)
+                assert client.get(CONFIG).status_code == 503
+                side.chmod(0o600)
+                assert client.get(CONFIG).status_code == 200
+    finally:
+        os.umask(previous)
+    for path in (store.directory, store.path):
+        mode = stat.S_IMODE(path.stat().st_mode)
+        path.chmod(mode | 0o040)
+        assert client.get(CONFIG).status_code == 503
+        with pytest.raises(PermissionError):
+            SecurityStore(store.directory)
+        path.chmod(mode)
+    hard_link = store.directory / "other"
+    hard_link.hardlink_to(store.path)
+    assert client.get(CONFIG).status_code == 503
+    hard_link.unlink()
+    for suffix in ("-wal", "-shm", "-journal"):
+        side = Path(str(store.path) + suffix)
+        side.symlink_to(store.directory / "missing")
+        assert client.get(CONFIG).status_code == 503
+        side.unlink()
+    assert client.get(CONFIG).status_code == 200
+
+
+def test_provider_transport_redaction_and_order_denial(
+    store, tmp_path, monkeypatch, caplog, capsys
+):
+    from datetime import datetime, timedelta
+    from unittest.mock import Mock
+
+    import pyotp
+
+    from core.broker import market_api
+    from core.broker.angelone import AngelOneBroker
+    from core.broker.angelone_config import AngelOneConfig
+    from core.config.loaders import load_app_config
+    from core.market_data.angelone_verified_websocket import VerifiedSmartWebSocketV2
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ENABLE_LIVE_TRADING", "true")
+    assert not load_app_config().enable_live_trading
+    key, account, pin, jwt, refresh, feed = (secrets.token_urlsafe() for _ in range(6))
+    config = AngelOneConfig(
+        key, account, pin, pyotp.random_base32(), symbol_token_map={"LOCAL": "1"}
+    )
+    broker = AngelOneBroker(config, enable_historical_api=True, login_retry_attempts=1)
+    data = {"jwtToken": jwt, "refreshToken": refresh, "feedToken": feed}
+    profile = {"clientcode": account}
+    responses = []
+
+    def reply(data, status=200):
+        response = Mock(status_code=status)
+        response.json.return_value = {"status": True, "data": data}
+        return response
+
+    def request(method, url, **kwargs):
+        assert url.startswith("https://") and "?" not in url
+        assert kwargs["verify"] and not kwargs["allow_redirects"]
+        assert "/order/" not in url and "/gtt/" not in url
+        return responses.pop(0)
+
+    transport = Mock(side_effect=request)
+    monkeypatch.setattr(market_api.requests, "request", transport)
+    for field in data:
+        for invalid in ("", "  ", None):
+            responses.append(reply({**data, field: invalid}))
+            with pytest.raises(RuntimeError):
+                broker.login()
+            assert not broker.authenticated()
+    assert transport.call_count == 9  # No profile requests with invalid tokens.
+    for payload in ({"clientcode": secrets.token_urlsafe()}, {}):
+        responses.extend([reply(data), reply(payload)])
+        with pytest.raises(RuntimeError):
+            broker.login()
+        assert not broker.authenticated()
+    responses.extend([reply(data), reply(profile)])
+    assert broker.login()
+    before = transport.call_count
+    for route in broker._api._routes:
+        if route.startswith(("api.order.", "api.gtt.")):
+            with pytest.raises(PermissionError):
+                broker._api._request(route, "POST")
+    assert transport.call_count == before
+    now = datetime.now()
+
+    def candles():
+        return broker.get_historical_candles(
+            "LOCAL", "1m", now, now + timedelta(minutes=1)
+        )
+
+    responses.append(reply(pin, 403))
+    with pytest.raises(RuntimeError, match="authentication required"):
+        candles()
+    assert not broker.authenticated()
+    responses.extend(
+        [
+            reply(data),
+            reply(profile),
+            reply([["2026-01-01T09:15:00+05:30", 1, 2, 1, 2, 100]]),
+        ]
+    )
+    assert broker.login()
+    assert candles()[0].close == 2
+    assert not responses
+
+    socket = VerifiedSmartWebSocketV2(jwt, key, account, feed)
+    socket._on_ping(None, jwt.encode())
+    captured = capsys.readouterr()
+    output = captured.out + captured.err + caplog.text + str(events(store))
+    output += "".join(p.read_text() for p in tmp_path.rglob("*.log"))
+    for secret in (jwt, feed, pin, key, account, refresh, config.totp_secret):
+        assert secret not in output

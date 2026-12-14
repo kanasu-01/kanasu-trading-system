@@ -1,5 +1,6 @@
 import base64
 import json
+import math
 import time
 from datetime import datetime
 from typing import List, Optional
@@ -79,7 +80,12 @@ class AngelOneBroker(BaseBroker):
             ).execute(api.generateSession, self.config.client_id, self.config.client_pin, totp)
             if session.get("status") is False:
                 raise RuntimeError("Provider rejected login")
-            jwt_token = session["data"]["jwtToken"]
+            profile = session["data"]
+            if "clientcode" in profile and (
+                profile["clientcode"].casefold() != self.config.client_id.casefold()
+            ):
+                raise RuntimeError("Unexpected provider account")
+            jwt_token = profile["jwtToken"]
             feed_token = api.getfeedToken()
             if not all(isinstance(value, str) and value for value in (jwt_token, feed_token)):
                 raise RuntimeError("Missing provider authorization")
@@ -92,6 +98,8 @@ class AngelOneBroker(BaseBroker):
         self._auth_token = jwt_token
         self._feed_token = feed_token
         self._logged_in = True
+        if not self.authenticated():
+            raise RuntimeError("Provider authentication expired")
         return True
 
     def authenticated(self):
@@ -101,8 +109,11 @@ class AngelOneBroker(BaseBroker):
             try:
                 payload = self._auth_token.split(".")[1]
                 claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-                expired = "exp" in claims and float(claims["exp"]) <= time.time()
-            except (ValueError, TypeError, UnicodeError):
+                expired = not isinstance(claims, dict)
+                if not expired and "exp" in claims:
+                    expiry = float(claims["exp"])
+                    expired = not math.isfinite(expiry) or expiry <= time.time()
+            except (ValueError, TypeError, OverflowError):
                 expired = True
             if expired:
                 self.disconnect("expired")

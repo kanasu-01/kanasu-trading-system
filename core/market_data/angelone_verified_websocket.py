@@ -3,6 +3,10 @@ import ssl
 import websocket
 from SmartApi.smartWebSocketV2 import SmartWebSocketV2
 
+from core.logging.log_config import secure_provider_logging
+
+secure_provider_logging()
+
 
 class VerifiedSmartWebSocketV2(SmartWebSocketV2):
     """

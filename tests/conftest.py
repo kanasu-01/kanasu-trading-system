@@ -1,5 +1,7 @@
 """Never open an operator's security database or use real provider credentials."""
 
+import secrets
+
 import pytest
 
 
@@ -16,3 +18,11 @@ def isolated_security(tmp_path, monkeypatch):
         "KANASU_AUDIT_DAYS",
     ):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def provisioned_owner(isolated_security):
+    from core.security.store import security_store
+
+    password = secrets.token_urlsafe()
+    security_store().administer("create", "tester", password, password)

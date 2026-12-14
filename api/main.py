@@ -28,6 +28,7 @@ from core.research.sqlite_paper_campaign_store import (
 from core.research.sqlite_research_catalog_store import (
     SQLiteResearchCatalogStore,
 )
+from core.security.passwords import validate_corpus
 from core.security.store import security_store
 
 load_dotenv()
@@ -66,6 +67,11 @@ async def application_lifespan(_app: FastAPI):
     origin()
     store = security_store()
     store.observe_provider()
+    try:
+        await asyncio.to_thread(validate_corpus)
+    except OSError:
+        # Existing logins must keep working. Password writes fail closed.
+        logging.getLogger(__name__).critical("Local password screening unavailable")
 
     async def cleanup():
         while True:

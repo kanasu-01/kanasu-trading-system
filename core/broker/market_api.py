@@ -5,6 +5,10 @@ from urllib.parse import urljoin
 import requests
 from SmartApi import SmartConnect as SDK
 
+from core.logging.log_config import secure_provider_logging
+
+secure_provider_logging()
+
 
 class ProviderExpired(RuntimeError):
     pass
@@ -43,4 +47,21 @@ class SmartConnect(SDK):
             raise ProviderExpired("Provider authentication required")
         if result.get("status") is False:
             raise RuntimeError("Provider request rejected")
+        if route in ("api.login", "api.user.profile"):
+            data = result.get("data")
+            if result.get("status") is not True or not isinstance(data, dict):
+                raise RuntimeError("Provider authentication failed")
+            if route == "api.login":
+                # The SDK prepends "Bearer " even to an empty JWT. Validate
+                # before it builds authenticated headers or requests a profile.
+                for field in ("jwtToken", "refreshToken", "feedToken"):
+                    token = data.get(field)
+                    if (
+                        not isinstance(token, str)
+                        or not token
+                        or any(c.isspace() for c in token)
+                    ):
+                        raise RuntimeError("Invalid provider token")
+            elif not data.get("clientcode"):
+                raise RuntimeError("Invalid provider profile")
         return result
