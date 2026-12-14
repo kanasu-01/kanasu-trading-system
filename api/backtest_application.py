@@ -1,4 +1,6 @@
 from dataclasses import dataclass
+from pathlib import Path
+from uuid import UUID
 
 from pydantic import TypeAdapter
 from core.backtest.backtest_result import BacktestResult
@@ -100,9 +102,30 @@ class SuccessorBacktestApplicationContext:
             )
 
 
+def _request_evidence_id(request_id: str) -> str:
+    return f"evidence-{UUID(request_id).hex}"
+
+
+def backtest_request_status(request_id: str):
+    """Use the existing catalog, including evidence without an exact software identity."""
+    database = Path(load_app_config().research_database_path)
+    if database.is_file():
+        catalog = SQLiteResearchCatalogStore(database, read_only=True)
+        attempt = catalog.load_run_attempt(request_id)
+        if attempt:
+            return {"state": attempt.state.value, "evidence": attempt.evidence_id}
+        evidence = SQLiteResearchEvidenceStore(database, read_only=True).load(
+            _request_evidence_id(request_id)
+        )
+        if evidence:
+            return {"state": evidence.status.value, "evidence": evidence.evidence_id}
+    return None
+
+
 def _create_backtest_research_orchestrator(
     app_config: AppConfig,
     *,
+    attempt_id: str | None = None,
     software_identity_provider: SoftwareIdentityProvider | None = None,
 ) -> BacktestResearchOrchestrator:
     provider = (
@@ -113,13 +136,17 @@ def _create_backtest_research_orchestrator(
 
     return BacktestResearchOrchestrator(
         catalog_store=SQLiteResearchCatalogStore(
-            app_config.research_database_path
+            app_config.research_database_path,
+            attempt_id_factory=(lambda: attempt_id) if attempt_id else None,
         ),
         evidence_store=SQLiteResearchEvidenceStore(
             app_config.research_database_path
         ),
         artifact_store=ContentAddressedResearchArtifactStore(
             app_config.research_artifact_root
+        ),
+        evidence_id_factory=(
+            (lambda: _request_evidence_id(attempt_id)) if attempt_id else None
         ),
         software_identity_provider=provider,
         retrieve_candles=retrieve_backtest_candles,
@@ -132,6 +159,7 @@ def execute_backtest_request(
     *,
     app_config: AppConfig | None = None,
     historical_source: HistoricalSource | None = None,
+    attempt_id: str | None = None,
     software_identity_provider: SoftwareIdentityProvider | None = None,
     successor_context: (
         SuccessorBacktestApplicationContext
@@ -205,6 +233,7 @@ def execute_backtest_request(
     orchestrator = (
         _create_backtest_research_orchestrator(
             resolved_app_config,
+            attempt_id=attempt_id,
             software_identity_provider=(
                 software_identity_provider
             ),

@@ -13,6 +13,7 @@ from api.models.paper_trading_models import (
     PaperTradingStatusResponse,
     PaperTradingStopResponse,
 )
+from core.app.session_manager import provider
 from core.broker.angelone import AngelOneBroker
 from core.broker.angelone_config import AngelOneConfig
 from core.config.app_config import AppConfig
@@ -220,6 +221,8 @@ class PaperTradingApplication:
         self,
     ) -> PaperTradingStatusResponse:
         with self._lifecycle_lock:
+            if self._start_in_progress:
+                raise PaperLifecycleConflict("Paper start is in progress. Refresh status.")
             handle = self._current_handle
 
         if handle is None:
@@ -505,12 +508,7 @@ def prepare_paper_trading_request(
         AngelOneConfig.load_from_env()
     )
 
-    broker = AngelOneBroker(
-        config=angelone_config,
-        paper_mode=True,
-        enable_historical_api=False,
-    )
-    broker.login()
+    broker = provider.get_broker(angelone_config, factory=AngelOneBroker, historical=False)
 
     auth_token, feed_token = (
         broker.get_live_market_data_session()

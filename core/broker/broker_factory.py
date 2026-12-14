@@ -1,8 +1,9 @@
-from core.broker.base_broker import BaseBroker
+from core.app.session_manager import provider
 from core.broker.angelone import AngelOneBroker
 from core.broker.angelone_config import (
     AngelOneConfig,
 )
+from core.broker.base_broker import BaseBroker
 
 
 def create_angelone_broker(
@@ -12,12 +13,10 @@ def create_angelone_broker(
 
     config = AngelOneConfig.load_from_env()
 
-    broker = AngelOneBroker(
-        config=config,
-        paper_mode=paper_mode,
-        enable_historical_api=enable_historical_api,
+    if not paper_mode:
+        raise ValueError("Live trading is disabled.")
+    broker = provider.get_broker(
+        config, factory=AngelOneBroker, historical=enable_historical_api
     )
-
-    broker.login()
 
     return broker

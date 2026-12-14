@@ -33,7 +33,9 @@ class BrokerExecutionEngine:
     ):
         self.strategy = strategy
         self.broker = broker
-        self.enable_live_trading = enable_live_trading
+        if enable_live_trading:
+            raise ValueError("Live trading is disabled in MVP v1")
+        self.enable_live_trading = False
 
         self.risk_manager = RiskManager(
             account_capital=account_capital,

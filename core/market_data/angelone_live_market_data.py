@@ -5,6 +5,7 @@ from typing import Any
 
 import pytz
 
+from core.app.session_manager import provider
 from core.broker.angelone_config import AngelOneConfig
 from core.market_data.angelone_verified_websocket import (
     VerifiedSmartWebSocketV2,
@@ -81,6 +82,8 @@ class AngelOneLiveMarketDataAdapter:
         self._disconnect_notified = False
         self._callback_failure: Exception | None = None
         self.logger = get_logger(__name__)
+        self.connected = False
+        self._managed = provider.bind(self)
 
     def connect(self) -> None:
         """
@@ -97,6 +100,8 @@ class AngelOneLiveMarketDataAdapter:
         self._disconnect_notified = False
         self._callback_failure = None
 
+        if self._managed:
+            self.auth_token, self.feed_token = provider.tokens()
         socket = self._websocket_factory(
             self.auth_token,
             self.config.api_key,
@@ -118,6 +123,7 @@ class AngelOneLiveMarketDataAdapter:
             socket.connect()
         except Exception:
             if self._socket is socket:
+                self.connected = False
                 self._socket = None
 
             self._notify_disconnect()
@@ -126,6 +132,7 @@ class AngelOneLiveMarketDataAdapter:
 
         if self._callback_failure is not None:
             if self._socket is socket:
+                self.connected = False
                 self._socket = None
 
             self._notify_disconnect()
@@ -140,6 +147,7 @@ class AngelOneLiveMarketDataAdapter:
 
         # Detach before closing so any asynchronous close callback from this
         # socket is recognized as stale.
+        self.connected = False
         self._socket = None
         self._disconnect_notified = True
 
@@ -232,6 +240,7 @@ class AngelOneLiveMarketDataAdapter:
         if self._socket is not socket:
             return
 
+        self.connected = True
         socket.subscribe(
             _CORRELATION_ID,
             _QUOTE_MODE,
@@ -254,9 +263,11 @@ class AngelOneLiveMarketDataAdapter:
 
         try:
             update = self.normalize_message(message)
+            if self._managed:
+                provider.received(update.timestamp)
             self.on_update(update)
         except Exception as exc:
-            self.logger.exception(
+            self.logger.error(
                 f"AngelOne live market-data callback failed | "
                 f"Symbol={self.symbol}"
             )
@@ -275,6 +286,7 @@ class AngelOneLiveMarketDataAdapter:
             self._callback_failure = failure
 
         if self._socket is socket:
+            self.connected = False
             self._socket = None
 
         self._notify_disconnect()
@@ -282,7 +294,7 @@ class AngelOneLiveMarketDataAdapter:
         try:
             socket.close_connection()
         except Exception:
-            self.logger.exception(
+            self.logger.error(
                 f"AngelOne live market-data socket close failed after "
                 f"fatal callback | Symbol={self.symbol}"
             )
@@ -308,11 +320,14 @@ class AngelOneLiveMarketDataAdapter:
 
         # Detach immediately. No update from this failed connection epoch may
         # reach the downstream candle pipeline after an error.
+        self.connected = False
         self._socket = None
 
+        if self._managed and getattr(error, "status_code", None) in (401, 403):
+            provider.expired(self.auth_token)
         self.logger.error(
             f"AngelOne live market-data socket error | "
-            f"Symbol={self.symbol} | Error={error}"
+            f"Symbol={self.symbol}"
         )
 
         self._notify_disconnect()
@@ -325,6 +340,7 @@ class AngelOneLiveMarketDataAdapter:
         if self._socket is not socket:
             return
 
+        self.connected = False
         self._socket = None
 
         self.logger.info(

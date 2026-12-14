@@ -102,6 +102,9 @@ async def get_paper_trading_status():
         return await run_in_threadpool(
             paper_trading_application.status
         )
+    except PaperLifecycleConflict:
+        return _error_response(status_code=409, code="in_progress",
+                               message="Starting Paper Trading. Refresh status before continuing.")
     except Exception:
         logger.exception(
             "Paper trading API status failed"

@@ -48,3 +48,7 @@ build/
 # Coverage reports (future)
 htmlcov/
 .coverage
+# Private security state, local TLS material and server credentials
+*.sqlite3*
+*.pem
+*.key

@@ -1,23 +1,27 @@
 import os
 from dataclasses import dataclass
-from typing import Optional, Dict
+from typing import Dict
 
-@dataclass
+
+@dataclass(repr=False)
 class AngelOneConfig:
     api_key: str
     client_id: str
     client_pin: str
     totp_secret: str | None = None
-    
+
     # --- REQUIRED for historical API ---
     exchange: str = "NSE"
     symbol_token_map: Dict[str, str] | None = None
-    
+
     @classmethod
     def load_from_env(cls) -> "AngelOneConfig":
         """
         Load AngelOne credentials from environment variables.
         """
+        from core.security.store import security_store
+
+        security_store().observe_provider()
         return cls(
             api_key=os.environ["ANGELONE_API_KEY"],
             client_id=os.environ["ANGELONE_CLIENT_ID"],
@@ -27,5 +31,5 @@ class AngelOneConfig:
             symbol_token_map={
                 # TEMP: hardcoded for now (we will improve later)
                 "RELIANCE": "2885",
-                },
-            )
+            },
+        )

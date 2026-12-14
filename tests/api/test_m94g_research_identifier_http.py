@@ -269,7 +269,24 @@ class _AsgiResponse:
         )
 
 
+@pytest.fixture
+def owner_headers(tmp_path, monkeypatch):
+    import secrets
+    from core.security.store import security_store
+    from api.security import COOKIE
+
+    monkeypatch.setenv("KANASU_SECURITY_DIR", str(tmp_path / "security"))
+    monkeypatch.setenv("KANASU_ORIGIN", "https://testserver")
+    store = security_store()
+    password = secrets.token_urlsafe(32)
+    store.administer("create", "owner", password, password)
+    token, _ = store.login("owner", password)
+    return [(b"host", b"testserver"), (b"origin", b"https://testserver"),
+            (b"x-kanasu", b"1"), (b"cookie", f"{COOKIE}={token}".encode())]
+
+
 async def _asgi_request(
+    owner_headers,
     method,
     path,
 ):
@@ -283,12 +300,12 @@ async def _asgi_request(
         },
         "http_version": "1.1",
         "method": method,
-        "scheme": "http",
+        "scheme": "https",
         "path": unquote(parsed.path),
         "raw_path": parsed.path.encode("ascii"),
         "query_string": parsed.query.encode("ascii"),
         "root_path": "",
-        "headers": [],
+        "headers": owner_headers,
         "client": ("127.0.0.1", 12345),
         "server": ("testserver", 80),
     }
@@ -375,11 +392,13 @@ async def _asgi_request(
     ),
 )
 def test_real_asgi_whitespace_identifier_returns_422(
+    owner_headers,
     method,
     path,
 ):
     result = asyncio.run(
         _asgi_request(
+            owner_headers,
             method,
             path,
         )
@@ -391,6 +410,7 @@ def test_real_asgi_whitespace_identifier_returns_422(
         "message": "Research identifier was invalid",
     }
 def test_m94g4_real_asgi_research_workflow_persists_to_sqlite(
+    owner_headers,
     tmp_path,
     monkeypatch,
 ):
@@ -463,14 +483,14 @@ def test_m94g4_real_asgi_research_workflow_persists_to_sqlite(
             },
             "http_version": "1.1",
             "method": method,
-            "scheme": "http",
+            "scheme": "https",
             "path": unquote(parsed.path),
             "raw_path": parsed.path.encode("ascii"),
             "query_string": parsed.query.encode(
                 "ascii"
             ),
             "root_path": "",
-            "headers": headers,
+            "headers": owner_headers + headers,
             "client": ("127.0.0.1", 12345),
             "server": ("testserver", 80),
         }

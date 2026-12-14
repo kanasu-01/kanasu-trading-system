@@ -12,8 +12,262 @@ body {
   background-color: #020817;
   color: white;
 
-  font-family:
-    Inter,
-    system-ui,
-    sans-serif;
+  font-family: Inter, system-ui, sans-serif;
+}
+:root {
+  color-scheme: dark;
+  --accent: #63dcbd;
+  --action: #73e5c7;
+  --on-action: #04251e;
+  --muted: #a4b3c9;
+  --line: #29364b;
+  --surface: #101a2d;
+  --ink: #f1f5f9;
+  --base: #070f20;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --base: #f4f7fb;
+  --surface: white;
+  --line: #d3dee8;
+  --muted: #53657a;
+  --ink: #112134;
+  --accent: #007563;
+  --action: #08695b;
+  --on-action: white;
+  --color-slate-950: var(--base);
+  --color-slate-900: white;
+  --color-slate-800: #d2dce7;
+  --color-slate-700: #bdcbdc;
+  --color-slate-400: #53657a;
+  --color-slate-300: #334155;
+  --color-slate-200: #172e44;
+  --color-slate-100: #0f172a;
+  --color-red-300: #9f1239;
+  --color-emerald-400: #047857;
+  --color-sky-400: #0369a1;
+}
+body {
+  background: var(--base);
+  color: var(--ink);
+}
+button,
+select {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.topbar,
+.actions,
+.topbar nav,
+.brand,
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.topbar {
+  padding: 0.9rem clamp(1rem, 3vw, 3rem);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 0.9rem;
+  justify-content: space-between;
+}
+.brand {
+  font-weight: 750;
+  font-size: 1.25rem;
+  letter-spacing: -0.04em;
+}
+.brand svg,
+.welcome svg,
+.eyebrow {
+  color: var(--accent);
+}
+.topbar nav a,
+.topbar .actions a {
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.45rem;
+  color: var(--muted);
+}
+.topbar nav a:hover,
+.topbar a.active:not(.brand) {
+  background: var(--base);
+  color: var(--accent);
+}
+.actions button,
+.topbar select,
+.notice button,
+button.primary {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 0.55rem 0.9rem;
+  border-radius: 0.55rem;
+  font-weight: 550;
+  font-size: 0.9rem;
+}
+button.primary {
+  background: var(--action);
+  border-color: var(--action);
+  color: var(--on-action);
+}
+.actions button:hover,
+.notice button:hover {
+  border-color: var(--accent);
+}
+.notice {
+  padding: 0.5rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.notice button {
+  padding: 0.25rem 0.6rem;
+}
+.welcome,
+.account {
+  margin: auto;
+  max-width: 62rem;
+  padding: clamp(2rem, 8vh, 6rem) 1.25rem 3rem;
+}
+.welcome h1,
+.account h1 {
+  font-size: clamp(1.9rem, 4vw, 2.8rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  margin: 0.5rem 0;
+}
+.welcome h2,
+.account h2,
+dialog h2 {
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.welcome h2 {
+  margin: 1.4rem 0 0.25rem;
+}
+.welcome p:not(.eyebrow),
+.account p,
+dialog p {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  font-size: 0.75rem;
+  font-weight: bold;
+}
+.welcome a,
+.account section,
+dialog {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: clamp(1.1rem, 3vw, 1.7rem);
+}
+.welcome a:hover {
+  border-color: var(--accent);
+}
+dialog {
+  margin: auto;
+  width: min(26rem, 94vw);
+  max-height: 92dvh;
+  box-shadow: 0 16px 72px #0003;
+}
+dialog::backdrop {
+  background: #031023a8;
+  backdrop-filter: blur(4px);
+}
+dialog p,
+.account p {
+  margin: 0.7rem 0 1rem;
+  font-size: 0.935rem;
+}
+dialog .actions {
+  justify-content: flex-end;
+}
+.secure-form {
+  display: grid;
+  gap: 1rem;
+  max-width: 28rem;
+  font-size: 0.92rem;
+}
+.secure-form input:not([hidden]) {
+  display: block;
+  width: 100%;
+  padding: 0.65rem 2.8rem 0.65rem 0.75rem;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font-size: 1rem;
+  margin-top: 0.35rem;
+}
+.account {
+  max-width: 48rem;
+  padding-top: 2rem;
+}
+.account section {
+  margin: 1rem 0;
+}
+.account dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.7rem;
+  margin: 1.5rem 0;
+}
+.account dt {
+  color: var(--muted);
+}
+.account dd {
+  overflow-wrap: anywhere;
+}
+dialog p[role="alert"],
+.account p[role="alert"] {
+  color: var(--color-red-300);
+}
+[data-slot="select-content"] {
+  background: var(--surface);
+  color: var(--ink);
+}
+@media (max-width: 950px) {
+  .topbar nav {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: space-between;
+    white-space: nowrap;
+    gap: 0.15rem;
+  }
+  .topbar nav a {
+    padding: 0.55rem 0.22rem;
+    font-size: 0.8rem;
+  }
+  .topbar {
+    padding: 0.65rem;
+  }
+  .topbar .actions {
+    gap: 0.25rem;
+  }
+  .topbar select,
+  .topbar button,
+  .topbar .actions a {
+    font-size: 0.83rem;
+    padding: 0.45rem;
+  }
+  .account dl {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+  .account dd {
+    margin-bottom: 0.65rem;
+  }
 }

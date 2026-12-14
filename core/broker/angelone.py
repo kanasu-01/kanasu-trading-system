@@ -1,22 +1,26 @@
-from typing import Optional, List
+import base64
+import json
+import time
 from datetime import datetime
-import pytz
+from typing import List, Optional
+
 import pyotp
+import pytz
 
-from SmartApi import SmartConnect
-
+from core.broker.angelone_config import AngelOneConfig
 from core.broker.base_broker import BaseBroker
+from core.broker.market_api import ProviderExpired, SmartConnect
+from core.entities.candle import Candle
 from core.execution.order import Order
 from core.execution.order_response import OrderResponse, OrderStatus
-from core.broker.angelone_config import AngelOneConfig
-from core.entities.candle import Candle
 from core.logging.logger import get_logger
-from core.utils.retry import RetryPolicy
 from core.market_data.historical_coverage import TimeRange
 from core.market_data.provider_instrument_binding import (
     ProviderInstrumentBinding,
     resolve_provider_bindings,
 )
+from core.security.store import security_store
+from core.utils.retry import RetryPolicy
 
 
 class AngelOneBroker(BaseBroker):
@@ -63,69 +67,57 @@ class AngelOneBroker(BaseBroker):
             - paper_mode affects ONLY order execution
         """
 
-        self._api = SmartConnect(api_key=self.config.api_key)
-
-        if not self.config.totp_secret:
-            raise RuntimeError("TOTP secret not configured for AngelOne login")
-
-        totp = pyotp.TOTP(self.config.totp_secret).now()
-
-        retry_policy = RetryPolicy(
-            max_retries=self.login_retry_attempts,
-            delay_seconds=self.login_retry_delay_seconds,
-        )
-
+        self.disconnect()
         try:
-            session = retry_policy.execute(
-                self._api.generateSession,
-                self.config.client_id,
-                self.config.client_pin,
-                totp,
+            api = SmartConnect(api_key=self.config.api_key)
+            if not self.config.totp_secret:
+                raise RuntimeError("Missing provider configuration")
+            totp = pyotp.TOTP(self.config.totp_secret).now()
+            session = RetryPolicy(
+                max_retries=self.login_retry_attempts,
+                delay_seconds=self.login_retry_delay_seconds,
+            ).execute(api.generateSession, self.config.client_id, self.config.client_pin, totp)
+            if session.get("status") is False:
+                raise RuntimeError("Provider rejected login")
+            jwt_token = session["data"]["jwtToken"]
+            feed_token = api.getfeedToken()
+            if not all(isinstance(value, str) and value for value in (jwt_token, feed_token)):
+                raise RuntimeError("Missing provider authorization")
+        except Exception:
+            self.disconnect("failed")
+            raise RuntimeError("AngelOne login request failed") from ConnectionError(
+                "Provider authentication unavailable"
             )
-        except Exception as e:
-            self.logger.exception(
-                "AngelOne login request failed"
-            )
-            raise RuntimeError(
-                "AngelOne login request failed"
-            ) from e
-
-        if not isinstance(session, dict):
-            raise RuntimeError("AngelOne login failed: invalid session response")
-        self.logger.info(
-            f"AngelOne login successful | " f"Session keys={list(session.keys())}"
-        )
-
-        ##print(self.config.client_id, self.config.client_pin, totp, self.config.api_key,self._api,session.jwtToken)
-
-        if "data" not in session or not isinstance(session["data"], dict):
-            raise RuntimeError("AngelOne login failed: data block missing")
-
-        jwt_token = session["data"].get("jwtToken")
-        if not isinstance(jwt_token, str) or not jwt_token:
-            raise RuntimeError("AngelOne login failed: jwtToken missing")
-
-        try:
-            feed_token = self._api.getfeedToken()
-        except Exception as e:
-            raise RuntimeError(
-                "AngelOne login failed: feed token unavailable"
-            ) from e
-
-        if not isinstance(feed_token, str) or not feed_token:
-            raise RuntimeError(
-                "AngelOne login failed: feed token unavailable"
-            )
-
+        self._api = api
         self._auth_token = jwt_token
         self._feed_token = feed_token
         self._logged_in = True
         return True
 
+    def authenticated(self):
+        # A JWT exp claim can shorten local validity, never grant access.
+        # SmartAPI remains authoritative for revocation and opaque tokens.
+        if self._logged_in and self._auth_token and self._auth_token.count(".") == 2:
+            try:
+                payload = self._auth_token.split(".")[1]
+                claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+                expired = "exp" in claims and float(claims["exp"]) <= time.time()
+            except (ValueError, TypeError, UnicodeError):
+                expired = True
+            if expired:
+                self.disconnect("expired")
+        return self._logged_in
+
+    def disconnect(self, failure=None):
+        self._logged_in = False
+        self._api = self._auth_token = self._feed_token = None
+        if failure:
+            security_store().event("broker_authentication", failure)
+
     def get_live_market_data_session(self) -> tuple[str, str]:
         """Return authenticated material required by SmartWebSocketV2."""
         if (
-            not self._logged_in
+            not self.authenticated()
             or self._auth_token is None
             or self._feed_token is None
         ):
@@ -229,7 +221,7 @@ class AngelOneBroker(BaseBroker):
                 "Enable via enable_historical_api=True"
             )
 
-        if not self._logged_in or self._api is None:
+        if not self.authenticated() or self._api is None:
             raise RuntimeError("AngelOne broker not logged in")
 
         # ---- AngelOne timeframe mapping ----
@@ -326,16 +318,18 @@ class AngelOneBroker(BaseBroker):
                 }
             )
 
-        except Exception as e:
+        except ProviderExpired:
+            self.disconnect("expired")
+            raise RuntimeError("Provider authentication required") from None
+        except Exception:
+            self.logger.error("AngelOne historical fetch failed")
+            raise RuntimeError("AngelOne historical data request failed") from None
 
-            self.logger.exception(
-                f"AngelOne historical fetch failed | "
-                f"Symbol={symbol} | "
-                f"Timeframe={timeframe}"
-            )
-
-            raise RuntimeError("AngelOne historical data request failed") from e
-
+        if isinstance(response, dict) and response.get("errorcode") in {
+            "AG8001", "AG8002", "AG8003", "AB1010"
+        }:
+            self.disconnect("expired")
+            raise RuntimeError("Provider authentication required")
         if not isinstance(response, dict):
             raise RuntimeError("Invalid historical data response from AngelOne")
 

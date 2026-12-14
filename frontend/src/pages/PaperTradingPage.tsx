@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { SessionContext } from "@/auth/session";
 import { useEffect, useState } from "react";
 
 import { ApiRequestError } from "@/api/apiClient";
@@ -179,6 +181,10 @@ function AccountMetrics({
 }
 
 export function PaperTradingPage() {
+  const auth = useContext(SessionContext);
+  const [saved] = useState(() => auth?.forms.paper?.values ?? {});
+  const [uncertain, setUncertain] = useState(false);
+
   const [
     config,
     setConfig,
@@ -243,6 +249,11 @@ export function PaperTradingPage() {
   const snapshot =
     statusResponse?.snapshot ?? null;
 
+  function edit(name: string, value: string, apply: (v: string) => void) {
+    auth?.edit("paper", {selectedSymbol, selectedStrategy, [name]: value});
+    apply(value);
+  }
+
   useEffect(() => {
     let cancelled = false;
 
@@ -258,11 +269,13 @@ export function PaperTradingPage() {
         setConfig(configResult);
 
         setSelectedStrategy(
+          configResult.strategies.some(item => item.id === saved.selectedStrategy) ? saved.selectedStrategy :
           configResult.strategies[0]?.id ??
             "",
         );
 
         setSelectedSymbol(
+          configResult.symbols.some(item => item.symbol === saved.selectedSymbol) ? saved.selectedSymbol :
           configResult.symbols[0]?.symbol ??
             "",
         );
@@ -305,7 +318,7 @@ export function PaperTradingPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [saved]);
 
   useEffect(() => {
     if (!isActive) {
@@ -334,6 +347,7 @@ export function PaperTradingPage() {
         }
 
         setStatusResponse(status);
+      setUncertain(false);
         setRefreshError(null);
 
         if (status.active) {
@@ -375,6 +389,7 @@ export function PaperTradingPage() {
         await getPaperTradingStatus();
 
       setStatusResponse(status);
+      setUncertain(false);
     } catch (error) {
       setRefreshError(
         errorMessage(
@@ -412,6 +427,7 @@ export function PaperTradingPage() {
           strategy_id: selectedStrategy,
         });
     } catch (error) {
+      if (error instanceof ApiRequestError) setUncertain(true);
       setActionError(
         errorMessage(
           error,
@@ -428,6 +444,7 @@ export function PaperTradingPage() {
         await getPaperTradingStatus();
 
       setStatusResponse(status);
+      setUncertain(false);
     } catch (error) {
       setStatusResponse(
         statusFromSnapshot(startSnapshot),
@@ -455,6 +472,7 @@ export function PaperTradingPage() {
       stopSnapshot =
         await stopPaperTrading();
     } catch (error) {
+      if (error instanceof ApiRequestError) setUncertain(true);
       setActionError(
         errorMessage(
           error,
@@ -471,6 +489,7 @@ export function PaperTradingPage() {
         await getPaperTradingStatus();
 
       setStatusResponse(status);
+      setUncertain(false);
     } catch (error) {
       setStatusResponse(
         statusFromSnapshot(stopSnapshot),
@@ -514,7 +533,7 @@ export function PaperTradingPage() {
     isStopping ||
     isRefreshing;
 
-  const canStart =
+  const canStart = !uncertain &&
     statusResponse !== null &&
     !statusResponse.active &&
     Boolean(
@@ -523,7 +542,7 @@ export function PaperTradingPage() {
     ) &&
     !controlsBusy;
 
-  const canStop =
+  const canStop = !uncertain &&
     statusResponse?.active === true &&
     !controlsBusy;
 
@@ -553,9 +572,7 @@ export function PaperTradingPage() {
 
                   <Select
                     value={selectedStrategy}
-                    onValueChange={
-                      setSelectedStrategy
-                    }
+                    onValueChange={value => edit("selectedStrategy", value, setSelectedStrategy)}
                     disabled={
                       isActive ||
                       controlsBusy
@@ -593,9 +610,7 @@ export function PaperTradingPage() {
 
                   <Select
                     value={selectedSymbol}
-                    onValueChange={
-                      setSelectedSymbol
-                    }
+                    onValueChange={value => edit("selectedSymbol", value, setSelectedSymbol)}
                     disabled={
                       isActive ||
                       controlsBusy
@@ -645,6 +660,7 @@ export function PaperTradingPage() {
                 </div>
               ) : null}
 
+              {uncertain && <p role="alert">Refresh Status before another submission.</p>}
               <div className="mt-6 flex flex-wrap gap-3">
                 <Button
                   onClick={

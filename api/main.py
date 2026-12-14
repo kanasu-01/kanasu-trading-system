@@ -1,30 +1,37 @@
-from contextlib import asynccontextmanager
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from dotenv import load_dotenv
 
 from api.models.common_models import ApiErrorResponse
 from api.routes.backtest_routes import router as backtest_router
 from api.routes.paper_trading_routes import (
     router as paper_trading_router,
 )
+from api.routes.provider import router as provider_router
 from api.routes.research_routes import (
     router as research_router,
 )
+from api.routes.workspace import router as workspace_router
+from api.security import OwnerBoundary, origin
+from api.security import router as security_router
 from core.config.loaders import load_app_config
-from core.research.sqlite_research_catalog_store import (
-    SQLiteResearchCatalogStore,
-)
+from core.logging.log_config import secure_request_logging
 from core.research.sqlite_paper_campaign_store import (
     SQLitePaperCampaignStore,
 )
-
+from core.research.sqlite_research_catalog_store import (
+    SQLiteResearchCatalogStore,
+)
+from core.security.store import security_store
 
 load_dotenv()
+secure_request_logging()
 
 
 def recover_stale_research_attempts():
@@ -37,38 +44,47 @@ def recover_stale_research_attempts():
     """
 
     config = load_app_config()
-    store = SQLiteResearchCatalogStore(
-        config.research_database_path
-    )
+    store = SQLiteResearchCatalogStore(config.research_database_path)
 
     terminal_at = datetime.now(timezone.utc)
 
-    store.recover_running_research_jobs(
-        terminal_at=terminal_at
-    )
+    store.recover_running_research_jobs(terminal_at=terminal_at)
 
-    return store.recover_running_attempts(
-        terminal_at=terminal_at
-    )
-
+    return store.recover_running_attempts(terminal_at=terminal_at)
 
 
 def recover_stale_paper_campaign_sessions() -> int:
     """Mark unfinished qualified Paper sessions interrupted after restart."""
 
     config = load_app_config()
-    store = SQLitePaperCampaignStore(
-        config.research_database_path
-    )
-    return store.recover_incomplete_sessions(
-        terminal_at=datetime.now(timezone.utc)
-    )
+    store = SQLitePaperCampaignStore(config.research_database_path)
+    return store.recover_incomplete_sessions(terminal_at=datetime.now(timezone.utc))
+
 
 @asynccontextmanager
 async def application_lifespan(_app: FastAPI):
+    origin()
+    store = security_store()
+    store.observe_provider()
+
+    async def cleanup():
+        while True:
+            await asyncio.sleep(60)
+            try:
+                await asyncio.to_thread(store.check, "", required=False)
+            except Exception:
+                # Store errors are logged. Never terminate independent workers.
+                logging.getLogger(__name__).critical("Security cleanup failed")
+
     recover_stale_research_attempts()
     recover_stale_paper_campaign_sessions()
-    yield
+    task = asyncio.create_task(cleanup())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 app = FastAPI(
@@ -93,13 +109,10 @@ async def handle_request_validation_error(
     )
 
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(OwnerBoundary)
+app.include_router(security_router)
+app.include_router(provider_router)
+app.include_router(workspace_router)
 
 app.include_router(
     backtest_router,

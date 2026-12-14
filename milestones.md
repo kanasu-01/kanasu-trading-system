@@ -49,7 +49,7 @@
 | 43 | M9.8.1 | Financial accounting and replay reconciliation | Being implemented |
 | 44 | M9.8.1A | Reconcile a single historical long-cash run across execution, accounting, saved records and replay on isolated fixtures | Implemented |
 | 45 | M9.8.1B | Extend common financial records to account, evaluation, owner, revision, ordered changes, linked reversals and recoverable balances | Not implemented |
-| 46 | M9.8.2 | Authentication and application security | Not implemented |
+| 46 | M9.8.2 | Authentication and application security | Being implemented |
 | 47 | M9.8.3 | Error handling, logging, diagnostics and service status | Not implemented |
 | 48 | M9.8.4 | Reliable background activities, recovery and duplicate prevention | Not implemented |
 | 49 | M9.8.5 | Common application interface and navigation | Not implemented |
@@ -93,4 +93,4 @@ Approved planning baseline: 13 December 2026. The roadmap continues M9.8 against
 
 ### Next step
 
-M9.8.2 (Authentication and application security) is next in the roadmap, followed by M9.8.3 (Error handling, logging, diagnostics and service status).
+M9.8.2 (Authentication and application security) is being implemented, followed by M9.8.3 (Error handling, logging, diagnostics and service status).

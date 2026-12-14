@@ -40,6 +40,21 @@ export function CandleChart({ records, cursor, timezone }: Props) {
       timezone,
     );
 
+    const palette = () => {
+      const light = document.documentElement.dataset.theme === "light";
+      const grid = light ? "#e2e8f0" : "#1e293b";
+      chart.applyOptions?.({
+        layout: {
+          background: { color: light ? "#ffffff" : "#0f172a" },
+          textColor: light ? "#334155" : "#cbd5f5",
+        },
+        grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+      });
+      fastSMA.applyOptions?.({ color: light ? "#047857" : "#5dfa15" });
+    };
+    const observer = new MutationObserver(palette);
+    observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    if (document.documentElement.dataset.theme === "light") palette();
     chartRef.current = chart;
     markerRef.current = createSeriesMarkers(candleSeries, []);
     seriesRef.current = candleSeries;
@@ -47,6 +62,7 @@ export function CandleChart({ records, cursor, timezone }: Props) {
     slowSMARef.current = slowSMA;
 
     return () => {
+      observer.disconnect();
       tradeAreasRef.current = [];
       markerRef.current?.detach();
       chart.remove();

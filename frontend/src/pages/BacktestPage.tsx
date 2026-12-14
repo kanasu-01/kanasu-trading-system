@@ -1,3 +1,6 @@
+import { useActivity } from "@/auth/useActivity";
+import { useContext } from "react";
+import { SessionContext } from "@/auth/session";
 import { formatFillPrice } from "@/chart/utils/price";
 import { useEffect, useState } from "react";
 
@@ -238,6 +241,10 @@ const inputClassName =
   "h-8 w-full rounded-lg border border-slate-700 bg-transparent px-2.5 text-sm outline-none focus:border-slate-500";
 
 export function BacktestPage() {
+  const auth = useContext(SessionContext);
+  const [saved] = useState(() => auth?.forms.backtest?.values ?? {});
+  const activity = useActivity();
+
   const [
     config,
     setConfig,
@@ -282,25 +289,25 @@ export function BacktestPage() {
   ] = useState("");
 
   const [startValue, setStartValue] =
-    useState("");
+    useState(saved.startValue ?? "");
 
   const [endValue, setEndValue] =
-    useState("");
+    useState(saved.endValue ?? "");
 
   const [
     initialCapital,
     setInitialCapital,
-  ] = useState("100000");
+  ] = useState(saved.initialCapital ?? "100000");
 
   const [
     fastPeriod,
     setFastPeriod,
-  ] = useState("20");
+  ] = useState(saved.fastPeriod ?? "20");
 
   const [
     slowPeriod,
     setSlowPeriod,
-  ] = useState("50");
+  ] = useState(saved.slowPeriod ?? "50");
 
   const [
     backtestResult,
@@ -329,6 +336,11 @@ export function BacktestPage() {
   const [isRunning, setIsRunning] =
     useState(false);
 
+  function edit(name: string, value: string, apply: (v: string) => void) {
+    auth?.edit("backtest", {selectedSymbol, selectedStrategy, selectedTimeframe, selectedTimezone, startValue, endValue, initialCapital, fastPeriod, slowPeriod, [name]: value});
+    apply(value);
+  }
+
   useEffect(() => {
     async function loadConfig() {
       try {
@@ -338,18 +350,22 @@ export function BacktestPage() {
         setConfig(data);
 
         setSelectedSymbol(
+          data.symbols.some(item => item.symbol === saved.selectedSymbol) ? saved.selectedSymbol :
           data.symbols[0]?.symbol ?? "",
         );
 
         setSelectedTimeframe(
+          data.timeframes.some(item => item.id === saved.selectedTimeframe) ? saved.selectedTimeframe :
           data.timeframes[0]?.id ?? "",
         );
 
         setSelectedStrategy(
+          data.strategies.some(item => item.id === saved.selectedStrategy) ? saved.selectedStrategy :
           data.strategies[0]?.id ?? "",
         );
 
         setSelectedTimezone(
+          data.timezones.some(item => item === saved.selectedTimezone) ? saved.selectedTimezone :
           data.timezones[0] ?? "",
         );
       } catch (error) {
@@ -365,7 +381,7 @@ export function BacktestPage() {
     }
 
     void loadConfig();
-  }, []);
+  }, [saved]);
 
   async function handleRunBacktest() {
     setRunError(null);
@@ -465,6 +481,7 @@ export function BacktestPage() {
 
       setBacktestResult(result);
     } catch (error) {
+      if (error instanceof ApiRequestError) activity.verify();
       setRunError(
         errorMessage(
           error,
@@ -505,7 +522,7 @@ export function BacktestPage() {
         selectedTimezone &&
         startValue &&
         endValue,
-    ) && !isRunning && !opening;
+    ) && !isRunning && !opening && !activity.status;
 
   return (
     <AppLayout>
@@ -521,6 +538,8 @@ export function BacktestPage() {
           </div>
         </div>
 
+        {activity.status && <p role="status">{activity.status} <button onClick={activity.verify}>Check status</button></p>}
+        {activity.result && <p>{activity.result}</p>}
         <DashboardSection title="Configuration">
           <Card>
             <CardContent className="p-6">
@@ -547,9 +566,7 @@ export function BacktestPage() {
 
                   <Select
                     value={selectedSymbol}
-                    onValueChange={
-                      setSelectedSymbol
-                    }
+                    onValueChange={value => edit("selectedSymbol", value, setSelectedSymbol)}
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue />
@@ -583,9 +600,7 @@ export function BacktestPage() {
                     value={
                       selectedTimeframe
                     }
-                    onValueChange={
-                      setSelectedTimeframe
-                    }
+                    onValueChange={value => edit("selectedTimeframe", value, setSelectedTimeframe)}
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue />
@@ -621,9 +636,7 @@ export function BacktestPage() {
                     value={
                       selectedStrategy
                     }
-                    onValueChange={
-                      setSelectedStrategy
-                    }
+                    onValueChange={value => edit("selectedStrategy", value, setSelectedStrategy)}
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue />
@@ -659,9 +672,7 @@ export function BacktestPage() {
                     value={
                       selectedTimezone
                     }
-                    onValueChange={
-                      setSelectedTimezone
-                    }
+                    onValueChange={value => edit("selectedTimezone", value, setSelectedTimezone)}
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue />
@@ -699,9 +710,7 @@ export function BacktestPage() {
                     }
                     value={startValue}
                     onChange={(event) =>
-                      setStartValue(
-                        event.target.value,
-                      )
+                      edit("startValue", event.target.value, setStartValue)
                     }
                   />
                 </div>
@@ -723,9 +732,7 @@ export function BacktestPage() {
                     }
                     value={endValue}
                     onChange={(event) =>
-                      setEndValue(
-                        event.target.value,
-                      )
+                      edit("endValue", event.target.value, setEndValue)
                     }
                   />
                 </div>
@@ -749,9 +756,7 @@ export function BacktestPage() {
                     }
                     value={initialCapital}
                     onChange={(event) =>
-                      setInitialCapital(
-                        event.target.value,
-                      )
+                      edit("initialCapital", event.target.value, setInitialCapital)
                     }
                   />
                 </div>
@@ -775,9 +780,7 @@ export function BacktestPage() {
                     }
                     value={fastPeriod}
                     onChange={(event) =>
-                      setFastPeriod(
-                        event.target.value,
-                      )
+                      edit("fastPeriod", event.target.value, setFastPeriod)
                     }
                   />
                 </div>
@@ -801,9 +804,7 @@ export function BacktestPage() {
                     }
                     value={slowPeriod}
                     onChange={(event) =>
-                      setSlowPeriod(
-                        event.target.value,
-                      )
+                      edit("slowPeriod", event.target.value, setSlowPeriod)
                     }
                   />
                 </div>

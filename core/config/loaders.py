@@ -18,7 +18,7 @@ def load_app_config() -> AppConfig:
         runtime_mode=RuntimeMode(mode),
         initial_capital=float(os.getenv("INITIAL_CAPITAL", 1_000_000)),
         risk_per_trade_pct=float(os.getenv("RISK_PER_TRADE_PCT", 1.0)),
-        enable_live_trading=os.getenv("ENABLE_LIVE_TRADING", "false").lower() == "true",
+        enable_live_trading=False,  # MVP v1 is simulation-only.
         paper_data_source=PaperDataSource(
             os.getenv("PAPER_DATA_SOURCE", "MOCK").upper()
         ),

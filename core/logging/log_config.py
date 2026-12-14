@@ -28,3 +28,24 @@ def configure_logging(
     root_logger.handlers.clear()
     root_logger.addHandler(file_handler)
     root_logger.addHandler(console_handler)
+
+
+class SafeAccessLog(logging.Filter):
+    """Keep request diagnostics without recording user-controlled URLs."""
+
+    def filter(self, record):
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            _client, method, _target, version, status = record.args
+            record.args = ("-", method, "[private]", version, status)
+            return True
+        return False
+
+
+def secure_request_logging():
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, SafeAccessLog) for f in access.filters):
+        access.addFilter(SafeAccessLog())
+    # These third-party transports log request headers or raw provider
+    # responses. Our adapters report fixed errors to the application instead.
+    for name in ("SmartApi.smartConnect", "SmartApi.smartWebSocketV2", "websocket"):
+        logging.getLogger(name).disabled = True

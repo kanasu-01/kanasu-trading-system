@@ -10,6 +10,7 @@ from api.paper_trading_application import (
     PaperTradingApplication,
     paper_trading_application,
 )
+from core.app.session_manager import provider
 from core.broker.angelone import AngelOneBroker
 from core.broker.angelone_config import AngelOneConfig
 from core.config.app_config import AppConfig
@@ -141,12 +142,7 @@ def prepare_qualified_paper_trading(
             binding.provider_symbol: binding.provider_instrument_id,
         },
     )
-    broker = AngelOneBroker(
-        config=angelone_config,
-        paper_mode=True,
-        enable_historical_api=False,
-    )
-    broker.login()
+    broker = provider.get_broker(angelone_config, factory=AngelOneBroker, historical=False)
     auth_token, feed_token = broker.get_live_market_data_session()
 
     current_time = now_fn()

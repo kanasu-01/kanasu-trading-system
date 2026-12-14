@@ -70,7 +70,7 @@ def export_backtest_records(
     JSONExporter.export(
         records=[asdict(r) for r in result.bar_records],
         filepath=(
-            f"frontend/public/replay/"
+            f"outputs/replay/"
             f"{config.symbol}_"
             f"{config.timeframe}_bars.json"
         ),

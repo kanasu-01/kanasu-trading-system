@@ -1,3 +1,4 @@
+import { beginAttempt, resolveAttempt } from "@/auth/useActivity";
 import { apiRequest } from "@/api/apiClient";
 
 import type {
@@ -19,17 +20,21 @@ Promise<BacktestConfigResponse> {
 export async function runBacktest(
   payload: BacktestRunRequest,
 ): Promise<BacktestRunResponse> {
-  return apiRequest<BacktestRunResponse>(
+  const id = beginAttempt();
+  const response = await apiRequest<BacktestRunResponse>(
     "/backtest/run",
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "X-Request-ID": id,
       },
       body: JSON.stringify(payload),
     },
     "Backtest execution failed",
   );
+  resolveAttempt();
+  return response;
 }
 
 export function listSavedBacktests() {

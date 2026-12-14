@@ -1,104 +1,64 @@
-import { useNavigate } from "react-router-dom";
-
+import { Link } from "react-router-dom";
+import {
+  ArrowUpRight,
+  ChartCandlestick,
+  History,
+  Activity,
+  PieChart,
+} from "lucide-react";
 import { AppLayout } from "@/app/AppLayout";
-
-import { Card, CardContent } from "@/components/ui/card";
 
 const pages = [
   {
     title: "Backtest",
     path: "/backtest",
-    description: "Run and analyze strategy backtests",
+    icon: ChartCandlestick,
+    description:
+      "Test strategies against historical prices and review saved results.",
   },
-
   {
     title: "Replay",
     path: "/replay",
-    description: "Visualize and replay executions",
+    icon: History,
+    description: "Step through a saved Backtest, candle by candle.",
   },
-
   {
     title: "Paper Trading",
     path: "/paper",
-    description: "Monitor paper trading runtime",
+    icon: Activity,
+    description: "Monitor simulated trading sessions and positions.",
   },
-
   {
     title: "Portfolio",
     path: "/portfolio",
-    description: "Coming soon - portfolio analytics",
+    icon: PieChart,
+    description: "Portfolio analytics are coming soon.",
   },
 ];
 
 export function HomePage() {
-  const navigate = useNavigate();
-
   return (
     <AppLayout>
-      <div className="p-6">
-        <div className="mb-8">
-          <div
-            className="
-              text-3xl
-              font-bold
-              mb-2
-            "
-          >
-            Kanasu Trading System
-          </div>
-
-          <div
-            className="
-              text-slate-400
-            "
-          >
-            Quant Research & Trading Workspace
-          </div>
-        </div>
-
-        <div
-          className="
-            grid
-            grid-cols-1
-            md:grid-cols-2
-            xl:grid-cols-4
-            gap-4
-          "
-        >
-          {pages.map((page) => (
-            <Card
-              key={page.path}
-              className="
-                cursor-pointer
-                hover:border-slate-600
-                transition-colors
-              "
-              onClick={() => navigate(page.path)}
-            >
-              <CardContent className="p-5">
-                <div
-                  className="
-                    text-lg
-                    font-semibold
-                    mb-2
-                  "
-                >
-                  {page.title}
-                </div>
-
-                <div
-                  className="
-                    text-sm
-                    text-slate-400
-                  "
-                >
-                  {page.description}
-                </div>
-              </CardContent>
-            </Card>
+      <main className="welcome">
+        <p className="eyebrow">Research dashboard</p>
+        <h1>Welcome to Kanasu</h1>
+        <p>
+          Explore historical results and simulated trading. No real orders are
+          placed.
+        </p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 mt-9">
+          {pages.map(({ title, icon: Icon, path, description }) => (
+            <Link key={path} to={path}>
+              <div className="flex items-center justify-between">
+                <Icon aria-hidden />
+                <ArrowUpRight size={18} />
+              </div>
+              <h2>{title}</h2>
+              <p>{description}</p>
+            </Link>
           ))}
         </div>
-      </div>
+      </main>
     </AppLayout>
   );
 }

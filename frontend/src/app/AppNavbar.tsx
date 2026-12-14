@@ -1,72 +1,58 @@
-// frontend/src/app/AppNavbar.tsx
-
+import { useContext, useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
-
-const linkStyle = {
-  textDecoration: "none",
-  padding: "6px 12px",
-  borderRadius: 6,
-  color: "#cbd5e1",
-  fontSize: 14,
-};
+import { ChartNoAxesCombined } from "lucide-react";
+import { SessionContext } from "@/auth/session";
 
 export function AppNavbar() {
+  const auth = useContext(SessionContext);
+  const [theme, setTheme] = useState(
+    () => localStorage.getItem("kanasu.theme") || "system",
+  );
+  useEffect(() => {
+    localStorage.setItem("kanasu.theme", theme);
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const apply = () => {
+      document.documentElement.dataset.theme =
+        theme === "system" ? (media?.matches ? "dark" : "light") : theme;
+    };
+    apply();
+    media?.addEventListener("change", apply);
+    return () => media?.removeEventListener("change", apply);
+  }, [theme]);
   return (
-    <div className="flex w-full flex-wrap gap-2 md:w-auto md:justify-end">
-      <NavLink
-        to="/"
-        style={({ isActive }) => ({
-          ...linkStyle,
-
-          background: isActive ? "#1e293b" : "transparent",
-        })}
-      >
-        Home
+    <header className="topbar">
+      <NavLink to="/" className="brand">
+        <ChartNoAxesCombined aria-hidden />
+        Kanasu
       </NavLink>
-
-      <NavLink
-        to="/backtest"
-        style={({ isActive }) => ({
-          ...linkStyle,
-
-          background: isActive ? "#1e293b" : "transparent",
-        })}
-      >
-        Backtest
-      </NavLink>
-
-      <NavLink
-        to="/replay"
-        style={({ isActive }) => ({
-          ...linkStyle,
-
-          background: isActive ? "#1e293b" : "transparent",
-        })}
-      >
-        Replay
-      </NavLink>
-
-      <NavLink
-        to="/paper"
-        style={({ isActive }) => ({
-          ...linkStyle,
-
-          background: isActive ? "#1e293b" : "transparent",
-        })}
-      >
-        Paper Trading
-      </NavLink>
-
-      <NavLink
-        to="/portfolio"
-        style={({ isActive }) => ({
-          ...linkStyle,
-
-          background: isActive ? "#1e293b" : "transparent",
-        })}
-      >
-        Portfolio
-      </NavLink>
-    </div>
+      <nav aria-label="Workspaces">
+        <NavLink to="/">Dashboard</NavLink>
+        <NavLink to="/backtest">Backtest</NavLink>
+        <NavLink to="/replay">Replay</NavLink>
+        <NavLink to="/paper">Paper Trading</NavLink>
+        <NavLink to="/portfolio">Portfolio</NavLink>
+      </nav>
+      <div className="actions">
+        <select
+          aria-label="Theme"
+          value={theme}
+          onChange={(e) => setTheme(e.target.value)}
+        >
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+        {auth?.owner ? (
+          <>
+            <NavLink to="/account">Account</NavLink>
+            <button onClick={auth.logout}>Log out</button>
+          </>
+        ) : (
+          <button className="primary" onClick={auth?.login}>
+            Log in
+          </button>
+        )}
+      </div>
+    </header>
   );
 }

@@ -45,6 +45,11 @@ class VerifiedSmartWebSocketV2(SmartWebSocketV2):
                 "AngelOne verified WebSocket transport failed"
             )
 
+    def _on_error(self, wsapp, error):
+        # Keep authentication failures distinguishable without logging headers.
+        self.on_error(wsapp, error)
+        self.close_connection()
+
     def _on_close(
         self,
         wsapp,
