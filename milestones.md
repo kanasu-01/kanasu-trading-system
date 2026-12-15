@@ -48,7 +48,7 @@
 | 42 | M9.8 | Integrate the complete research workspace | Being implemented |
 | 43 | M9.8.1 | Financial accounting and replay reconciliation | Being implemented |
 | 44 | M9.8.1A | Reconcile a single historical long-cash run across execution, accounting, saved records and replay on isolated fixtures | Implemented |
-| 45 | M9.8.1B | Extend common financial records to account, evaluation, owner, revision, ordered changes, linked reversals and recoverable balances | Not implemented |
+| 45 | M9.8.1B | Extend common financial records to account, evaluation, owner, revision, ordered changes, linked reversals and recoverable balances | Being implemented |
 | 46 | M9.8.2 | Authentication and application security | Being implemented |
 | 47 | M9.8.3 | Error handling, logging, diagnostics and service status | Implemented |
 | 48 | M9.8.4 | Reliable background activities, recovery and duplicate prevention | Not implemented |
