@@ -1,4 +1,6 @@
 import { useContext, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { system } from "@/diagnostics/system";
 import { apiRequest, ApiRequestError } from "@/api/apiClient";
 import { AppLayout } from "@/app/AppLayout";
 import { Password } from "./Dialogs";
@@ -28,8 +30,9 @@ function Connection() {
         ),
       );
     } catch (err) {
-      set(undefined);
-      report((err as Error).message);
+      report(
+        (err as Error).message + " Displayed information may be outdated.",
+      );
     } finally {
       pending(false);
     }
@@ -99,6 +102,9 @@ export function Account() {
     <AppLayout>
       <main className="account">
         <h1>Account overview</h1>
+        <Link className="diagnostic-link" to={system}>
+          Settings · System &amp; Services
+        </Link>
         <section>
           <h2>{owner.username}</h2>
           <p>Simulation only · No real market orders</p>

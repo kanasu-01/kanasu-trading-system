@@ -7,6 +7,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def isolated_security(tmp_path, monkeypatch):
+    monkeypatch.setenv("KANASU_LOG_DIR", str(tmp_path / "diagnostics"))
     monkeypatch.setenv("KANASU_SECURITY_DIR", str(tmp_path / "private"))
     monkeypatch.setenv("KANASU_ORIGIN", "https://testserver")
     for name in (

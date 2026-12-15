@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from core.logging.logger import get_logger
+from core.logging.events import emit, check
 from core.market_data.historical_coverage import TimeRange
 from core.market_data.live_candle_feed import LiveCandleFeed
 from core.paper_trading.paper_trading_session import PaperTradingSession
@@ -134,6 +135,7 @@ class PreparedLivePaperRun:
     session_end: datetime
     now: Callable[[], datetime]
     clock_interval_seconds: float
+    recovery_state: Callable[[], str | None] = lambda: None
 
 
 def prepare_live_paper_trading(
@@ -182,18 +184,24 @@ def prepare_live_paper_trading(
 
     state_lock = threading.RLock()
 
+    recovery_state = None
     reconciliation_active = False
     pending_recovery_range = None
     reconciliation_generation = 0
 
+    gap = "gap-" + session.session_id
+
     def begin_reconciliation() -> None:
+        nonlocal recovery_state
         nonlocal reconciliation_active
         nonlocal pending_recovery_range
         nonlocal reconciliation_generation
 
         with state_lock:
+            emit("market_gap","ERROR",subject=gap,service="Live Market Data",transition="Unresolved")
             processor.begin_live_reconciliation()
             reconciliation_generation += 1
+            recovery_state = "Recovering"
             reconciliation_active = True
             pending_recovery_range = None
 
@@ -234,6 +242,7 @@ def prepare_live_paper_trading(
                 pending_recovery_range = recovery_range
 
     def process_reconciliation_work() -> None:
+        nonlocal recovery_state
         nonlocal reconciliation_active
         nonlocal pending_recovery_range
 
@@ -247,6 +256,7 @@ def prepare_live_paper_trading(
             recovery_range = pending_recovery_range
             recovery_generation = reconciliation_generation
 
+        check(gap,"Live Market Data")
         recovery_start, recovery_end = recovery_range
 
         try:
@@ -281,6 +291,8 @@ def prepare_live_paper_trading(
 
                 pending_recovery_range = None
                 reconciliation_active = False
+                recovery_state = None
+                check(gap,"Live Market Data",True)
 
         except Exception:
             with state_lock:
@@ -294,12 +306,14 @@ def prepare_live_paper_trading(
 
                 pending_recovery_range = None
 
+                recovery_state = "Degraded"
                 open_position = (
                     processor.execution_engine.get_runtime_position(
                         dataset_context.symbol
                     )
                 )
 
+            check(gap,"Live Market Data",False)
             if open_position is None:
                 raise
 
@@ -322,6 +336,7 @@ def prepare_live_paper_trading(
     return PreparedLivePaperRun(
         session=session,
         runtime=supervisor,
+        recovery_state=lambda: recovery_state,
         state_lock=state_lock,
         session_end=session_end,
         now=now,

@@ -1,9 +1,11 @@
 import { useContext, useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { ChartNoAxesCombined } from "lucide-react";
+import { System, system } from "@/diagnostics/system";
 import { SessionContext } from "@/auth/session";
 
 export function AppNavbar() {
+  const { state } = useContext(System);
   const auth = useContext(SessionContext);
   const [theme, setTheme] = useState(
     () => localStorage.getItem("kanasu.theme") || "system",
@@ -44,6 +46,16 @@ export function AppNavbar() {
         </select>
         {auth?.owner ? (
           <>
+            <NavLink
+              to={system}
+              title="Settings · System & Services"
+              aria-label={"Service status · " + state}
+              className="condition"
+              data-state={state}
+            >
+              <span className="service-label">Services · </span>
+              {state}
+            </NavLink>
             <NavLink to="/account">Account</NavLink>
             <button onClick={auth.logout}>Log out</button>
           </>

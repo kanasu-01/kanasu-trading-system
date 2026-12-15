@@ -1,4 +1,5 @@
-import { useSearchParams } from "react-router-dom";
+import { logs } from "@/diagnostics/system";
+import { Link, useSearchParams } from "react-router-dom";
 import { CandleChart } from "../components/CandleChart";
 import { DecisionBox } from "../components/DecisionBox";
 import { SavedBacktests } from "../components/SavedBacktests";
@@ -28,6 +29,7 @@ function Playback({ evidence }: { evidence: string }) {
     isPlaying,
     error,
     runId,
+    attempt,
     symbol,
     timeframe,
     timezone,
@@ -57,6 +59,7 @@ function Playback({ evidence }: { evidence: string }) {
   return (
     <>
       <div className="break-all text-sm text-slate-400">
+        {attempt && <Link className="diagnostic-link" to={logs+"?activity="+encodeURIComponent(attempt)}>Activity diagnostics</Link>}
         {symbol} · {timeframe} · {bar.strategy} · Run {runId} · Evidence{" "}
         {status} · {evidence}
       </div>

@@ -8,6 +8,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from api.diagnostics import RequestDiagnostics, router as diagnostics_router
+from core.logging.events import emit
 from api.models.common_models import ApiErrorResponse
 from api.routes.backtest_routes import router as backtest_router
 from api.routes.paper_trading_routes import (
@@ -21,7 +23,7 @@ from api.routes.workspace import router as workspace_router
 from api.security import OwnerBoundary, origin
 from api.security import router as security_router
 from core.config.loaders import load_app_config
-from core.logging.log_config import secure_request_logging
+from core.logging.log_config import configure_logging, secure_request_logging
 from core.research.sqlite_paper_campaign_store import (
     SQLitePaperCampaignStore,
 )
@@ -49,7 +51,9 @@ def recover_stale_research_attempts():
 
     terminal_at = datetime.now(timezone.utc)
 
-    store.recover_running_research_jobs(terminal_at=terminal_at)
+    jobs = store.recover_running_research_jobs(terminal_at=terminal_at)
+    if jobs:
+        emit("interrupted", "ERROR", service="Backtesting", environment="Backtesting")
 
     return store.recover_running_attempts(terminal_at=terminal_at)
 
@@ -64,6 +68,16 @@ def recover_stale_paper_campaign_sessions() -> int:
 
 @asynccontextmanager
 async def application_lifespan(_app: FastAPI):
+    log = configure_logging()
+    try:
+        async with application_workers():
+            yield
+    finally:
+        await asyncio.to_thread(log.stop)
+
+
+@asynccontextmanager
+async def application_workers():
     origin()
     store = security_store()
     store.observe_provider()
@@ -82,8 +96,15 @@ async def application_lifespan(_app: FastAPI):
                 # Store errors are logged. Never terminate independent workers.
                 logging.getLogger(__name__).critical("Security cleanup failed")
 
-    recover_stale_research_attempts()
-    recover_stale_paper_campaign_sessions()
+    if recover_stale_research_attempts():
+        emit("interrupted", "ERROR", service="Backtesting", environment="Backtesting")
+    if recover_stale_paper_campaign_sessions():
+        emit(
+            "interrupted",
+            "CRITICAL",
+            service="Paper Trading",
+            environment="Paper Trading",
+        )
     task = asyncio.create_task(cleanup())
     try:
         yield
@@ -115,7 +136,9 @@ async def handle_request_validation_error(
     )
 
 
+app.add_middleware(RequestDiagnostics)
 app.add_middleware(OwnerBoundary)
+app.include_router(diagnostics_router)
 app.include_router(security_router)
 app.include_router(provider_router)
 app.include_router(workspace_router)

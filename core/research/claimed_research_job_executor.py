@@ -13,6 +13,7 @@ invented here.
 """
 
 from collections.abc import Callable
+from core.logging.events import monitored, context
 from datetime import datetime, timezone
 
 from core.market_data.historical_retrieval import (
@@ -445,6 +446,7 @@ class ClaimedResearchJobExecutor:
             source[0],
         )
 
+    @monitored("Backtesting","Backtesting")
     def execute(
         self,
         claimed_job: ResearchJob,
@@ -457,6 +459,7 @@ class ClaimedResearchJobExecutor:
         lifecycle-coherence failure is not swallowed.
         """
 
+        context.set(context.get() | dict(activity=claimed_job.job_id))
         job = self._load_running_job(
             claimed_job
         )
@@ -468,6 +471,11 @@ class ClaimedResearchJobExecutor:
             job.trial_id
         )
 
+        context.set(context.get() | {
+            "strategy": plan.strategy_procedure_id,
+            "revision": plan.study_revision_id,
+            "instrument": plan.instrument_id,
+        })
         try:
             inputs = self._resolve_inputs(
                 plan

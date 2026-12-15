@@ -1,4 +1,6 @@
 import threading
+from contextvars import copy_context
+from core.logging.events import context, emit
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -121,8 +123,8 @@ class PaperTradingApplication:
             )
 
             worker = threading.Thread(
-                target=self._run_worker,
-                args=(handle,),
+                target=copy_context().run,
+                args=(self._run_worker,handle),
                 name="kanasu-paper-application-worker",
                 daemon=False,
             )
@@ -192,8 +194,8 @@ class PaperTradingApplication:
                 terminal_callback=terminal_callback,
             )
             worker = threading.Thread(
-                target=self._run_worker,
-                args=(handle,),
+                target=copy_context().run,
+                args=(self._run_worker,handle),
                 name="kanasu-paper-application-worker",
                 daemon=False,
             )
@@ -216,6 +218,13 @@ class PaperTradingApplication:
             with self._lifecycle_lock:
                 self._start_in_progress = False
             raise
+
+    def recovery_state(self, session_id):
+        with self._lifecycle_lock:
+            handle = self._current_handle
+            if handle is None or handle.prepared.session.session_id != session_id:
+                return "Unknown"
+            return handle.prepared.recovery_state()
 
     def status(
         self,
@@ -345,6 +354,13 @@ class PaperTradingApplication:
         self,
         handle: PaperApplicationHandle,
     ) -> None:
+        session = handle.prepared.session
+        context.set(context.get() | {
+            "activity": session.session_id,
+            "service": "Paper Trading",
+            "environment": "Paper Trading",
+            "instrument": session.symbol,
+        })
         failure = None
 
         try:
@@ -366,6 +382,7 @@ class PaperTradingApplication:
                             terminal_snapshot
                         )
                     except Exception as exc:
+                        emit("persistence_failed","CRITICAL")
                         handle.terminal_callback_failure = exc
 
                 handle.completed.set()

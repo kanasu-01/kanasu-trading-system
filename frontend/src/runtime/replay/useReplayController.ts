@@ -44,6 +44,7 @@ export function useReplayController(evidenceId: string) {
     // All downstream panels, overlays and tooltips receive only this prefix.
     records: bars.slice(0, cursor + 1),
     runId: result?.run_id,
+    attempt: result?.attempt_id,
     symbol: result?.symbol,
     timeframe: result?.timeframe,
     timezone: result?.timezone,

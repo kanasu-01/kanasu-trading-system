@@ -240,6 +240,9 @@ class AngelOneLiveMarketDataAdapter:
         if self._socket is not socket:
             return
 
+        if self._managed:
+            # A fresh tick on the previous connection does not verify this one.
+            provider.received(None)
         self.connected = True
         socket.subscribe(
             _CORRELATION_ID,
@@ -263,9 +266,9 @@ class AngelOneLiveMarketDataAdapter:
 
         try:
             update = self.normalize_message(message)
+            self.on_update(update)
             if self._managed:
                 provider.received(update.timestamp)
-            self.on_update(update)
         except Exception as exc:
             self.logger.error(
                 f"AngelOne live market-data callback failed | "

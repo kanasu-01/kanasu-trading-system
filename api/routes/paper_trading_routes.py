@@ -1,4 +1,5 @@
 import logging
+from core.logging.events import context
 
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
@@ -67,11 +68,16 @@ async def get_paper_trading_config(
 async def start_paper_trading(
     request: PaperTradingStartRequest,
 ):
+    if context.get():
+        context.set(context.get() | dict(strategy=request.strategy_id, instrument=request.symbol))
     try:
-        return await run_in_threadpool(
+        result = await run_in_threadpool(
             paper_trading_application.start,
             request,
         )
+        if context.get() and getattr(result,"session_id",None):
+            context.set(context.get() | dict(activity=result.session_id))
+        return result
     except PaperLifecycleConflict:
         return _error_response(
             status_code=409,

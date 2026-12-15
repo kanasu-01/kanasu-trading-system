@@ -1,5 +1,7 @@
 from collections.abc import Callable
 
+from core.logging.events import monitored
+
 from core.config.historical_source_policy import HistoricalSourcePolicy
 from core.entities.candle import Candle
 from core.market_data.historical_coverage import (
@@ -31,6 +33,7 @@ class HistoricalSource:
         self.policy = policy
         self.provider_factory = provider_factory
 
+    @monitored("Historical Data")
     def retrieve(
         self,
         context: DatasetContext,

@@ -61,6 +61,32 @@ export async function apiRequest<T>(
       "Open Kanasu using HTTPS.",
     );
   }
+  const safe = (init?.method ?? "GET") === "GET" && !init?.signal;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestOnce<T>(
+        path,
+        safe ? { ...init, signal: AbortSignal.timeout(12000) } : init,
+        fallbackMessage,
+      );
+    } catch (error) {
+      if (
+        !safe ||
+        attempt ||
+        !(error instanceof ApiRequestError) ||
+        ![0, 502, 503, 504].includes(error.status)
+      )
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+}
+
+async function requestOnce<T>(
+  path: string,
+  init: RequestInit | undefined,
+  fallbackMessage: string,
+): Promise<T> {
   let response: Response;
 
   try {
@@ -75,7 +101,7 @@ export async function apiRequest<T>(
     throw new ApiRequestError(
       0,
       "network_error",
-      "Unable to reach application API",
+      "Unable to reach Kanasu. Check your connection and activity status.",
     );
   }
 
@@ -91,11 +117,21 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
+    const reference = response.headers.get("X-Diagnostic-ID");
+    if (reference && /^[a-f0-9]{32}$/.test(reference))
+      window.dispatchEvent(
+        new CustomEvent("kanasu:diagnostic", { detail: reference }),
+      );
     if (isApiErrorResponse(payload)) {
       throw new ApiRequestError(
         response.status,
         payload.code,
-        payload.message,
+        payload.code === "invalid_request" && response.status === 422
+          ? "Check the required fields, formats and allowed values."
+          : response.status >= 500 && payload.code !== "broker_auth"
+            ? payload.message +
+              " Check service and activity status before continuing."
+            : payload.message,
         Number(response.headers.get("retry-after")) || undefined,
       );
     }

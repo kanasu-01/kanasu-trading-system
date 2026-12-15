@@ -1,5 +1,7 @@
 from typing import Type, List, Dict, Any
 
+from core.logging.events import monitored
+
 from core.entities.candle import Candle
 from core.strategies.base_strategy import BaseStrategy
 from core.backtest.backtest_engine import BacktestEngine
@@ -49,6 +51,7 @@ class WalkForwardRunner:
     # Public API
     # ------------------------------------------------------
 
+    @monitored("Walk-Forward Analysis", "WFA")
     def run(
         self,
         strategy_cls: Type[BaseStrategy],

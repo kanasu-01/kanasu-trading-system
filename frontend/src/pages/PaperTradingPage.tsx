@@ -2,6 +2,8 @@ import { useContext } from "react";
 import { SessionContext } from "@/auth/session";
 import { useEffect, useState } from "react";
 
+import { Link } from "react-router-dom";
+import { logs, System } from "@/diagnostics/system";
 import { ApiRequestError } from "@/api/apiClient";
 import {
   getPaperTradingConfig,
@@ -53,7 +55,7 @@ function errorMessage(
   fallback: string,
 ): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message} (${error.code})`;
+    return error.message;
   }
 
   if (error instanceof Error) {
@@ -181,6 +183,7 @@ function AccountMetrics({
 }
 
 export function PaperTradingPage() {
+  const {stale} = useContext(System);
   const auth = useContext(SessionContext);
   const [saved] = useState(() => auth?.forms.paper?.values ?? {});
   const [uncertain, setUncertain] = useState(false);
@@ -533,7 +536,7 @@ export function PaperTradingPage() {
     isStopping ||
     isRefreshing;
 
-  const canStart = !uncertain &&
+  const canStart = !uncertain && !refreshError && !stale &&
     statusResponse !== null &&
     !statusResponse.active &&
     Boolean(
@@ -553,6 +556,8 @@ export function PaperTradingPage() {
           <div className="mb-2 text-3xl font-bold">
             Paper Trading Runtime
           </div>
+          {auth && <Link className="diagnostic-link" to={logs+"?environment=Paper+Trading"+(snapshot?"&activity="+encodeURIComponent(snapshot.session_id):"")}>Paper Trading diagnostics</Link>}
+          {statusResponse && (refreshError || uncertain || stale) && <p role="alert">Last known session information may be outdated. Refresh status before continuing.</p>}
 
           <div className="text-slate-400">
             Monitor and control the

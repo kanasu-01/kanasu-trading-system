@@ -34,7 +34,13 @@ const ReplayPage = lazy(() =>
   })),
 );
 
+import { SystemPage } from "./diagnostics/Services";
+import { Monitor } from "./diagnostics/Monitor";
+import { system, logs } from "./diagnostics/system";
+
 const privatePages = {
+  [system]: <SystemPage />,
+  [logs]: <SystemPage showLogs />,
   "/backtest": <BacktestPage />,
   "/replay": (
     <Suspense fallback={<p>Loading Replay…</p>}>
@@ -210,26 +216,28 @@ export default function App() {
           </button>
         </div>
       )}
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        {Object.entries(privatePages).map(([path, page]) => (
-          <Route
-            key={path}
-            caseSensitive
-            path={path}
-            element={
-              !authenticated ? (
-                <HomePage />
-              ) : key && ready !== key ? (
-                <p className="p-6">Loading current workspace…</p>
-              ) : (
-                page
-              )
-            }
-          />
-        ))}
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Monitor enabled={authenticated}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          {Object.entries(privatePages).map(([path, page]) => (
+            <Route
+              key={path}
+              caseSensitive
+              path={path}
+              element={
+                !authenticated ? (
+                  <HomePage />
+                ) : key && ready !== key ? (
+                  <p className="p-6">Loading current workspace…</p>
+                ) : (
+                  page
+                )
+              }
+            />
+          ))}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Monitor>
       {!session.checking &&
         (session.prompt ||
           (!authenticated && protectedRoute && !session.unconfirmed)) && (

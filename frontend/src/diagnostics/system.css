@@ -1,0 +1,220 @@
+.system {
+  max-width: 72rem;
+  overflow-wrap: anywhere;
+}
+.system .tabs {
+  display: flex;
+  gap: 1.5rem;
+  border-bottom: 1px solid var(--line);
+  margin: 1rem 0 1.5rem;
+}
+.system .tabs a {
+  padding: 0.65rem 0;
+  color: var(--muted);
+}
+.system .tabs a.active {
+  border-bottom: 3px solid var(--accent);
+  color: var(--ink);
+}
+.system a:not(.tabs a),
+.diagnostic-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.system .service,
+.system .incident {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 0;
+}
+.system article + article,
+.system .record + .record {
+  border-top: 1px solid var(--line);
+}
+.system .service h2 {
+  font-size: 1rem;
+}
+.system .service p {
+  margin: 0.25rem 0;
+}
+.system small {
+  color: var(--muted);
+}
+.system .service > div + div {
+  text-align: right;
+  flex-shrink: 0;
+}
+.system .service .actions {
+  justify-content: flex-end;
+  margin-top: 0.4rem;
+}
+.condition {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.condition:before {
+  content: "";
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.condition[data-state="Unknown"]:before {
+  background: transparent;
+  border: 2px dashed currentColor;
+}
+.condition[data-state="Operational"]:before {
+  background: #16b879;
+}
+.condition[data-state="Unavailable"]:before {
+  background: #f05255;
+}
+.condition[data-state="Recovering"]:before {
+  background: #378ff5;
+}
+.condition[data-state="Degraded"]:before {
+  background: #eab308;
+}
+.system summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.system .filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: 0.8rem;
+  margin: 1rem 0;
+}
+.system label {
+  font-size: 0.88rem;
+  min-width: 0;
+}
+.system input:not([type="checkbox"]),
+.system select {
+  background: var(--base);
+  border: 1px solid var(--line);
+  width: 100%;
+  padding: 0.55rem;
+  border-radius: 0.5rem;
+  display: block;
+  min-width: 0;
+  margin-top: 0.3rem;
+}
+.system .record {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  padding: 1rem 0;
+}
+.system .record details {
+  flex: 1;
+  min-width: 0;
+}
+.system .record summary {
+  font-weight: 500;
+}
+.system .record small {
+  display: block;
+  margin: 0.3rem 0;
+}
+.system .record dl {
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+.system [data-level="CRITICAL"],
+.system [data-level="ERROR"] {
+  color: var(--color-red-300);
+}
+.system .coverage {
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  margin: 1rem 0;
+}
+@media (max-width: 640px) {
+  .system .service,
+  .system .incident {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .system .service .actions {
+    justify-content: flex-start;
+  }
+  .system .tabs {
+    gap: 1rem;
+  }
+  .system {
+    padding: 1rem;
+  }
+  .system .service > div + div {
+    text-align: left;
+  }
+}
+.system .summary-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 1rem;
+  margin: 1rem 0;
+  align-items: start;
+}
+.system .summary-panel {
+  padding: 1rem;
+  margin: 0;
+  min-width: 0;
+}
+.system .summary-panel:has(details[open]) {
+  grid-column: 1/-1;
+}
+.system .quick-search {
+  grid-template-columns: 2fr 1fr 1fr;
+  align-items: end;
+}
+.system .more-filters {
+  padding: 0.6rem 0;
+}
+.system .more-filters[open] {
+  grid-column: 1/-1;
+}
+.system .more-filters summary {
+  color: var(--accent);
+}
+@media (max-width: 640px) {
+  .system .summary-grid {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+  .system .summary-panel {
+    padding: 0.75rem;
+    font-size: 0.875rem;
+  }
+  .system .quick-search {
+    grid-template-columns: 1fr 1fr;
+  }
+  .system .quick-search > label:first-child {
+    grid-column: 1/-1;
+  }
+  .topbar .service-label {
+    display: none;
+  }
+  .topbar .actions a.condition {
+    padding: 0.25rem;
+  }
+  .topbar .actions {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .topbar .actions a,
+  .topbar .actions select,
+  .topbar .actions button {
+    font-size: 0.78rem;
+    padding: 0.35rem;
+  }
+}

@@ -1,9 +1,13 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Annotated
 
-from pydantic import Field
+from pydantic import Field, PlainSerializer
 
 from api.models.common_models import StrictApiModel
+
+
+# Persisted evidence stays unchanged. Never send raw worker exceptions to browsers.
+PublicFailure = Annotated[str, PlainSerializer(lambda _: "Research could not complete. Check the activity and diagnostics.", return_type=str)]
 
 
 class ResearchProgressResponse(StrictApiModel):
@@ -148,7 +152,7 @@ class ResearchTrialResponse(StrictApiModel):
     reused_attempt_id: str | None
 
     failure_classification: str | None
-    failure_message: str | None
+    failure_message: PublicFailure | None
 
 
 class ResearchTrialListResponse(StrictApiModel):
@@ -235,7 +239,7 @@ class ResearchRunAttemptResponse(StrictApiModel):
     evidence_id: str | None
 
     failure_classification: str | None
-    failure_message: str | None
+    failure_message: PublicFailure | None
 
 
 class ResearchJobLineageResponse(StrictApiModel):
@@ -258,7 +262,7 @@ class ResearchJobLineageResponse(StrictApiModel):
     reused_result_artifact_id: str | None
 
     failure_classification: str | None
-    failure_message: str | None
+    failure_message: PublicFailure | None
 
     attempt: ResearchRunAttemptResponse | None
     reused_attempt: ResearchRunAttemptResponse | None

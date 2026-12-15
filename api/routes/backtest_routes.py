@@ -1,4 +1,6 @@
 import logging
+from core.logging.events import context, emit
+from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
 from threading import Lock
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -65,6 +67,12 @@ async def run_backtest(
     request_id: Annotated[UUID | None, Header(alias="X-Request-ID")] = None,
 ):
     identity = request_id or uuid4()
+    if context.get():
+        context.set(context.get() | {
+            "activity": str(identity),
+            "strategy": request.strategy_id,
+            "instrument": request.symbol,
+        })
     with _lock:
         if identity in _active:
             return _unavailable(409, "in_progress", "Backtest already running.")
@@ -78,11 +86,17 @@ async def run_backtest(
                 "already_submitted",
                 "Check the saved Backtest before submitting a new request.",
             )
-        return await run_in_threadpool(
+        result = await run_in_threadpool(
             execute_backtest_request,
             request,
             **({"attempt_id": str(identity)} if request_id else {}),
         )
+        if context.get() and getattr(result,"attempt_id",None):
+            context.set(context.get() | dict(activity=result.attempt_id))
+        return result
+    except IncompleteHistoricalCoverageError:
+        emit("history_missing","ERROR",service="Historical Data")
+        return _unavailable(409,"history_missing","Historical candles are missing. Check coverage or change the date range.")
     except Exception:
         logger.exception("Backtest API execution failed")
 

@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import (
     Field,
     field_validator,
+    field_serializer,
 )
 
 from api.application_catalog import (
@@ -139,6 +140,13 @@ class PaperTradingSnapshotResponse(
 
     failure_type: str | None
     failure_message: str | None
+
+    @field_serializer("failure_message","failure_type")
+    def public_failure(self,value,info):
+        if value is None:
+            return None
+        return ("Simulation stopped" if info.field_name=="failure_type" else
+                "Review the session and diagnostics before starting again.")
 
 
 class PaperTradingStatusResponse(

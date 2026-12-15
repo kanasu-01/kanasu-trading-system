@@ -1,3 +1,5 @@
+from contextvars import copy_context
+from core.logging.events import emit
 import threading
 import time
 from collections.abc import Callable
@@ -85,6 +87,7 @@ class LivePaperRuntime:
         )
         self._join_timeout_seconds = join_timeout_seconds
 
+        self._awaiting_update = False
         self._stop_event = threading.Event()
         self._started_event = threading.Event()
         self._completed_state_started = threading.Event()
@@ -133,7 +136,8 @@ class LivePaperRuntime:
             self._provider_failure = None
 
         thread = threading.Thread(
-            target=self._run_provider,
+            target=copy_context().run,
+            args=(self._run_provider,),
             name="kanasu-live-paper-provider",
             daemon=False,
         )
@@ -288,6 +292,9 @@ class LivePaperRuntime:
                 update,
                 effective_opens_new_bar,
             )
+            if self._awaiting_update:
+                self._awaiting_update = False
+                emit("stream_update",service="Live Market Data")
 
     def _handle_completed_candle(
         self,
@@ -379,8 +386,11 @@ class LivePaperRuntime:
                     return
 
                 try:
+                    self._awaiting_update = True
+                    emit("stream_retry",service="Live Market Data")
                     self._feed.reconnect()
                 except ConnectionError as exc:
+                    emit("stream_failed","WARNING",service="Live Market Data")
                     if not self._prepare_reconnect_after_gap():
                         return
 

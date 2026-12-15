@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { SavedBacktests } from "@/components/SavedBacktests";
 import { PerformancePanel } from "@/PerformancePanel";
+import { logs, System } from "@/diagnostics/system";
 import { ApiRequestError } from "@/api/apiClient";
 import {
   getBacktestConfig,
@@ -54,7 +55,7 @@ function errorMessage(
   fallback: string,
 ): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message} (${error.code})`;
+    return error.message;
   }
 
   if (error instanceof Error) {
@@ -241,6 +242,10 @@ const inputClassName =
   "h-8 w-full rounded-lg border border-slate-700 bg-transparent px-2.5 text-sm outline-none focus:border-slate-500";
 
 export function BacktestPage() {
+  const { stale, status } = useContext(System);
+  const unavailable = status?.services.some(
+    (service) => service.name === "Backtesting" && service.state === "Unavailable",
+  );
   const auth = useContext(SessionContext);
   const [saved] = useState(() => auth?.forms.backtest?.values ?? {});
   const activity = useActivity();
@@ -322,7 +327,6 @@ export function BacktestPage() {
 
   async function openSaved(id: string) {
     setOpening(true);
-    setBacktestResult(null);
     setRunError(null);
     try {
       setBacktestResult(await getSavedBacktest(id));
@@ -474,7 +478,6 @@ export function BacktestPage() {
         };
 
       setIsRunning(true);
-      setBacktestResult(null);
 
       const result =
         await runBacktest(payload);
@@ -522,7 +525,7 @@ export function BacktestPage() {
         selectedTimezone &&
         startValue &&
         endValue,
-    ) && !isRunning && !opening && !activity.status;
+    ) && !isRunning && !opening && !activity.status && !stale && !unavailable;
 
   return (
     <AppLayout>
@@ -538,6 +541,9 @@ export function BacktestPage() {
           </div>
         </div>
 
+        {unavailable && <p role="alert">Backtesting unavailable. Check research storage in Services.</p>}
+        {auth && <Link className="diagnostic-link" to={logs+"?environment=Backtesting"+(selectedStrategy?"&strategy="+encodeURIComponent(selectedStrategy):"")}>Strategy diagnostics</Link>}
+        {backtestResult && (runError || isRunning || opening) && <p role="status">Showing a previous result. The latest request has no verified result yet.</p>}
         {activity.status && <p role="status">{activity.status} <button onClick={activity.verify}>Check status</button></p>}
         {activity.result && <p>{activity.result}</p>}
         <DashboardSection title="Configuration">
@@ -856,6 +862,7 @@ export function BacktestPage() {
             <div className="space-y-6">
               {backtestResult.evidence_id && (
                 <div className="space-y-2 break-all text-sm">
+                  {backtestResult.attempt_id && <Link className="diagnostic-link" to={logs+"?activity="+encodeURIComponent(backtestResult.attempt_id)}>Activity diagnostics</Link>}
                   <div>Evidence {backtestResult.evidence_status} · {backtestResult.evidence_id}</div>
                   {backtestResult.attempt_id && <div>Attempt {backtestResult.attempt_id}</div>}
                   {backtestResult.strategy_params && (

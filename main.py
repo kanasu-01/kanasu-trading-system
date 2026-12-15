@@ -10,7 +10,8 @@ from core.config.app_config import AppConfig
 from core.config.loaders import load_app_config
 from core.config.paper_data_source import PaperDataSource
 from core.config.runtime_mode import RuntimeMode
-import logging
+from core.logging.events import context, emit
+from core.logging.log_config import configure_logging
 from core.runtime.backtest_runtime import (
     run_backtest,
 )
@@ -54,13 +55,14 @@ from core.market_data.historical_source_factory import (
 
 load_dotenv()
 
-logging.basicConfig(
-    level=logging.INFO,
-    format=("%(asctime)s | " "%(levelname)s | " "%(name)s | " "%(message)s"),
-)
 
 
 def main(app_config: AppConfig, backtest_config: BacktestConfig) -> None:
+    if __name__ == "__main__":
+        context.set(dict(environment={RuntimeMode.PAPER:"Paper Trading",
+                         RuntimeMode.BACKTEST:"Backtesting",RuntimeMode.WALK_FORWARD:"WFA"}.get(app_config.runtime_mode,"System"),
+                         strategy=backtest_config.strategy_name,instrument=backtest_config.symbol))
+
     # -------- MODE --------
 
     # -------- BACKTEST FLOW --------
@@ -236,16 +238,12 @@ def run_configured_application() -> None:
 
 if __name__ == "__main__":
 
+    log = configure_logging()
     try:
-
         run_configured_application()
-
-    except Exception as e:
-
-        logging.exception("Kanasu runtime startup failed")
-
-        print("\n=== KANASU STARTUP FAILURE ===")
-
-        print(str(e))
-
+    except Exception:
+        emit("application_error", "ERROR")
+        print("Kanasu startup failed. Check Logs & Diagnostics.")
         sys.exit(1)
+    finally:
+        log.stop()
