@@ -67,8 +67,9 @@
 | 61 | M9.8.17 | Continuous shared-account Paper Trading | Not implemented |
 | 62 | M9.8.18 | Portfolio, performance reports and trade history | Not implemented |
 | 63 | M9.8.19 | Notifications and alerts | Not implemented |
-| 64 | M9.8.20 | Settings, backup, restoration and draft management | Not implemented |
-| 65 | M9.8.21 | Unified Dashboard and complete MVP v1 verification | Not implemented |
+| 64 | M9.8.20 | Settings, backup, restoration and draft management | Being implemented |
+| 65 | M9.8.20A | Independent backup and verified restoration | Being implemented |
+| 66 | M9.8.21 | Unified Dashboard and complete MVP v1 verification | Not implemented |
 
 ## M9.8 implementation roadmap
 
