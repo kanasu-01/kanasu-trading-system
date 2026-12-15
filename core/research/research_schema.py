@@ -1364,6 +1364,27 @@ def _migrate_v7_to_v8(
         connection.commit()
 
 
+def validate_research_snapshot(connection: sqlite3.Connection) -> int:
+    """Validate a supported persisted generation without creating or migrating it."""
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    generations = (
+        _V1_EXPECTED_TABLE_COLUMNS,
+        _V2_EXPECTED_TABLE_COLUMNS,
+        _V3_EXPECTED_TABLE_COLUMNS,
+        _V4_EXPECTED_TABLE_COLUMNS,
+        _V5_EXPECTED_TABLE_COLUMNS,
+        _V6_EXPECTED_TABLE_COLUMNS,
+        _V7_EXPECTED_TABLE_COLUMNS,
+        _EXPECTED_TABLE_COLUMNS,
+    )
+    if not 1 <= version <= len(generations):
+        raise ValueError("Unsupported research snapshot")
+    _validate_required_schema(connection, generations[version - 1], version)
+    if version >= 2:
+        _validate_current_indexes(connection)
+    return version
+
+
 def initialize_research_schema(
     connection: sqlite3.Connection,
 ) -> None:

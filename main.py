@@ -6,6 +6,7 @@ import pytz
 from core.runtime.walk_forward_runtime import (
     run_walk_forward,
 )
+from core.backup.maintenance import lease
 from core.config.app_config import AppConfig
 from core.config.loaders import load_app_config
 from core.config.paper_data_source import PaperDataSource
@@ -240,7 +241,8 @@ if __name__ == "__main__":
 
     log = configure_logging()
     try:
-        run_configured_application()
+        with lease():
+            run_configured_application()
     except Exception:
         emit("application_error", "ERROR")
         print("Kanasu startup failed. Check Logs & Diagnostics.")

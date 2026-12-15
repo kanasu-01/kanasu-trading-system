@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from api.diagnostics import RequestDiagnostics, router as diagnostics_router
+from core.backup.maintenance import lease
 from core.logging.events import emit
 from api.models.common_models import ApiErrorResponse
 from api.routes.backtest_routes import router as backtest_router
@@ -68,12 +69,13 @@ def recover_stale_paper_campaign_sessions() -> int:
 
 @asynccontextmanager
 async def application_lifespan(_app: FastAPI):
-    log = configure_logging()
-    try:
-        async with application_workers():
-            yield
-    finally:
-        await asyncio.to_thread(log.stop)
+    with lease():
+        log = configure_logging()
+        try:
+            async with application_workers():
+                yield
+        finally:
+            await asyncio.to_thread(log.stop)
 
 
 @asynccontextmanager

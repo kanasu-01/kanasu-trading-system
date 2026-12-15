@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 
+from core.backup.maintenance import BackupError, lease
 from core.security.store import SecurityStore
 
 
@@ -18,8 +19,9 @@ def main():
     action = parser.parse_args().action
     load_dotenv()
     try:
-        _run(parser, action)
-    except (OSError, sqlite3.Error):
+        with lease():
+            _run(parser, action)
+    except (BackupError, OSError, sqlite3.Error):
         parser.error(
             "Check private owner storage and configured breach corpus. Administration failed."
         )

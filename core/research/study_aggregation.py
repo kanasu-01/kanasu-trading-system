@@ -240,7 +240,8 @@ class StudyAggregationService:
                 # exclusively from the catalog's own research database.
                 # An injected foreign store must never override it.
                 return SQLiteResearchEvidenceStore(
-                    database_path
+                    database_path,
+                    read_only=getattr(self.catalog_store, "read_only", False),
                 )
             except Exception as error:
                 raise StudyAggregationError(

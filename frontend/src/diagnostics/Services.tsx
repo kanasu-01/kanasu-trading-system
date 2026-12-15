@@ -60,7 +60,9 @@ function Services() {
                     ? "update"
                     : s.name === "Historical Data"
                       ? "retrieval"
-                      : "contact"}{" "}
+                      : s.name === "Backup"
+                        ? "backup"
+                        : "contact"}{" "}
                   · {date(s.last)}
                 </small>
               )}

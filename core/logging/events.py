@@ -20,6 +20,7 @@ from core.logging.storage import LogStore
 # text, provider responses, credentials, logger arguments or arbitrary extras.
 MESSAGES = {
     "startup": "Kanasu started",
+    "backup_failed": "Backup or recovery failed. Check storage, permissions and backup history.",
     "operation": "Operation completed",
     "application_error": "Operation failed. Check activity state before continuing.",
     "invalid_request": "Request validation failed",

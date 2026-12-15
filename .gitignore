@@ -52,3 +52,7 @@ htmlcov/
 *.sqlite3*
 *.pem
 *.key
+
+# Private offline recovery swap directories and interruption marker
+.kanasu-rollback-*/
+replacement.pending

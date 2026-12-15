@@ -28,13 +28,14 @@ def run(tmp):
     os.environ.update(
         PYTHON_DOTENV_DISABLED="1",
         KANASU_SECURITY_DIR=str(tmp / "private"),
+        KANASU_LOG_DIR=str(tmp / "diagnostics"),
         HISTORICAL_SOURCE_POLICY="LOCAL_ONLY",
         RESEARCH_DATABASE_PATH="research.db",
         HISTORICAL_DATABASE_PATH="history.db",
         RESEARCH_ARTIFACT_ROOT="artifacts",
     )
     for key in list(os.environ):
-        if key.startswith("ANGELONE_") or key == "KANASU_BREACH_FILE":
+        if key.startswith(("ANGELONE_", "KANASU_BACKUP_")) or key == "KANASU_BREACH_FILE":
             del os.environ[key]
     from api.main import app
     from core.security.store import ABSOLUTE, security_store
@@ -177,6 +178,13 @@ def run(tmp):
                 page.get_by_label("Theme").select_option("dark")
                 page.goto(url + "/backtest")
                 login(page, password)
+                report = context.request.get(url + "/api/system/backup")
+                assert report.status == 200 and report.json()["available"] is False
+                assert report.headers["cache-control"] == "private, no-store"
+                page.get_by_role("link", name="Service status", exact=False).click()
+                expect(page.get_by_role("heading", name="Backup")).to_be_visible()
+                expect(page.get_by_text("Independent storage unconfigured")).to_be_visible()
+                page.goto(url + "/backtest")
                 capital = page.get_by_label("Initial Capital")
                 expect(capital).to_have_value(initial)
                 assert page.evaluate("document.querySelector('nav').scrollWidth <= document.querySelector('nav').clientWidth")

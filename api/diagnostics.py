@@ -20,6 +20,7 @@ from api.paper_trading_application import (
 )
 from api.routes.backtest_routes import activity
 from core.app.session_manager import provider
+from core.backup.service import Backups
 from core.config.loaders import load_app_config
 from core.logging.events import (
     activity_info,
@@ -240,6 +241,14 @@ def probe(path, query):
         return db.execute(query).fetchone()
 
 
+@router.get("/backup")
+def backup_status():
+    try:
+        return Backups().status()
+    except Exception:
+        return dict(state="Unavailable", detail="Check backup configuration", last=None)
+
+
 @router.get("/status")
 def status():
     now = time.time()
@@ -440,7 +449,9 @@ def status():
         + (" · last run failed" if ok is False else ""),
         last,
     )
-    for name in ("Telegram", "Email", "Backup"):
+    backup = backup_status()
+    add("Backup", backup["state"], backup["detail"], backup["last"])
+    for name in ("Telegram", "Email"):
         add(name, "Inactive", "Not implemented in this workspace")
     log = diagnostics()
     try:
