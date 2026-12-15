@@ -143,6 +143,20 @@ class PortfolioManager:
         self._mark_prices.pop(symbol, None)
         self._recalculate_accounting()
 
+    def reverse_charge(self, symbol: str, amount: float, *, open_entry: bool) -> None:
+        """Apply a journal-verified correction to an incurred transaction cost."""
+        if not isfinite(amount) or amount <= 0:
+            raise ValueError("Invalid charge reversal")
+        if open_entry:
+            position = self.position_book.get_position(symbol)
+            if position is None or position.entry_transaction_cost != amount:
+                raise ValueError("Charge does not match the open position")
+            position.entry_transaction_cost = 0.0
+        else:
+            self.realized_pnl += amount
+        self.cash += amount
+        self._recalculate_accounting()
+
     def _recalculate_accounting(self) -> None:
         self.position_size = sum(
             position.quantity

@@ -114,3 +114,54 @@ def test_execution_cannot_substitute_a_different_valuation_candle(execute, monke
     with pytest.raises(ValueError, match="observations do not match"):
         execute()
     assert saved_backtests() == []
+
+
+@pytest.mark.parametrize("exact", [True, False])
+def test_physical_account_and_immutable_postings(execute, exact):
+    from core.research.saved_backtest import load_backtest_history
+
+    def history(result, owner=1):
+        return load_backtest_history("research.sqlite", "artifacts", result.evidence_id,
+                                     owner_id=owner)
+
+    one, two = execute(exact), execute(exact)
+    a, b = history(one), history(two)
+    assert a.account != b.account and not a.allows_new_entries
+    assert a.account.evaluation_id == one.evidence_id
+    assert a.entries[0].allocation is None and a.entries[0].amount == 10000
+    assert a.entries[-1].equity == b.entries[-1].equity == pytest.approx(10049.639)
+    assert sum(r.amount for r in a.entries if r.kind == "CHARGE") == pytest.approx(-4.53)
+    assert [r.kind for r in a.entries if r.timestamp == one.bar_records[2].timestamp] == [
+        "BUY", "CHARGE", "STOP_EXIT", "CHARGE",
+    ]
+    assert a.entries[1].allocation == a.entries[3].allocation
+    assert a.entries[1].allocation.revision == b.entries[1].allocation.revision
+    assert a.entries[1].entry_id != b.entries[1].entry_id
+    for bar in one.bar_records:
+        prefix = [r for r in a.entries if r.timestamp <= bar.timestamp]
+        assert prefix[-1].cash == pytest.approx(bar.cash)
+        assert prefix[-1].equity == pytest.approx(bar.equity)
+    with pytest.raises(PermissionError):
+        history(one, 2)
+    assert history(one) == a
+
+
+def test_unavailable_legacy_account_and_mismatched_attribution(execute):
+    import sqlite3
+    from contextlib import closing
+    from core.research.financial_history import FinancialDetailsUnavailable
+    from core.research.saved_backtest import load_backtest_history
+
+    first, second = execute(), execute()
+    with closing(sqlite3.connect("research.sqlite")) as db, db:
+        db.execute("UPDATE research_evidence SET provenance=(SELECT provenance FROM "
+                   "research_evidence WHERE evidence_id=?) WHERE evidence_id=?",
+                   (second.evidence_id, first.evidence_id))
+    assert saved_backtest(first.evidence_id).status_code == 409
+    with closing(sqlite3.connect("research.sqlite")) as db, db:
+        db.execute("UPDATE research_evidence SET provenance='[]' WHERE evidence_id=?",
+                   (second.evidence_id,))
+    with pytest.raises(FinancialDetailsUnavailable):
+        load_backtest_history("research.sqlite", "artifacts", second.evidence_id, owner_id=1)
+    saved = saved_backtest(second.evidence_id)
+    assert saved.model_dump(mode="json") == second.model_dump(mode="json")

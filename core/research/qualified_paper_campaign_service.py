@@ -249,6 +249,10 @@ class QualifiedPaperCampaignService:
 
         try:
             payload = decode_candidate_wfa_result_bytes(payload_bytes)
+            if "financial_accounts" in payload:
+                from core.research.financial_history import verify_wfa_accounts
+
+                verify_wfa_accounts(payload, owner_id=1, symbol=inputs.dataset_context.symbol)
         except Exception as error:
             if _is_operational_failure(error):
                 raise QualifiedPaperOperationalError(

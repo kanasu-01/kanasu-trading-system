@@ -442,7 +442,9 @@ def _validate_bounds(value, field_name: str) -> None:
 
 
 def validate_candidate_wfa_result_payload(value) -> dict:
-    if not isinstance(value, dict) or set(value) != _RESULT_FIELDS:
+    if not isinstance(value, dict) or set(value) not in (
+        _RESULT_FIELDS, _RESULT_FIELDS | {"financial_accounts"},
+    ):
         raise ValueError("candidate WFA result has an invalid top-level field set")
 
     for field_name in (
@@ -818,6 +820,7 @@ def candidate_wfa_result_payload(
     expected_windows,
     result,
     evaluator_repository_revision: str,
+    financial_accounts: dict | None = None,
 ) -> dict:
     for field_name, value in (
         ("study_revision_id", study_revision_id),
@@ -912,6 +915,8 @@ def candidate_wfa_result_payload(
         "verdict": result.verdict,
         "evaluator_repository_revision": evaluator_repository_revision,
     }
+    if financial_accounts is not None:
+        payload["financial_accounts"] = financial_accounts
     return validate_candidate_wfa_result_payload(payload)
 
 

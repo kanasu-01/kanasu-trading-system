@@ -1297,6 +1297,9 @@ def _persist_wfa_payload(fixture, payload, *, created_at):
 
 def _opposite_m5_payload(payload):
     payload = copy.deepcopy(payload)
+    # This synthetic verdict fixture has metrics only. It cannot reuse the
+    # first candidate's actual IS/OOS transactions for the second candidate.
+    payload.pop("financial_accounts")
     make_pass = payload["verdict"] == "FAIL"
 
     for window in payload["windows"]:
@@ -3617,3 +3620,37 @@ def test_completed_writer_rejects_malformed_wfa_result_artifact_metadata(tmp_pat
     )
     with pytest.raises(ValueError, match="result artifact metadata is malformed"):
         fixture.wfa_store._append_decision(changed)
+
+
+def test_independent_scored_accounts_and_rejected_transfers(tmp_path):
+    from core.research.financial_history import (
+        FinancialDetailsUnavailable, verify_wfa_accounts,
+    )
+
+    fixture, decision = _completed_real_wfa_fixture(tmp_path)
+    payload = _load_completed_wfa_payload(fixture, decision)
+    histories = verify_wfa_accounts(payload, owner_id=1)
+    assert fixture.wfa_store.load_financial_history(decision.decision_id, owner_id=1) == histories
+    with pytest.raises(PermissionError):
+        fixture.wfa_store.load_financial_history(decision.decision_id, owner_id=2)
+    assert len(histories) == 2 * len(payload["windows"])
+    assert len({h.account.account_id for h in histories}) == len(histories)
+    for i, history in enumerate(histories):
+        assert history.account.environment == ("IS" if i % 2 == 0 else "OOS")
+        assert not history.allows_new_entries
+        assert history.entries[0].cash == payload["initial_capital"]
+        assert history.entries[0].allocation is None
+        assert all(row.allocation.revision == decision.candidate_revision_id
+                   for row in history.entries[1:])
+        if i % 2:
+            assert history.entries[-1].equity == payload["windows"][i // 2]["oos_equity_curve"][-1][1]
+    with pytest.raises(PermissionError):
+        verify_wfa_accounts(payload, owner_id=2)
+    with pytest.raises(ValueError, match="Unreconciled WFA account"):
+        verify_wfa_accounts(dict(payload, candidate_revision_id=F("9")), owner_id=1)
+    payload["financial_accounts"]["accounts"].reverse()
+    with pytest.raises(ValueError, match="Wrong evaluation"):
+        verify_wfa_accounts(payload, owner_id=1)
+    payload.pop("financial_accounts")
+    with pytest.raises(FinancialDetailsUnavailable):
+        verify_wfa_accounts(payload, owner_id=1)

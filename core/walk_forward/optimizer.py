@@ -83,6 +83,7 @@ class GridSearchOptimizer:
                     params=params,
                     score=score,
                     metrics=metrics,
+                    backtest_result=backtest_result,
                 )
             )
 

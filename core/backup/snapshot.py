@@ -18,7 +18,7 @@ from core.market_data.historical_coverage import TimeRange
 from core.market_data.sqlite_candle_store import SQLiteCandleStore
 from core.security.store import SecurityStore
 
-DATABASES = ("owner", "research", "history", "diagnostics")
+DATABASES = ("owner", "research", "history", "diagnostics", "paper_ledger")
 PATTERNS = {
     "artifacts": "sha256/*/*.json",
     "csv": "**/*.csv",
@@ -235,7 +235,7 @@ def materialize(store, point, root):
             path.resolve().is_relative_to(root)
             and ".." not in Path(name).parts
             and name.split("/")[0]
-            in (*PATTERNS, "owner", "research", "diagnostics", "history", "state", "settings"),
+            in (*PATTERNS, *DATABASES, "state", "settings"),
             "unsafe_path",
         )
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

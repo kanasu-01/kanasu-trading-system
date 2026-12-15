@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from core.backtest.backtest_result import BacktestResult
 from typing import List, Dict, Any
 
 
@@ -11,6 +13,7 @@ class OptimizationEvaluation:
     params: Dict[str, Any]
     score: float
     metrics: Dict[str, Any]
+    backtest_result: BacktestResult | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

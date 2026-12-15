@@ -1,6 +1,7 @@
 """Read-only checks shared by capture and isolated recovery."""
 
 import csv
+import hashlib
 import json
 import math
 import sqlite3
@@ -10,6 +11,8 @@ from itertools import zip_longest
 from core.backup.config import require
 from core.market_data.csv_candle_loader import load_candles_from_csv
 from core.market_data.sqlite_candle_store import SQLiteCandleStore
+from core.portfolio.paper_records import validate_paper_records
+from core.research.financial_history import recover_wfa_accounts
 from core.research.models.dataset_reference import decode_dataset_reference_bytes
 from core.research.models.wfa_qualification import decode_candidate_wfa_result_bytes
 from core.research.reproducibility import decode_stable_backtest_result_bytes
@@ -103,6 +106,8 @@ def check_research(db, path, root):
                 )
         elif kind == "WFA_RESULT":
             wfa = decode_candidate_wfa_result_bytes(payload)
+            if "financial_accounts" in wfa:
+                recover_wfa_accounts(wfa, store, owner_id=1)
             for row in db.execute(
                 "SELECT candidate_revision_id, dataset_id, dataset_reference_artifact_id, "
                 "dataset_fingerprint, study_revision_id, trial_id, historical_qualification_decision_id "
@@ -156,6 +161,11 @@ def check_research(db, path, root):
             item.configuration_fingerprint,
             item.result_fingerprint,
         ]
+        # Include the physical account binding when comparing successive
+        # points. A lost new journal must not silently become legacy evidence.
+        records = dict(item.provenance).get("financial_records")
+        if records is not None:
+            identities[key].append(hashlib.sha256(records.encode()).hexdigest())
         for ref in item.artifact_references:
             if ref.startswith("artifact:"):
                 require(ref[9:] in artifacts, "dependency_missing")
@@ -207,13 +217,15 @@ def journal(path):
 def validate(paths):
     evidence, legacy = {}, 0
     counts = {}
-    for name in ("owner", "research", "diagnostics"):
+    for name in ("owner", "research", "diagnostics", "paper_ledger"):
         if name not in paths:
             continue
         with closing(reader(paths[name])) as db:
             integrity(db)
             if name == "owner":
                 check_owner(db)
+            elif name == "paper_ledger":
+                counts.update(validate_paper_records(db))
             elif name == "research":
                 evidence, legacy = check_research(db, paths[name], paths["artifacts"])
                 for table in (

@@ -1,0 +1,244 @@
+"""Private storage for the shared Paper portfolio. No execution or activation.
+
+Each write holds the SQLite writer lock from verification through commit. The
+ordered source events and head make missing events (including a lost tail)
+detectable independently of the recorded effects. Recovery never creates a DB.
+"""
+
+import hashlib
+import os
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import TypeAdapter
+
+from core.backup.maintenance import lease
+from core.execution.execution_feedback import ConfirmedExecution
+from core.logging.events import emit
+from core.portfolio.financial_records import (
+    Account, Allocation, Entry, Journal, check_owner, identifier, require,
+)
+from core.security.store import SecurityStore
+
+
+@dataclass(frozen=True)
+class PaperChange:
+    account: Account
+    request_id: str
+    at: datetime
+    kind: Literal["OPEN", "RESERVE", "RELEASE", "FILL", "VALUE", "REVERSE", "ARCHIVE"]
+    allocation: Allocation | None = None
+    order_id: str | None = None
+    amount: float | None = None
+    fill: ConfirmedExecution | None = None
+    target: str | None = None
+    reason: str | None = None
+
+
+_change = TypeAdapter(PaperChange)
+_effects = TypeAdapter(list[Entry])
+_FIELDS = {
+    "OPEN": {"amount"},
+    "RESERVE": {"allocation", "order_id", "amount"},
+    "RELEASE": {"target"},
+    "FILL": {"allocation", "order_id", "fill"},
+    "VALUE": {"allocation", "amount"},
+    "REVERSE": {"target", "reason"},
+    "ARCHIVE": set(),
+}
+_INITIAL = "kanasu.paper.v1"
+
+
+class UnreconciledAccount(ValueError):
+    def __init__(self, account):
+        self.account = account
+        emit("protection_only", "ERROR", service="Paper Trading", activity=account.account_id)
+        super().__init__(f"Cannot verify {account.account_id}. New entries blocked.")
+
+
+def paper_path(research_path):
+    path = Path(research_path)
+    return path.with_name(path.name + ".paper.sqlite3")
+
+
+class _Period:
+    def __init__(self):
+        self.archived = False
+        self.discrepancy = None
+        self.references = {}
+        self.journal = None
+
+    def apply(self, change):
+        at, kind, account = change.at, change.kind, change.account
+        require(account.environment == "PAPER" and identifier(change.request_id)
+                and at.utcoffset() is not None, "Invalid Paper event")
+        require({k for k in ("order_id", "allocation", "amount", "fill", "target", "reason")
+                 if getattr(change, k) is not None} == _FIELDS[kind], "Invalid event fields")
+        if kind == "OPEN":
+            require(self.journal is None, "Existing account cannot be reset")
+            self.journal = Journal(account, at, change.amount)
+            start = 0
+        else:
+            book = self.journal
+            require(book and book.account == account and not self.archived, "Inactive account period")
+            require(at >= book.entries[-1].timestamp, "Out of order Paper event")
+            start = len(book.entries)
+            if kind == "RESERVE":
+                book.reserve(at, change.order_id, change.allocation, change.amount)
+            elif kind in ("RELEASE", "REVERSE"):
+                target = self.references.get(change.target)
+                require(target is not None, "Unknown financial reference")
+                if kind == "RELEASE":
+                    book.release(at, target)
+                else:
+                    book.reverse(at, target, change.reason)
+            elif kind == "FILL":
+                require(change.fill.timestamp == at, "Incorrect fill time")
+                book.settle(change.fill, change.allocation, change.order_id)
+            elif kind == "VALUE":
+                book.value(at, change.allocation, change.amount)
+            elif kind == "ARCHIVE":
+                require(not book.positions and not book.reservations, "Unresolved positions or orders")
+                self.archived = True
+        entries = self.journal.entries[start:]
+        self.references.update((e.entry_id, e) for e in entries)
+        return _effects.dump_json(entries)
+
+    def history(self):
+        return self.journal.history(archived=self.archived, discrepancy=self.discrepancy)
+
+
+class _Log:
+    def __init__(self):
+        self.periods = {}
+        self.requests = {}
+        self.current = None
+        self.digest = _INITIAL
+
+    def apply(self, change, raw):
+        account = change.account
+        if change.kind == "OPEN":
+            require(account not in self.periods and (not self.current or self.current.archived),
+                    "A shared account already exists")
+            self.current = self.periods[account] = _Period()
+        require(self.current is not None, "Missing Paper account")
+        require(change.request_id not in self.requests, "Duplicate Paper event")
+        effects = self.current.apply(change)
+        self.requests[change.request_id] = raw
+        self.digest = hashlib.sha256(self.digest.encode() + raw).hexdigest()
+        return effects
+
+    @classmethod
+    def read(cls, db):
+        log = cls()
+        for n, key, raw, effects in db.execute(
+            "SELECT seq, request_id, source, effects FROM paper_events ORDER BY seq"
+        ):
+            change = _change.validate_json(raw, strict=True)
+            require(n == len(log.requests) + 1 and key == change.request_id
+                    and _change.dump_json(change) == raw, "Invalid source event")
+            if log.apply(change, raw) != effects:
+                log.current.discrepancy = (
+                    f"Recorded balances for {change.account.account_id} disagree with verified "
+                    "transactions. New entries blocked."
+                )
+        require(log.current and db.execute("SELECT n,digest FROM paper_head").fetchall()
+                == [(len(log.requests), log.digest)], "Incomplete Paper history")
+        return log
+
+
+def validate_paper_records(db):
+    log = _Log.read(db)
+    for account, period in log.periods.items():
+        if period.discrepancy:
+            raise UnreconciledAccount(account)
+    return {"paper_events": len(log.requests), "paper_periods": len(log.periods)}
+
+
+class PaperFinancialStore:
+    """Internal owner-only boundary. Use the configured research storage root."""
+
+    def __init__(self, research_path, *, owner_id):
+        check_owner(owner_id)
+        self.owner_id = owner_id
+        self.path = paper_path(research_path).absolute()
+
+    def initialize(self, opening: PaperChange):
+        """Explicit initial provisioning only. Never invoked by recovery."""
+        require(opening.kind == "OPEN", "Opening event required")
+        return self._access(opening.account, opening, create=True)
+
+    def append(self, change: PaperChange):
+        return self._access(change.account, change)
+
+    def recover(self, account):
+        return self._access(account, None)
+
+    def _access(self, account, change, create=False):
+        check_owner(account.owner_id)
+        if account.owner_id != self.owner_id or account.environment != "PAPER":
+            raise PermissionError("Wrong financial account")
+        if change:
+            raw = _change.dump_json(change, warnings="error")
+            change = _change.validate_json(raw, strict=True)
+            raw = _change.dump_json(change)
+        if create:
+            # Reject a malformed opening before creating any storage.
+            _Log().apply(change, raw)
+        with lease():
+            if create:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.close(os.open(self.path, os.O_EXCL | os.O_CREAT | os.O_RDWR, 0o600))
+                except FileExistsError:
+                    create = False
+            try:
+                SecurityStore._private(self.path)
+                with closing(sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)) as db, db:
+                    db.execute("PRAGMA trusted_schema=OFF")
+                    db.execute("BEGIN IMMEDIATE" if change else "BEGIN")
+                    if create:
+                        db.execute("CREATE TABLE paper_events(seq INTEGER PRIMARY KEY, "
+                                   "request_id TEXT NOT NULL UNIQUE, source BLOB NOT NULL, "
+                                   "effects BLOB NOT NULL)")
+                        db.execute("CREATE TABLE paper_head(id INTEGER PRIMARY KEY CHECK(id=1), "
+                                   "n INTEGER NOT NULL, digest TEXT NOT NULL)")
+                        log = _Log()
+                    else:
+                        try:
+                            log = _Log.read(db)
+                        except (TypeError, ValueError, OverflowError, KeyError, PermissionError):
+                            raise UnreconciledAccount(account) from None
+
+                    period = log.periods.get(account)
+                    if period and period.discrepancy:
+                        emit("protection_only", "ERROR", service="Paper Trading",
+                             activity=account.account_id)
+                    if change is None:
+                        if period is None:
+                            raise UnreconciledAccount(account)
+                        return period.history()
+
+                    if change.request_id in log.requests:
+                        require(log.requests[change.request_id] == raw, "Conflicting retry")
+                        return period.history()
+                    if log.current and log.current.discrepancy:
+                        # Reliable source fills and their complete chain still
+                        # prove ownership and quantity for a full exit.
+                        if not (change.kind == "RELEASE" or
+                                (change.kind == "FILL" and change.fill
+                                 and change.fill.event in ("SELL", "STOP_EXIT"))):
+                            raise UnreconciledAccount(account)
+                    effects = log.apply(change, raw)
+                    n = len(log.requests)
+                    db.execute("INSERT INTO paper_events VALUES(?,?,?,?)",
+                               (n, change.request_id, raw, effects))
+                    db.execute("INSERT INTO paper_head VALUES(1,?,?) ON CONFLICT(id) "
+                               "DO UPDATE SET n=excluded.n,digest=excluded.digest", (n, log.digest))
+                    return log.current.history()
+            except (sqlite3.Error, OSError):
+                raise UnreconciledAccount(account) from None

@@ -30,7 +30,7 @@ EXCLUDED = (
     "derived exports and caches",
     "browser-local preferences",
 )
-FUTURE = ("standalone instrument catalogue", "shared portfolio ledger", "centralized settings")
+FUTURE = ("standalone instrument catalogue", "centralized settings")
 
 
 def failure(exc):

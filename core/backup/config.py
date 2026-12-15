@@ -102,8 +102,11 @@ class BackupConfig:
 def locations():
     app = load_app_config()
     security = SecurityStore()
+    from core.portfolio.paper_records import paper_path
+
     paths = {
         "owner": security.path,
+        "paper_ledger": paper_path(app.research_database_path),
         "research": Path(app.research_database_path),
         "history": Path(app.historical_database_path),
         "diagnostics": Path(os.getenv("KANASU_LOG_DIR", "data/diagnostics")) / "technical.sqlite3",

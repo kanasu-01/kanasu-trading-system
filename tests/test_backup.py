@@ -595,6 +595,10 @@ def test_standalone_saved_replay_reconciles_without_execution(env, monkeypatch):
         "api.backtest_application.create_strategy", lambda *_: pytest.fail("execution")
     )
     env.service.verify(point["id"], inspect=check_result)
+    sql("research.sqlite", "UPDATE research_evidence SET provenance='[]'")
+    with pytest.raises(BackupError, match="primary_loss"):
+        env.service.create()
+    env.service.verify(point["id"], inspect=check_result)
 
 
 def test_console_commands_only_on_disposable_stores(env, capsys, monkeypatch):
@@ -655,3 +659,29 @@ def test_live_writer_and_unknown_side_file_prevent_replacement(env):
     with pytest.raises(BackupError, match="activity_conflict"):
         replace_fixture()
     assert Path("history.sqlite3-wal").exists()
+
+
+def test_shared_financial_records_isolated_recovery_and_damage(env):
+    from core.portfolio.paper_records import PaperFinancialStore
+    from tests.portfolio.test_financial_records import ACCOUNT, OPEN, fill
+
+    store = PaperFinancialStore("research.sqlite3", owner_id=1)
+    store.initialize(OPEN)
+    expected = store.append(fill())
+    point = env.service.create()
+    before = store.path.read_bytes()
+
+    def inspect(paths):
+        assert paths["paper_ledger"] != store.path
+        assert sql(paths["paper_ledger"], "SELECT count(*) FROM paper_events") == [(2,)]
+        assert sql(paths["paper_ledger"], "SELECT effects FROM paper_events ORDER BY seq") == sql(
+            store.path, "SELECT effects FROM paper_events ORDER BY seq"
+        )
+
+    env.service.verify(point["id"], inspect=inspect)
+    assert store.path.read_bytes() == before and store.recover(ACCOUNT) == expected
+    sql(store.path, "DELETE FROM paper_events WHERE seq=2")
+    with pytest.raises(BackupError, match="integrity_failed"):
+        env.service.create()
+    env.service.verify(point["id"])
+    assert sql(store.path, "SELECT count(*) FROM paper_events") == [(1,)]

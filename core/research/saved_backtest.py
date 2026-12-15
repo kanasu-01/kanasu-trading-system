@@ -3,6 +3,8 @@
 from dataclasses import asdict
 from pathlib import Path
 
+from core.portfolio.financial_records import check_owner
+from core.research.financial_history import FinancialDetailsUnavailable, verify_backtest_records
 from core.research.models.research_catalog import ComputationKind, ResearchArtifactKind, RunAttemptState
 from core.research.models.research_evidence import ResearchEvidenceStatus
 from core.research.reproducibility import (
@@ -26,6 +28,18 @@ class LegacyBacktest(Exception):
 
 
 def load_saved_backtest(database_path, artifact_root, evidence_id: str):
+    return _load(database_path, artifact_root, evidence_id)[:5]
+
+
+def load_backtest_history(database_path, artifact_root, evidence_id: str, *, owner_id: int):
+    check_owner(owner_id)
+    history = _load(database_path, artifact_root, evidence_id)[-1]
+    if history is None:
+        raise FinancialDetailsUnavailable("Older result has no account attribution")
+    return history
+
+
+def _load(database_path, artifact_root, evidence_id):
     if not Path(database_path).is_file():
         raise SavedBacktestMissing
     evidence = SQLiteResearchEvidenceStore(database_path, read_only=True).load(evidence_id)
@@ -95,4 +109,5 @@ def load_saved_backtest(database_path, artifact_root, evidence_id: str):
     if not session_id or "initial_capital" not in payload:
         raise LegacyBacktest
     validate_backtest_result_manifest_capital_binding(payload, manifest)
-    return evidence, attempt, session_id, manifest, payload
+    history = verify_backtest_records(evidence, manifest, payload)
+    return evidence, attempt, session_id, manifest, payload, history

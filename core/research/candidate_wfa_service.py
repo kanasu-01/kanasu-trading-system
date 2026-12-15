@@ -34,6 +34,7 @@ from core.research.study_aggregation import (
     StudyAggregationError,
     StudyAggregationService,
 )
+from core.research.financial_history import wfa_accounts
 from core.research.models.wfa_qualification import (
     CANDIDATE_WFA_EVALUATOR_VERSION,
     CANDIDATE_WFA_RESULT_SCHEMA_ID,
@@ -958,6 +959,10 @@ class CandidateWfaService:
 
         try:
             payload = candidate_wfa_result_bytes(
+                financial_accounts=wfa_accounts(
+                    uuid4().hex, result, plan.strategy_procedure_id,
+                    candidate.candidate_revision_id, inputs.dataset_context.symbol,
+                ),
                 study_revision_id=plan.study_revision_id,
                 trial_id=plan.trial_id,
                 candidate_revision_id=candidate.candidate_revision_id,

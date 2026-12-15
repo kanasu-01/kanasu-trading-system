@@ -4216,6 +4216,17 @@ def test_m94q_fresh_manifest_capital_binding(
         result,
     )
 
+    # The synthetic flat result has its own opening journal. Preserve the
+    # manifest so the original capital-binding test still isolates that check.
+    from core.research.financial_history import backtest_records
+
+    evidence = orchestrator.evidence_store.load(attempt.evidence_id)
+    _, records = backtest_records(evidence.evidence_id, manifest, result, evidence.repository_revision)
+    provenance = dict(evidence.provenance, financial_records=records)
+    with closing(sqlite3.connect(catalog.database_path)) as db, db:
+        db.execute("UPDATE research_evidence SET provenance=? WHERE evidence_id=?",
+                   (json.dumps(sorted(provenance.items())), evidence.evidence_id))
+
     if boundary == "reuse":
         reused = orchestrator.find_exact_reusable_execution(
             attempt.experiment_spec_id

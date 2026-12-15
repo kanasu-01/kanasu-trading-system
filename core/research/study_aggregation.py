@@ -413,6 +413,21 @@ class StudyAggregationService:
                 "ResearchEvidence manifest/result references"
             )
 
+        # Verify physical account attribution as well as the reusable
+        # economic identity, including for a reused registered trial.
+        if {"financial_version", "financial_records"} & dict(getattr(evidence, "provenance", ())).keys():
+            from core.research.financial_history import verify_backtest_records
+            from core.research.reproducibility import decode_canonical_bytes
+
+            try:
+                manifest = decode_canonical_bytes(
+                    self.artifact_store.load_bytes(manifest_artifact.artifact_id),
+                    schema=BACKTEST_RUN_MANIFEST_SCHEMA,
+                )
+                verify_backtest_records(evidence, manifest, self._load_result_payload(result_artifact_id))
+            except Exception as error:
+                raise StudyAggregationError("Unverified financial account") from error
+
     @staticmethod
     def _result_bearing_disposition(
         disposition: TrialDisposition,

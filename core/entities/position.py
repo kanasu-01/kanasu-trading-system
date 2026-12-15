@@ -14,8 +14,8 @@ class Position:
 
     quantity: int
 
-    stop_price: float
+    stop_price: float | None
 
     direction: str
 
-    entry_index: int
+    entry_index: int | None

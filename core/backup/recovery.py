@@ -110,7 +110,7 @@ def security_snapshot(current, restored):
 
 
 def idle(sources):
-    for name in ("owner", "research", "history"):
+    for name in ("owner", "research", "history", "paper_ledger"):
         path = sources[name]
         require(
             not any(

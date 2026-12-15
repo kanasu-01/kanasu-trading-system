@@ -23,6 +23,8 @@ from core.research.models.research_catalog import (
 )
 from core.research.models.qualification import FixedCandidateRevision
 from core.research.models.qualification_policy import QualificationPolicy
+from core.portfolio.financial_records import check_owner
+from core.research.financial_history import recover_wfa_accounts, verify_wfa_accounts
 from core.research.models.wfa_qualification import (
     CANDIDATE_WFA_RESULT_SCHEMA_ID,
     CandidateWfaDecision,
@@ -1222,6 +1224,8 @@ class SQLiteCandidateWfaStore:
                     "admitted M5 scored candles"
                 )
 
+        if "financial_accounts" in payload:
+            verify_wfa_accounts(payload, owner_id=1, expected_windows=expected_windows, symbol=evidence[1])
         return historical_experiment_spec_id
 
     def _append_decision(self, decision: CandidateWfaDecision) -> None:
@@ -1356,6 +1360,30 @@ class SQLiteCandidateWfaStore:
                 (decision_id,),
             ).fetchone()
         return None if row is None else self._from_row(row)
+
+    def load_financial_history(self, decision_id: str, *, owner_id: int):
+        """Inspect the original completed evaluations without a new qualification."""
+        check_owner(owner_id)
+        decision = self.load_decision(decision_id)
+        if not decision or not decision.result_artifact_id:
+            raise ValueError("No completed WFA for this decision")
+        payload = decode_candidate_wfa_result_bytes(
+            self.artifact_store.load_bytes(decision.result_artifact_id)
+        )
+        if (payload["candidate_revision_id"] != decision.candidate_revision_id
+                or payload["study_revision_id"] != decision.study_revision_id
+                or payload["trial_id"] != decision.trial_id
+                or payload["historical_qualification_decision_id"]
+                != decision.historical_qualification_decision_id
+                or payload["source_dataset_reference_artifact_id"]
+                != decision.dataset_reference_artifact_id
+                or payload["source_dataset_id"] != decision.dataset_id
+                or payload["dataset_fingerprint"] != decision.dataset_fingerprint
+                or payload["wfa_configuration_fingerprint"] != decision.wfa_configuration_fingerprint
+                or payload["evaluator_repository_revision"] != decision.evaluator_repository_revision
+                or payload["verdict"] != decision.wfa_verdict):
+            raise ValueError("WFA account does not match recorded authority")
+        return recover_wfa_accounts(payload, self.artifact_store, owner_id=owner_id)
 
     def load_current_decision(
         self,

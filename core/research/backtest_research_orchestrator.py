@@ -29,6 +29,7 @@ from core.research.models.research_catalog import (
     RunAttempt,
     RunAttemptState,
 )
+from core.research.financial_history import backtest_records, verify_backtest_records
 from core.research.models.research_evidence import (
     ResearchEvidence,
     ResearchEvidenceStatus,
@@ -413,6 +414,7 @@ class BacktestResearchOrchestrator:
         artifact_references: tuple[str, ...] = (),
         persist: bool = True,
         runtime_session_id: str | None = None,
+        financial_result: tuple | None = None,
     ) -> ResearchEvidence:
         provenance = {
             "computation_kind": ComputationKind.BACKTEST.value,
@@ -433,8 +435,17 @@ class BacktestResearchOrchestrator:
         if runtime_session_id is not None:
             provenance["runtime_session_id"] = runtime_session_id
 
+        evidence_id = self._evidence_id_factory()
+        if financial_result is not None:
+            manifest, result = financial_result
+            _, records = backtest_records(
+                evidence_id, manifest, result,
+                identity.repository_revision if identity.is_exact else None,
+            )
+            provenance.update(financial_version="1", financial_records=records)
+
         record = ResearchEvidence(
-            evidence_id=self._evidence_id_factory(),
+            evidence_id=evidence_id,
             created_at=self._clock(),
             status=status,
             dataset_context=dataset_context,
@@ -874,6 +885,7 @@ class BacktestResearchOrchestrator:
                     result_payload,
                     manifest,
                 )
+                verify_backtest_records(evidence, manifest, result_payload)
             except (TypeError, ValueError):
                 continue
 
@@ -1316,6 +1328,8 @@ class BacktestResearchOrchestrator:
             ),
             persist=(attempt is None),
             runtime_session_id=result.session_id if attempt is None else None,
+            financial_result=(execution_manifest, result_payload)
+            if "initial_capital" in result_payload and result_payload["bar_records"] else None,
         )
 
         if attempt is not None:
