@@ -116,3 +116,17 @@ The deferral does not remove or modify any approved security requirement and doe
 ### M9.8.3 — Completion
 
 The owner approved completion of M9.8.3 after [the implementation](https://github.com/kanasu-01/kanasu-trading-system/commit/5fe5f09ff9e14d6a1cf30c6264d13b8615404ac9) was published and verified. [GitHub Actions run #276](https://github.com/kanasu-01/kanasu-trading-system/actions/runs/49452624348) passed.
+
+### M9.8.20A — Outstanding operational verifications
+
+The [backup and restoration implementation](https://github.com/kanasu-01/kanasu-trading-system/commit/a076986472e9a8459e8eeab6c26e576113b74be1) passed isolated development tests and [GitHub Actions run #279](https://github.com/kanasu-01/kanasu-trading-system/actions/runs/49510516918). Independent protection of operational records remains unverified.
+
+1. **Independent storage.** Verify that the backup destination is physically independent of primary storage, has sufficient capacity and restricts access to authorized users.
+2. **Encryption credentials.** Verify that authorized personnel can securely recover the encryption key even if primary storage is lost. Keep the key separate from the archive.
+3. **Operational scheduling.** Verify daily operational backups, daily incremental historical backups after successful data collection and scheduled restoration checks (monthly by default).
+4. **Operational data coverage.** Confirm that the backup covers the complete authorized dataset, preserves consistency across databases and dependent artifacts, and complies with applicable market-data usage rights.
+5. **Isolated recovery.** Restore an independently stored recovery point in isolation. Verify database integrity, financial records, historical coverage, research dependencies and authentication safeguards. Confirm that invalidated sessions stay invalid, active records remain unchanged and trading stays inactive.
+6. **Upgrade and migration readiness.** Before any separately authorized upgrade or migration affecting persistent records, verify an independent recovery point covering the records involved, as required by [M9.8.20A §§5.4 and 11.12](user_spec/M9.8.20A.md).
+7. **Deployment environment.** Verify filesystem behavior, operating-system permissions and recovery safeguards on the intended host, including safe handling of interrupted restoration.
+
+M9.8.20A and M9.8.20 remain **Being implemented**. This list does not authorize operational migration, replacement of active records, deployment or trading.
