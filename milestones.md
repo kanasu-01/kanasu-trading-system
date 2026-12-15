@@ -50,7 +50,7 @@
 | 44 | M9.8.1A | Reconcile a single historical long-cash run across execution, accounting, saved records and replay on isolated fixtures | Implemented |
 | 45 | M9.8.1B | Extend common financial records to account, evaluation, owner, revision, ordered changes, linked reversals and recoverable balances | Not implemented |
 | 46 | M9.8.2 | Authentication and application security | Being implemented |
-| 47 | M9.8.3 | Error handling, logging, diagnostics and service status | Being implemented |
+| 47 | M9.8.3 | Error handling, logging, diagnostics and service status | Implemented |
 | 48 | M9.8.4 | Reliable background activities, recovery and duplicate prevention | Not implemented |
 | 49 | M9.8.5 | Common application interface and navigation | Not implemented |
 | 50 | M9.8.6 | Instruments, market identities and trading sessions | Not implemented |
@@ -76,7 +76,7 @@ Approved planning baseline: 13 December 2026. The roadmap continues M9.8 against
 
 ### Dependency-based execution order
 
-- M9.8.1A was completed using isolated development fixtures. Implement M9.8.2 and M9.8.3 next.
+- M9.8.1A was completed using isolated development fixtures. M9.8.3 is implemented. The ten M9.8.2 operational verifications remain deferred as recorded below.
 - Establish independent consistent backup and verified restoration (M9.8.20A) before migrating existing records; then complete M9.8.1B and M9.8.4–5.
 - Introduce versioned non-secret drafts and common settings controls (M9.8.20B) before the Strategy Builder and dependent workspaces. Continue M9.8.6–12 in dependency order.
 - Establish the notification inbox and delivery mechanisms (M9.8.19) after M9.8.5; connect each event producer as it becomes available.
@@ -112,6 +112,6 @@ M9.8.2 shall remain **Being implemented** until all applicable outstanding requi
 
 The deferral does not remove or modify any approved security requirement and does not authorize operational deployment or actual trading.
 
-### Next step
+### M9.8.3 — Completion
 
-Proceed with M9.8.3 (Error handling, logging, diagnostics and service status) without waiting for the outstanding environment-dependent verifications of M9.8.2.
+The owner approved completion of M9.8.3 after [the implementation](https://github.com/kanasu-01/kanasu-trading-system/commit/5fe5f09ff9e14d6a1cf30c6264d13b8615404ac9) was published and verified. [GitHub Actions run #276](https://github.com/kanasu-01/kanasu-trading-system/actions/runs/49452624348) passed.
