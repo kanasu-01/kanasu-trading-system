@@ -91,6 +91,27 @@ Approved planning baseline: 13 December 2026. The roadmap continues M9.8 against
 - Before implementing mixed Paper Trading batch admission in M9.8.17, resolve the conflict between product design 15.14 and M9.8 sections 5.5, 5.15, 5.20 and 6.18. The proposed interpretation is independent admission for isolated failures, with explicit accepted and blocked selections, and whole-submission blocking for shared safety, ownership, duplicate identity or recovery failures. This interpretation remains pending human confirmation; it does not block M9.8.1A. WFA batch admission remains all-or-none.
 - Future-only functionality remains excluded unless separately approved. Follow the current Global SOP for specifications, protected Git operations, verification and completion.
 
+### M9.8.2 — Implementation and outstanding verification
+
+The application implementation and automated functional, integration, regression and browser tests have been completed. Persistent security storage, database integrity, owner account preservation and security audit record preservation across application restarts have been verified.
+
+The following environment-dependent verifications are deferred until an appropriate operational environment is available, as approved on 15 December 2026:
+
+1. Suitability of the secured private deployment.
+2. Authentication through the actual deployed application on supported mobile browsers.
+3. Authenticated session persistence across physical device restarts.
+4. Actual Angel One authentication using officially supported mechanisms.
+5. Angel One reauthentication and restoration of authorized market data access.
+6. Secure server-side storage of broker credentials.
+7. Market-data-only provider permissions, wherever supported.
+8. Protection of security storage and audit records against unauthorized operating-system access.
+9. Protection of backups, application databases, configuration and administrative access.
+10. Final verification of applicable operational deployment security requirements.
+
+M9.8.2 shall remain **Being implemented** until all applicable outstanding requirements and mandatory verifications are completed and milestone completion is approved in accordance with the Global SOP.
+
+The deferral does not remove or modify any approved security requirement and does not authorize operational deployment or actual trading.
+
 ### Next step
 
-M9.8.2 (Authentication and application security) is being implemented, followed by M9.8.3 (Error handling, logging, diagnostics and service status).
+Proceed with M9.8.3 (Error handling, logging, diagnostics and service status) without waiting for the outstanding environment-dependent verifications of M9.8.2.
