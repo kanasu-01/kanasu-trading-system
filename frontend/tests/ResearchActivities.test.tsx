@@ -45,6 +45,7 @@ it("shows actual WFA progress, requests a stop and waits for the recorded outcom
   expect(await screen.findByText(/2\/5 windows/)).toHaveTextContent(
     "OOS 4/15 bars",
   );
+  vi.stubGlobal("confirm", () => true);
   fireEvent.click(screen.getByRole("button", { name: "Cancel WFA" }));
   expect(await screen.findByText(/stopping/)).toBeVisible();
   expect(fetch).toHaveBeenCalledWith(

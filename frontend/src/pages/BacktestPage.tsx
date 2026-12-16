@@ -1,10 +1,12 @@
 import { useActivity } from "@/auth/useActivity";
 import { useContext } from "react";
 import { SessionContext } from "@/auth/session";
-import { formatFillPrice } from "@/chart/utils/price";
+import { RecordsTable } from "@/components/RecordsTable";
+import { InstrumentSelect } from "@/components/InstrumentSelect";
+import { gain, money, rate as formatPercent, marketTime } from "@/lib/display";
 import { useEffect, useState } from "react";
 
-import { Link } from "react-router-dom";
+import { Link, useSearchParams, useLocation } from "react-router-dom";
 import { ResearchActivities } from "@/components/ResearchActivities";
 import { SavedBacktests } from "@/components/SavedBacktests";
 import { PerformancePanel } from "@/PerformancePanel";
@@ -19,10 +21,7 @@ import { AppLayout } from "@/app/AppLayout";
 import { DashboardSection } from "@/components/dashboard/DashboardSection";
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -38,23 +37,7 @@ import type {
   BacktestSummary,
 } from "@/types/backtest";
 
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat(
-    "en-IN",
-    {
-      maximumFractionDigits: 2,
-    },
-  ).format(value);
-}
-
-function formatPercent(value: number): string {
-  return `${formatNumber(value)}%`;
-}
-
-function errorMessage(
-  error: unknown,
-  fallback: string,
-): string {
+function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiRequestError) {
     return error.message;
   }
@@ -66,29 +49,14 @@ function errorMessage(
   return fallback;
 }
 
-function toRfc3339(
-  value: string,
-  timeZone: string,
-): string {
-  const match =
-    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(
-      value,
-    );
+function toRfc3339(value: string, timeZone: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
 
   if (!match) {
-    throw new Error(
-      "Start and end must use a valid date and time",
-    );
+    throw new Error("Start and end must use a valid date and time");
   }
 
-  const [
-    ,
-    year,
-    month,
-    day,
-    hour,
-    minute,
-  ] = match;
+  const [, year, month, day, hour, minute] = match;
 
   const utcGuess = new Date(
     Date.UTC(
@@ -100,41 +68,26 @@ function toRfc3339(
     ),
   );
 
-  const timeZoneName =
-    new Intl.DateTimeFormat(
-      "en-US",
-      {
-        timeZone,
-        timeZoneName: "longOffset",
-        hour: "2-digit",
-      },
-    )
-      .formatToParts(utcGuess)
-      .find(
-        (part) =>
-          part.type === "timeZoneName",
-      )?.value;
+  const timeZoneName = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "longOffset",
+    hour: "2-digit",
+  })
+    .formatToParts(utcGuess)
+    .find((part) => part.type === "timeZoneName")?.value;
 
   if (!timeZoneName) {
-    throw new Error(
-      `Unable to resolve timezone ${timeZone}`,
-    );
+    throw new Error(`Unable to resolve timezone ${timeZone}`);
   }
 
   let offset: string;
 
   if (timeZoneName === "GMT") {
     offset = "+00:00";
-  } else if (
-    /^GMT[+-]\d{2}:\d{2}$/.test(
-      timeZoneName,
-    )
-  ) {
+  } else if (/^GMT[+-]\d{2}:\d{2}$/.test(timeZoneName)) {
     offset = timeZoneName.slice(3);
   } else {
-    throw new Error(
-      `Unsupported timezone offset ${timeZoneName}`,
-    );
+    throw new Error(`Unsupported timezone offset ${timeZoneName}`);
   }
 
   return `${value}:00${offset}`;
@@ -166,61 +119,43 @@ function summaryItems(
     },
     {
       label: "Profitable Trade Rate",
-      value: formatPercent(
-        summary.net_profitable_trade_rate_pct,
-      ),
+      value: formatPercent(summary.net_profitable_trade_rate_pct),
     },
   ];
   const returns = [
     {
       label: "Mean Positive Return",
-      value: formatPercent(
-        summary.mean_positive_instrument_return_pct,
-      ),
+      value: formatPercent(summary.mean_positive_instrument_return_pct),
     },
     {
       label: "Mean Negative Return",
-      value: formatPercent(
-        summary.mean_negative_instrument_return_pct,
-      ),
+      value: formatPercent(summary.mean_negative_instrument_return_pct),
     },
     {
       label: "Mean Instrument Return",
-      value: formatPercent(
-        summary.mean_instrument_return_pct,
-      ),
+      value: formatPercent(summary.mean_instrument_return_pct),
     },
   ];
   const financial = [
     {
       label: "Gross Realized PnL",
-      value: formatNumber(
-        summary.gross_realized_pnl,
-      ),
+      value: gain(summary.gross_realized_pnl),
     },
     {
       label: "Net Realized PnL",
-      value: formatNumber(
-        summary.net_realized_pnl,
-      ),
+      value: gain(summary.net_realized_pnl),
     },
     {
       label: "Mean Net PnL / Trade",
-      value: formatNumber(
-        summary.mean_net_pnl_per_completed_trade,
-      ),
+      value: gain(summary.mean_net_pnl_per_completed_trade),
     },
     {
       label: "Account PnL",
-      value: formatNumber(
-        summary.account_pnl,
-      ),
+      value: gain(summary.account_pnl),
     },
     {
       label: "Account Return",
-      value: formatPercent(
-        summary.account_return_pct,
-      ),
+      value: formatPercent(summary.account_return_pct),
     },
   ];
   return [
@@ -228,13 +163,11 @@ function summaryItems(
     ...returns,
     {
       label: "Completed trade charges",
-      value: formatNumber(summary.completed_trade_transaction_cost_total),
+      value: money(summary.completed_trade_transaction_cost_total),
     },
     {
       label: "Max Equity Drawdown",
-      value: formatPercent(
-        summary.max_equity_drawdown_pct,
-      ),
+      value: formatPercent(summary.max_equity_drawdown_pct),
     },
   ];
 }
@@ -242,159 +175,165 @@ function summaryItems(
 const inputClassName =
   "h-8 w-full rounded-lg border border-slate-700 bg-transparent px-2.5 text-sm outline-none focus:border-slate-500";
 
-export function BacktestPage() {
+export function BacktestPage({ locked = false }: { locked?: boolean }) {
   const { stale, status } = useContext(System);
   const unavailable = status?.services.some(
-    (service) => service.name === "Backtesting" && service.state === "Unavailable",
+    (service) =>
+      service.name === "Backtesting" && service.state === "Unavailable",
   );
   const auth = useContext(SessionContext);
   const [saved] = useState(() => auth?.forms.backtest?.values ?? {});
   const activity = useActivity();
 
-  const [
-    config,
-    setConfig,
-  ] =
-    useState<BacktestConfigResponse | null>(
-      null,
-    );
+  const [config, setConfig] = useState<BacktestConfigResponse | null>(null);
 
-  const [loading, setLoading] =
-    useState(true);
+  const [loading, setLoading] = useState(true);
 
-  const [
-    configError,
-    setConfigError,
-  ] =
-    useState<string | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
 
-  const [
-    runError,
-    setRunError,
-  ] =
-    useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
 
-  const [
-    selectedSymbol,
-    setSelectedSymbol,
-  ] = useState("");
+  const [selectedSymbol, setSelectedSymbol] = useState("");
 
-  const [
-    selectedTimeframe,
-    setSelectedTimeframe,
-  ] = useState("");
+  const [selectedTimeframe, setSelectedTimeframe] = useState("");
 
-  const [
-    selectedStrategy,
-    setSelectedStrategy,
-  ] = useState("");
+  const [selectedStrategy, setSelectedStrategy] = useState("");
 
-  const [
-    selectedTimezone,
-    setSelectedTimezone,
-  ] = useState("");
+  const [selectedTimezone, setSelectedTimezone] = useState("");
 
-  const [startValue, setStartValue] =
-    useState(saved.startValue ?? "");
+  const [startValue, setStartValue] = useState(saved.startValue ?? "");
 
-  const [endValue, setEndValue] =
-    useState(saved.endValue ?? "");
+  const [endValue, setEndValue] = useState(saved.endValue ?? "");
 
-  const [
-    initialCapital,
-    setInitialCapital,
-  ] = useState(saved.initialCapital ?? "100000");
+  const [initialCapital, setInitialCapital] = useState(
+    saved.initialCapital ?? "100000",
+  );
 
-  const [
-    fastPeriod,
-    setFastPeriod,
-  ] = useState(saved.fastPeriod ?? "20");
+  const [fastPeriod, setFastPeriod] = useState(saved.fastPeriod ?? "20");
 
-  const [
-    slowPeriod,
-    setSlowPeriod,
-  ] = useState(saved.slowPeriod ?? "50");
+  const [slowPeriod, setSlowPeriod] = useState(saved.slowPeriod ?? "50");
 
-  const [
-    backtestResult,
-    setBacktestResult,
-  ] =
-    useState<BacktestRunResponse | null>(
-      null,
-    );
+  const [backtestResult, setBacktestResult] =
+    useState<BacktestRunResponse | null>(null);
 
-  const [submitted, setSubmitted] = useState("");
+  const [submission, track] = useState<{ activity: string; origin: string }>();
+  const location = useLocation();
+  const submitted =
+    submission?.origin === location.key ? submission.activity : "";
   const [showSaved, setShowSaved] = useState(false);
-  const [opening, setOpening] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const evidence = params.get("evidence");
+  const [retrieval, refetch] = useState(0);
+  const [failed, fail] = useState<{ id: string; message: string }>();
+  const [configRevision, retry] = useState(0);
+  const resultId = backtestResult?.evidence_id;
+  const opening =
+    evidence != null && evidence !== resultId && failed?.id !== evidence;
 
-  async function openSaved(id: string) {
-    setSubmitted("");
-    setOpening(true);
+  function openSaved(id: string) {
+    track(undefined);
     setRunError(null);
-    try {
-      setBacktestResult(await getSavedBacktest(id));
-    } catch (error) {
-      setRunError(errorMessage(error, "Saved result unavailable"));
-    } finally {
-      setOpening(false);
-    }
+    if (evidence === id) {
+      fail(undefined);
+      refetch((n) => n + 1);
+    } else setParams({ evidence: id });
   }
+  useEffect(() => {
+    let current = true;
+    if (evidence !== null) {
+      getSavedBacktest(evidence).then(
+        (result) => {
+          if (current) {
+            setBacktestResult(result);
+            fail(undefined);
+          }
+        },
+        (error) => {
+          if (current)
+            fail({
+              id: evidence,
+              message: errorMessage(error, "Saved result unavailable"),
+            });
+        },
+      );
+    }
+    return () => {
+      current = false;
+    };
+  }, [evidence, retrieval]);
 
-  const [isRunning, setIsRunning] =
-    useState(false);
+  const [isRunning, setIsRunning] = useState(false);
 
   function edit(name: string, value: string, apply: (v: string) => void) {
-    auth?.edit("backtest", {selectedSymbol, selectedStrategy, selectedTimeframe, selectedTimezone, startValue, endValue, initialCapital, fastPeriod, slowPeriod, [name]: value});
+    auth?.edit("backtest", {
+      selectedSymbol,
+      selectedStrategy,
+      selectedTimeframe,
+      selectedTimezone,
+      startValue,
+      endValue,
+      initialCapital,
+      fastPeriod,
+      slowPeriod,
+      [name]: value,
+    });
     apply(value);
   }
 
   useEffect(() => {
+    let current = true;
     async function loadConfig() {
       try {
-        const data =
-          await getBacktestConfig();
+        const data = await getBacktestConfig();
 
+        if (!current) return;
         setConfig(data);
 
         setSelectedSymbol(
-          data.symbols.some(item => item.symbol === saved.selectedSymbol) ? saved.selectedSymbol :
-          data.symbols[0]?.symbol ?? "",
+          data.symbols.some((item) => item.symbol === saved.selectedSymbol)
+            ? saved.selectedSymbol
+            : saved.selectedSymbol === undefined
+              ? (data.symbols[0]?.symbol ?? "")
+              : "",
         );
 
         setSelectedTimeframe(
-          data.timeframes.some(item => item.id === saved.selectedTimeframe) ? saved.selectedTimeframe :
-          data.timeframes[0]?.id ?? "",
+          data.timeframes.some((item) => item.id === saved.selectedTimeframe)
+            ? saved.selectedTimeframe
+            : (data.timeframes[0]?.id ?? ""),
         );
 
         setSelectedStrategy(
-          data.strategies.some(item => item.id === saved.selectedStrategy) ? saved.selectedStrategy :
-          data.strategies[0]?.id ?? "",
+          data.strategies.some((item) => item.id === saved.selectedStrategy)
+            ? saved.selectedStrategy
+            : (data.strategies[0]?.id ?? ""),
         );
 
         setSelectedTimezone(
-          data.timezones.some(item => item === saved.selectedTimezone) ? saved.selectedTimezone :
-          data.timezones[0] ?? "",
+          data.timezones.some((item) => item === saved.selectedTimezone)
+            ? saved.selectedTimezone
+            : (data.timezones[0] ?? ""),
         );
       } catch (error) {
+        if (!current) return;
         setConfigError(
-          errorMessage(
-            error,
-            "Failed to load backtest configuration",
-          ),
+          errorMessage(error, "Failed to load backtest configuration"),
         );
       } finally {
-        setLoading(false);
+        if (current) setLoading(false);
       }
     }
 
     void loadConfig();
-  }, [saved]);
+    return () => {
+      current = false;
+    };
+  }, [saved, configRevision]);
 
   async function handleRunBacktest() {
     setRunError(null);
 
-    const capital =
-      Number(initialCapital);
+    const capital = Number(initialCapital);
 
     const fast = Number(fastPeriod);
     const slow = Number(slowPeriod);
@@ -405,26 +344,17 @@ export function BacktestPage() {
       !selectedStrategy ||
       !selectedTimezone
     ) {
-      setRunError(
-        "Select all required configuration values",
-      );
+      setRunError("Select all required configuration values");
       return;
     }
 
     if (!startValue || !endValue) {
-      setRunError(
-        "Start and end are required",
-      );
+      setRunError("Start and end are required");
       return;
     }
 
-    if (
-      !Number.isFinite(capital) ||
-      capital <= 0
-    ) {
-      setRunError(
-        "Initial capital must be greater than zero",
-      );
+    if (!Number.isFinite(capital) || capital <= 0) {
+      setRunError("Initial capital must be greater than zero");
       return;
     }
 
@@ -435,449 +365,529 @@ export function BacktestPage() {
       slow <= 0 ||
       fast >= slow
     ) {
-      setRunError(
-        "SMA periods must be positive integers with fast < slow",
-      );
+      setRunError("SMA periods must be positive integers with fast < slow");
       return;
     }
 
     try {
-      const start = toRfc3339(
-        startValue,
-        selectedTimezone,
-      );
+      const start = toRfc3339(startValue, selectedTimezone);
 
-      const end = toRfc3339(
-        endValue,
-        selectedTimezone,
-      );
+      const end = toRfc3339(endValue, selectedTimezone);
 
-      if (
-        Date.parse(end) <=
-        Date.parse(start)
-      ) {
-        setRunError(
-          "End must be after start",
-        );
+      if (Date.parse(end) <= Date.parse(start)) {
+        setRunError("End must be after start");
         return;
       }
 
-      const payload: BacktestRunRequest =
-        {
-          symbol: selectedSymbol,
-          timeframe:
-            selectedTimeframe,
-          strategy_id:
-            selectedStrategy,
-          start,
-          end,
-          timezone:
-            selectedTimezone,
-          initial_capital: capital,
-          strategy_params: {
-            fast_period: fast,
-            slow_period: slow,
-          },
-        };
+      const payload: BacktestRunRequest = {
+        symbol: selectedSymbol,
+        timeframe: selectedTimeframe,
+        strategy_id: selectedStrategy,
+        start,
+        end,
+        timezone: selectedTimezone,
+        initial_capital: capital,
+        strategy_params: {
+          fast_period: fast,
+          slow_period: slow,
+        },
+      };
 
       setIsRunning(true);
 
-      const result =
-        await runBacktest(payload);
+      const result = await runBacktest(payload);
 
       if ("activity" in result) {
-        setSubmitted(result.activity);
+        track({ activity: result.activity, origin: location.key });
       } else {
         setBacktestResult(result);
       }
     } catch (error) {
       if (error instanceof ApiRequestError) activity.verify();
-      setRunError(
-        errorMessage(
-          error,
-          "Backtest execution failed",
-        ),
-      );
+      setRunError(errorMessage(error, "Backtest execution failed"));
     } finally {
       setIsRunning(false);
     }
   }
 
-  if (loading) {
-    return (
-      <AppLayout>
-        <div className="p-6">
-          Loading backtest configuration...
-        </div>
-      </AppLayout>
-    );
-  }
-
-  if (configError || !config) {
-    return (
-      <AppLayout>
-        <div className="p-6 text-red-400">
-          {configError ??
-            "Backtest configuration unavailable"}
-        </div>
-      </AppLayout>
-    );
-  }
-
+  const capitalValid =
+    Number.isFinite(Number(initialCapital)) && Number(initialCapital) > 0;
+  const periodsValid =
+    Number.isSafeInteger(Number(fastPeriod)) &&
+    Number.isSafeInteger(Number(slowPeriod)) &&
+    Number(fastPeriod) > 0 &&
+    Number(fastPeriod) < Number(slowPeriod);
+  const rangeValid = startValue && endValue && startValue < endValue;
+  const dataset = backtestResult
+    ? "Historical simulation · " +
+      (resultId ?? backtestResult.run_id) +
+      " · " +
+      backtestResult.symbol
+    : "";
   const canRun =
+    !locked &&
+    config?.symbols.filter((item) => item.symbol === selectedSymbol).length ===
+      1 &&
+    capitalValid &&
+    periodsValid &&
+    rangeValid &&
     Boolean(
       selectedSymbol &&
-        selectedTimeframe &&
-        selectedStrategy &&
-        selectedTimezone &&
-        startValue &&
-        endValue,
-    ) && !isRunning && !opening && !activity.status && !stale && !unavailable;
+      selectedTimeframe &&
+      selectedStrategy &&
+      selectedTimezone &&
+      startValue &&
+      endValue,
+    ) &&
+    !isRunning &&
+    !opening &&
+    !activity.status &&
+    !stale &&
+    !unavailable;
 
   return (
     <AppLayout>
-      <div className="p-6">
-        <div className="mb-8">
-          <div className="mb-2 text-3xl font-bold">
-            Backtest Workspace
-          </div>
-
-          <div className="text-slate-400">
-            Run an authoritative historical
-            strategy evaluation
+      <main className="workspace-page">
+        <div className="mb-6">
+          <h1 className="mb-2 text-3xl font-bold">Backtest Workspace</h1>
+          <p className="text-slate-400">
+            Historical simulation · No real orders
+          </p>
+          <div className="actions mt-3">
+            <Link className="diagnostic-link" to="/wfa">
+              Walk-Forward Analysis (WFA)
+            </Link>
+            <Link className="diagnostic-link" to="/replay">
+              Historical Replay
+            </Link>
           </div>
         </div>
 
-        {unavailable && <p role="alert">Backtesting unavailable. Check research storage in Services.</p>}
-        {auth && <Link className="diagnostic-link" to={logs+"?environment=Backtesting"+(selectedStrategy?"&strategy="+encodeURIComponent(selectedStrategy):"")}>Strategy diagnostics</Link>}
-        {backtestResult && (runError || isRunning || opening || submitted) && <p role="status">Showing a previous result. The latest request has no verified result yet.</p>}
-        {activity.status && <p role="status">{activity.status} <button onClick={activity.verify}>Check status</button></p>}
+        {unavailable && (
+          <p role="alert">
+            Backtesting unavailable. Check research storage in Services.
+          </p>
+        )}
+        {auth && (
+          <Link
+            className="diagnostic-link"
+            to={
+              logs +
+              "?environment=Backtesting" +
+              (selectedStrategy
+                ? "&strategy=" + encodeURIComponent(selectedStrategy)
+                : "")
+            }
+          >
+            Strategy diagnostics
+          </Link>
+        )}
+        {backtestResult && (runError || isRunning || opening || submitted) && (
+          <p role="status">
+            Showing a previous result. The latest request has no verified result
+            yet.
+          </p>
+        )}
+        {activity.status && (
+          <p role="status">
+            {activity.status}{" "}
+            <button onClick={activity.verify}>Check status</button>
+          </p>
+        )}
         {activity.result && <p>{activity.result}</p>}
         {auth && <ResearchActivities submitted={submitted} open={openSaved} />}
-        <DashboardSection title="Configuration">
-          <Card>
-            <CardContent className="p-6">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <div>
-                  <div className="mb-2 text-sm text-slate-400">
-                    Market
+        {locked ? null : loading ? (
+          <p role="status">Loading backtest configuration...</p>
+        ) : configError || !config ? (
+          <>
+            <p role="alert">
+              {configError ?? "Backtest configuration unavailable"}
+            </p>
+            <button
+              onClick={() => {
+                setConfigError(null);
+                setLoading(true);
+                retry((x) => x + 1);
+              }}
+            >
+              Retry configuration
+            </button>
+          </>
+        ) : (
+          <DashboardSection title="Configuration">
+            <Card>
+              <CardContent className="p-6">
+                <p className="mb-4 text-sm">
+                  All inputs required · Capital in INR · SMA periods in bars
+                </p>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                  <div>
+                    <div className="mb-2 text-sm text-slate-400">Market</div>
+
+                    <div className="flex h-8 items-center rounded-lg border border-slate-800 px-2.5 text-sm">
+                      {config.markets.map((market) => market.name).join(", ") ||
+                        "-"}
+                    </div>
                   </div>
 
-                  <div className="flex h-8 items-center rounded-lg border border-slate-800 px-2.5 text-sm">
-                    {config.markets
-                      .map(
-                        (market) =>
-                          market.name,
-                      )
-                      .join(", ") || "-"}
-                  </div>
-                </div>
+                  <div>
+                    <div className="mb-2 text-sm text-slate-400">Symbol</div>
 
-                <div>
-                  <div className="mb-2 text-sm text-slate-400">
-                    Symbol
+                    <InstrumentSelect
+                      historical
+                      symbols={config.symbols}
+                      value={selectedSymbol}
+                      choose={(value) =>
+                        edit("selectedSymbol", value, setSelectedSymbol)
+                      }
+                    />
                   </div>
 
-                  <Select
-                    value={selectedSymbol}
-                    onValueChange={value => edit("selectedSymbol", value, setSelectedSymbol)}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
+                  <div>
+                    <div className="mb-2 text-sm text-slate-400">Timeframe</div>
 
-                    <SelectContent>
-                      {config.symbols.map(
-                        (symbol) => (
-                          <SelectItem
-                            key={
-                              symbol.symbol
-                            }
-                            value={
-                              symbol.symbol
-                            }
-                          >
-                            {symbol.symbol}
+                    <Select
+                      value={selectedTimeframe}
+                      onValueChange={(value) =>
+                        edit("selectedTimeframe", value, setSelectedTimeframe)
+                      }
+                    >
+                      <SelectTrigger aria-label="Timeframe" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+
+                      <SelectContent>
+                        {config.timeframes.map((timeframe) => (
+                          <SelectItem key={timeframe.id} value={timeframe.id}>
+                            {timeframe.label}
                           </SelectItem>
-                        ),
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <div className="mb-2 text-sm text-slate-400">
-                    Timeframe
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
-                  <Select
-                    value={
-                      selectedTimeframe
-                    }
-                    onValueChange={value => edit("selectedTimeframe", value, setSelectedTimeframe)}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
+                  <div>
+                    <div className="mb-2 text-sm text-slate-400">Strategy</div>
 
-                    <SelectContent>
-                      {config.timeframes.map(
-                        (timeframe) => (
-                          <SelectItem
-                            key={
-                              timeframe.id
-                            }
-                            value={
-                              timeframe.id
-                            }
-                          >
-                            {
-                              timeframe.label
-                            }
+                    <Select
+                      value={selectedStrategy}
+                      onValueChange={(value) =>
+                        edit("selectedStrategy", value, setSelectedStrategy)
+                      }
+                    >
+                      <SelectTrigger aria-label="Strategy" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+
+                      <SelectContent>
+                        {config.strategies.map((strategy) => (
+                          <SelectItem key={strategy.id} value={strategy.id}>
+                            {strategy.name}
                           </SelectItem>
-                        ),
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <div className="mb-2 text-sm text-slate-400">
-                    Strategy
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
-                  <Select
-                    value={
-                      selectedStrategy
-                    }
-                    onValueChange={value => edit("selectedStrategy", value, setSelectedStrategy)}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
+                  <div>
+                    <div className="mb-2 text-sm text-slate-400">Timezone</div>
 
-                    <SelectContent>
-                      {config.strategies.map(
-                        (strategy) => (
-                          <SelectItem
-                            key={
-                              strategy.id
-                            }
-                            value={
-                              strategy.id
-                            }
-                          >
-                            {
-                              strategy.name
-                            }
-                          </SelectItem>
-                        ),
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
+                    <Select
+                      value={selectedTimezone}
+                      onValueChange={(value) =>
+                        edit("selectedTimezone", value, setSelectedTimezone)
+                      }
+                    >
+                      <SelectTrigger aria-label="Timezone" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
 
-                <div>
-                  <div className="mb-2 text-sm text-slate-400">
-                    Timezone
-                  </div>
-
-                  <Select
-                    value={
-                      selectedTimezone
-                    }
-                    onValueChange={value => edit("selectedTimezone", value, setSelectedTimezone)}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-
-                    <SelectContent>
-                      {config.timezones.map(
-                        (timezone) => (
-                          <SelectItem
-                            key={timezone}
-                            value={timezone}
-                          >
+                      <SelectContent>
+                        {config.timezones.map((timezone) => (
+                          <SelectItem key={timezone} value={timezone}>
                             {timezone}
                           </SelectItem>
-                        ),
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <label
+                      className="mb-2 block text-sm text-slate-400"
+                      htmlFor="backtest-start"
+                    >
+                      Start
+                    </label>
+
+                    <input
+                      required
+                      id="backtest-start"
+                      aria-label="Backtest start"
+                      type="datetime-local"
+                      className={inputClassName}
+                      value={startValue}
+                      onChange={(event) =>
+                        edit("startValue", event.target.value, setStartValue)
+                      }
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      className="mb-2 block text-sm text-slate-400"
+                      htmlFor="backtest-end"
+                    >
+                      End
+                    </label>
+
+                    <input
+                      required
+                      id="backtest-end"
+                      aria-label="Backtest end"
+                      type="datetime-local"
+                      className={inputClassName}
+                      aria-invalid={Boolean(
+                        startValue && endValue && !rangeValid,
                       )}
-                    </SelectContent>
-                  </Select>
+                      value={endValue}
+                      onChange={(event) =>
+                        edit("endValue", event.target.value, setEndValue)
+                      }
+                    />
+                    {startValue && endValue && !rangeValid && (
+                      <p role="alert" className="text-red-400">
+                        End must be after start.
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      className="mb-2 block text-sm text-slate-400"
+                      htmlFor="initial-capital"
+                    >
+                      Initial Capital
+                    </label>
+
+                    <input
+                      required
+                      id="initial-capital"
+                      aria-label="Initial capital"
+                      type="number"
+                      min="0"
+                      step="any"
+                      className={inputClassName}
+                      aria-invalid={Boolean(!capitalValid)}
+                      value={initialCapital}
+                      onChange={(event) =>
+                        edit(
+                          "initialCapital",
+                          event.target.value,
+                          setInitialCapital,
+                        )
+                      }
+                    />
+                    {!capitalValid && (
+                      <p role="alert" className="text-red-400">
+                        Enter a positive amount in INR.
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      className="mb-2 block text-sm text-slate-400"
+                      htmlFor="fast-period"
+                    >
+                      SMA Fast Period
+                    </label>
+
+                    <input
+                      required
+                      id="fast-period"
+                      aria-label="SMA fast period"
+                      type="number"
+                      min="1"
+                      step="1"
+                      className={inputClassName}
+                      value={fastPeriod}
+                      onChange={(event) =>
+                        edit("fastPeriod", event.target.value, setFastPeriod)
+                      }
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      className="mb-2 block text-sm text-slate-400"
+                      htmlFor="slow-period"
+                    >
+                      SMA Slow Period
+                    </label>
+
+                    <input
+                      required
+                      id="slow-period"
+                      aria-label="SMA slow period"
+                      type="number"
+                      min="1"
+                      step="1"
+                      className={inputClassName}
+                      aria-invalid={Boolean(!periodsValid)}
+                      value={slowPeriod}
+                      onChange={(event) =>
+                        edit("slowPeriod", event.target.value, setSlowPeriod)
+                      }
+                    />
+                    {!periodsValid && (
+                      <p role="alert" className="text-red-400">
+                        Use positive whole periods with fast below slow.
+                      </p>
+                    )}
+                  </div>
                 </div>
 
-                <div>
-                  <label
-                    className="mb-2 block text-sm text-slate-400"
-                    htmlFor="backtest-start"
+                {runError ? (
+                  <div
+                    className="mt-5 rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-300"
+                    role="alert"
                   >
-                    Start
-                  </label>
+                    {runError}
+                  </div>
+                ) : null}
 
-                  <input
-                    id="backtest-start"
-                    aria-label="Backtest start"
-                    type="datetime-local"
-                    className={
-                      inputClassName
-                    }
-                    value={startValue}
-                    onChange={(event) =>
-                      edit("startValue", event.target.value, setStartValue)
-                    }
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className="mb-2 block text-sm text-slate-400"
-                    htmlFor="backtest-end"
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <Button
+                    onClick={(event) => {
+                      if (event.detail <= 1) void handleRunBacktest();
+                    }}
+                    disabled={!canRun}
                   >
-                    End
-                  </label>
-
-                  <input
-                    id="backtest-end"
-                    aria-label="Backtest end"
-                    type="datetime-local"
-                    className={
-                      inputClassName
-                    }
-                    value={endValue}
-                    onChange={(event) =>
-                      edit("endValue", event.target.value, setEndValue)
-                    }
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className="mb-2 block text-sm text-slate-400"
-                    htmlFor="initial-capital"
+                    {isRunning ? "Running..." : "Run Backtest"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={isRunning}
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          "Reset these inputs to defaults? Saved inputs stay unchanged until you save.",
+                        )
+                      )
+                        return;
+                      const defaults = {
+                        selectedSymbol: config.symbols[0]?.symbol ?? "",
+                        selectedTimeframe: config.timeframes[0]?.id ?? "",
+                        selectedStrategy: config.strategies[0]?.id ?? "",
+                        selectedTimezone: config.timezones[0] ?? "",
+                        initialCapital: "100000",
+                        fastPeriod: "20",
+                        slowPeriod: "50",
+                        startValue: "",
+                        endValue: "",
+                      };
+                      setSelectedSymbol(defaults.selectedSymbol);
+                      setSelectedTimeframe(defaults.selectedTimeframe);
+                      setSelectedStrategy(defaults.selectedStrategy);
+                      setSelectedTimezone(defaults.selectedTimezone);
+                      setInitialCapital(defaults.initialCapital);
+                      setFastPeriod(defaults.fastPeriod);
+                      setSlowPeriod(defaults.slowPeriod);
+                      setStartValue("");
+                      setEndValue("");
+                      setRunError(null);
+                      auth?.edit("backtest", defaults);
+                    }}
                   >
-                    Initial Capital
-                  </label>
-
-                  <input
-                    id="initial-capital"
-                    aria-label="Initial capital"
-                    type="number"
-                    min="0"
-                    step="any"
-                    className={
-                      inputClassName
-                    }
-                    value={initialCapital}
-                    onChange={(event) =>
-                      edit("initialCapital", event.target.value, setInitialCapital)
-                    }
-                  />
+                    Reset defaults
+                  </Button>
                 </div>
-
-                <div>
-                  <label
-                    className="mb-2 block text-sm text-slate-400"
-                    htmlFor="fast-period"
-                  >
-                    SMA Fast Period
-                  </label>
-
-                  <input
-                    id="fast-period"
-                    aria-label="SMA fast period"
-                    type="number"
-                    min="1"
-                    step="1"
-                    className={
-                      inputClassName
-                    }
-                    value={fastPeriod}
-                    onChange={(event) =>
-                      edit("fastPeriod", event.target.value, setFastPeriod)
-                    }
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className="mb-2 block text-sm text-slate-400"
-                    htmlFor="slow-period"
-                  >
-                    SMA Slow Period
-                  </label>
-
-                  <input
-                    id="slow-period"
-                    aria-label="SMA slow period"
-                    type="number"
-                    min="1"
-                    step="1"
-                    className={
-                      inputClassName
-                    }
-                    value={slowPeriod}
-                    onChange={(event) =>
-                      edit("slowPeriod", event.target.value, setSlowPeriod)
-                    }
-                  />
-                </div>
-              </div>
-
-              {runError ? (
-                <div
-                  className="mt-5 rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-300"
-                  role="alert"
-                >
-                  {runError}
-                </div>
-              ) : null}
-
-              <div className="mt-6">
-                <Button
-                  onClick={(event) => {
-                    if (event.detail <= 1) void handleRunBacktest();
-                  }}
-                  disabled={!canRun}
-                >
-                  {isRunning
-                    ? "Running..."
-                    : "Run Backtest"}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </DashboardSection>
+              </CardContent>
+            </Card>
+          </DashboardSection>
+        )}
 
         <div className="mb-5 space-y-3">
           <Button variant="outline" onClick={() => setShowSaved(!showSaved)}>
             {showSaved ? "Hide saved Backtests" : "Browse saved Backtests"}
           </Button>
-          {showSaved && <SavedBacktests key={backtestResult?.evidence_id} onOpen={openSaved} disabled={opening || isRunning} />}
-          {opening && <p>Opening saved Backtest…</p>}
+          {showSaved && (
+            <SavedBacktests
+              key={backtestResult?.evidence_id}
+              onOpen={openSaved}
+              disabled={isRunning}
+            />
+          )}
+          {opening && <p role="status">Opening saved Backtest…</p>}
+          {failed && failed.id === evidence && (
+            <p role="alert">
+              {failed.message}{" "}
+              <button onClick={() => openSaved(evidence)}>Retry result</button>
+            </p>
+          )}
         </div>
 
         <DashboardSection title="Results">
-          {!backtestResult ? (
+          {!backtestResult || (auth && resultId !== evidence) ? (
             <Card>
               <CardContent className="p-6 text-slate-400">
                 {isRunning
                   ? "Running backtest..."
-                  : "Run a backtest to view authoritative results."}
+                  : evidence !== null
+                    ? "Select a saved result to inspect it."
+                    : "Run a backtest or choose a saved result."}
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-6" key={dataset}>
+              <p>
+                Simulated results · Account return on initial capital ·
+                Instrument return on entry price · Drawdown from the preceding
+                equity peak
+              </p>
+              {backtestResult.evidence_status !== "ACCEPTED" && (
+                <p role="alert">
+                  Incomplete evidence. Review diagnostics before using these
+                  results.
+                </p>
+              )}
               {backtestResult.evidence_id && (
                 <div className="space-y-2 break-all text-sm">
-                  {backtestResult.attempt_id && <Link className="diagnostic-link" to={logs+"?activity="+encodeURIComponent(backtestResult.attempt_id)}>Activity diagnostics</Link>}
-                  <div>Evidence {backtestResult.evidence_status} · {backtestResult.evidence_id}</div>
-                  {backtestResult.attempt_id && <div>Attempt {backtestResult.attempt_id}</div>}
-                  {backtestResult.strategy_params && (
-                    <div>Recorded parameters · {Object.entries(backtestResult.strategy_params)
-                      .map(([name, value]) => name.replaceAll("_", " ") + " " + String(value)).join(" · ")}</div>
+                  {backtestResult.attempt_id && (
+                    <Link
+                      className="diagnostic-link"
+                      to={
+                        logs +
+                        "?activity=" +
+                        encodeURIComponent(backtestResult.attempt_id)
+                      }
+                    >
+                      Activity diagnostics
+                    </Link>
                   )}
-                  <Link className="text-sky-400 underline" to={`/replay?evidence=${encodeURIComponent(backtestResult.evidence_id)}`}>
+                  <div>
+                    Evidence {backtestResult.evidence_status} ·{" "}
+                    {backtestResult.evidence_id}
+                  </div>
+                  {backtestResult.attempt_id && (
+                    <div>Attempt {backtestResult.attempt_id}</div>
+                  )}
+                  {backtestResult.strategy_params && (
+                    <div>
+                      Recorded parameters ·{" "}
+                      {Object.entries(backtestResult.strategy_params)
+                        .map(
+                          ([name, value]) =>
+                            name.replaceAll("_", " ") + " " + String(value),
+                        )
+                        .join(" · ")}
+                    </div>
+                  )}
+                  <Link
+                    className="text-sky-400 underline"
+                    to={`/replay?evidence=${encodeURIComponent(backtestResult.evidence_id)}`}
+                  >
                     Replay this Backtest
                   </Link>
                 </div>
@@ -886,83 +896,51 @@ export function BacktestPage() {
                 <CardContent className="p-6">
                   <div className="grid grid-cols-1 gap-4 text-sm md:grid-cols-2 xl:grid-cols-4">
                     <div>
-                      <div className="text-slate-400">
-                        Run ID
-                      </div>
+                      <div className="text-slate-400">Run ID</div>
                       <div className="mt-1 break-all font-medium">
-                        {
-                          backtestResult.run_id
-                        }
+                        {backtestResult.run_id}
                       </div>
                     </div>
 
                     <div>
-                      <div className="text-slate-400">
-                        Status
-                      </div>
+                      <div className="text-slate-400">Status</div>
                       <div className="mt-1 font-medium">
-                        {
-                          backtestResult.status
-                        }
+                        {backtestResult.status}
                       </div>
                     </div>
 
                     <div>
-                      <div className="text-slate-400">
-                        Symbol / Timeframe
-                      </div>
+                      <div className="text-slate-400">Symbol / Timeframe</div>
                       <div className="mt-1 font-medium">
-                        {
-                          backtestResult.symbol
-                        }{" "}
-                        /{" "}
-                        {
-                          backtestResult.timeframe
-                        }
+                        {backtestResult.symbol} / {backtestResult.timeframe}
                       </div>
                     </div>
 
                     <div>
-                      <div className="text-slate-400">
-                        Strategy
-                      </div>
+                      <div className="text-slate-400">Strategy</div>
                       <div className="mt-1 font-medium">
-                        {
-                          backtestResult.strategy_id
-                        }
+                        {backtestResult.strategy_id}
                       </div>
                     </div>
 
                     <div>
-                      <div className="text-slate-400">
-                        Start
-                      </div>
+                      <div className="text-slate-400">Start</div>
                       <div className="mt-1 font-medium">
-                        {
-                          backtestResult.start
-                        }
+                        {marketTime(backtestResult.start)}
                       </div>
                     </div>
 
                     <div>
-                      <div className="text-slate-400">
-                        End
-                      </div>
+                      <div className="text-slate-400">End</div>
                       <div className="mt-1 font-medium">
-                        {
-                          backtestResult.end
-                        }
+                        {marketTime(backtestResult.end)}
                       </div>
                     </div>
 
                     <div>
-                      <div className="text-slate-400">
-                        Timezone
-                      </div>
+                      <div className="text-slate-400">Timezone</div>
                       <div className="mt-1 font-medium">
-                        {
-                          backtestResult.timezone
-                        }
+                        {backtestResult.timezone}
                       </div>
                     </div>
                   </div>
@@ -970,13 +948,23 @@ export function BacktestPage() {
               </Card>
 
               {backtestResult.bar_records?.length ? (
-                <PerformancePanel records={backtestResult.bar_records} cursor={backtestResult.bar_records.length - 1} />
+                <PerformancePanel
+                  dataset={dataset}
+                  records={backtestResult.bar_records}
+                  cursor={backtestResult.bar_records.length - 1}
+                />
               ) : backtestResult.bar_records ? (
-                <p>Initial capital ₹{backtestResult.initial_capital} · No recorded candles.</p>
-              ) : <p>Complete executions and incurred charges are unavailable.</p>}
+                <p>
+                  Initial capital {money(backtestResult.initial_capital)} · No
+                  recorded candles.
+                </p>
+              ) : (
+                <p>Complete executions and incurred charges are unavailable.</p>
+              )}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 {summaryItems(
-                  backtestResult.summary, Boolean(backtestResult.bar_records?.length),
+                  backtestResult.summary,
+                  Boolean(backtestResult.bar_records?.length),
                 ).map((item) => (
                   <MetricCard
                     key={item.label}
@@ -992,52 +980,28 @@ export function BacktestPage() {
                     Equity Curve
                   </div>
 
-                  {backtestResult
-                    .equity_curve.length ===
-                  0 ? (
+                  {backtestResult.equity_curve.length === 0 ? (
                     <div className="text-sm text-slate-400">
-                      No equity points were
-                      returned.
+                      No equity points were returned.
                     </div>
                   ) : (
-                    <div className="max-h-80 overflow-auto">
-                      <table className="w-full min-w-96 text-left text-sm">
-                        <thead className="sticky top-0 bg-slate-950">
-                          <tr className="border-b border-slate-800 text-slate-400">
-                            <th className="p-2">
-                              Timestamp
-                            </th>
-                            <th className="p-2 text-right">
-                              Equity
-                            </th>
-                          </tr>
-                        </thead>
-
-                        <tbody>
-                          {backtestResult.equity_curve.map(
-                            (point) => (
-                              <tr
-                                key={
-                                  point.timestamp
-                                }
-                                className="border-b border-slate-900"
-                              >
-                                <td className="p-2">
-                                  {
-                                    point.timestamp
-                                  }
-                                </td>
-                                <td className="p-2 text-right">
-                                  {formatNumber(
-                                    point.equity,
-                                  )}
-                                </td>
-                              </tr>
-                            ),
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                    <RecordsTable
+                      rows={backtestResult.equity_curve}
+                      name="Equity"
+                      dataset={dataset}
+                      columns={[
+                        {
+                          label: "Timestamp",
+                          type: "time",
+                          get: (r) => r.timestamp,
+                        },
+                        {
+                          label: "Equity (INR)",
+                          type: "amount",
+                          get: (r) => r.equity,
+                        },
+                      ]}
+                    />
                   )}
                 </CardContent>
               </Card>
@@ -1048,143 +1012,77 @@ export function BacktestPage() {
                     Completed Trades
                   </div>
 
-                  {backtestResult.trades
-                    .length === 0 ? (
+                  {backtestResult.trades.length === 0 ? (
                     <div className="text-sm text-slate-400">
-                      No completed trades were
-                      produced for this run.
+                      No completed trades were produced for this run.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[1200px] text-left text-sm">
-                        <thead>
-                          <tr className="border-b border-slate-800 text-slate-400">
-                            <th className="p-2">
-                              Symbol
-                            </th>
-                            <th className="p-2">
-                              Direction
-                            </th>
-                            <th className="p-2">
-                              Entry
-                            </th>
-                            <th className="p-2 text-right">
-                              Entry Price
-                            </th>
-                            <th className="p-2">
-                              Exit
-                            </th>
-                            <th className="p-2 text-right">
-                              Exit Price
-                            </th>
-                            <th className="p-2 text-right">
-                              Stop
-                            </th>
-                            <th className="p-2 text-right">
-                              Qty
-                            </th>
-                            <th className="p-2">
-                              Exit Reason
-                            </th>
-                            <th className="p-2 text-right">
-                              Gross PnL
-                            </th>
-                            <th className="p-2 text-right">
-                              Costs
-                            </th>
-                            <th className="p-2 text-right">
-                              Net PnL
-                            </th>
-                            <th className="p-2 text-right">
-                              Return
-                            </th>
-                          </tr>
-                        </thead>
-
-                        <tbody>
-                          {backtestResult.trades.map(
-                            (
-                              trade,
-                              index,
-                            ) => (
-                              <tr
-                                key={`${trade.entry_time}-${trade.exit_time}-${index}`}
-                                className="border-b border-slate-900"
-                              >
-                                <td className="p-2">
-                                  {
-                                    trade.symbol
-                                  }
-                                </td>
-                                <td className="p-2">
-                                  {
-                                    trade.direction
-                                  }
-                                </td>
-                                <td className="p-2">
-                                  {
-                                    trade.entry_time
-                                  }
-                                </td>
-                                <td className="p-2 text-right">
-                                  {formatFillPrice(trade.entry_price)}
-                                </td>
-                                <td className="p-2">
-                                  {
-                                    trade.exit_time
-                                  }
-                                </td>
-                                <td className="p-2 text-right">
-                                  {formatFillPrice(trade.exit_price)}
-                                </td>
-                                <td className="p-2 text-right">
-                                  {formatNumber(
-                                    trade.stop_price,
-                                  )}
-                                </td>
-                                <td className="p-2 text-right">
-                                  {
-                                    trade.quantity
-                                  }
-                                </td>
-                                <td className="p-2">
-                                  {
-                                    trade.exit_reason
-                                  }
-                                </td>
-                                <td className="p-2 text-right">
-                                  {formatNumber(
-                                    trade.gross_pnl,
-                                  )}
-                                </td>
-                                <td className="p-2 text-right">
-                                  {formatNumber(
-                                    trade.transaction_cost,
-                                  )}
-                                </td>
-                                <td className="p-2 text-right">
-                                  {formatNumber(
-                                    trade.net_pnl,
-                                  )}
-                                </td>
-                                <td className="p-2 text-right">
-                                  {formatPercent(
-                                    trade.instrument_return_pct,
-                                  )}
-                                </td>
-                              </tr>
-                            ),
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                    <RecordsTable
+                      rows={backtestResult.trades}
+                      name="Trades"
+                      dataset={dataset}
+                      columns={[
+                        { label: "Symbol", get: (r) => r.symbol },
+                        { label: "Direction", get: (r) => r.direction },
+                        { label: "Quantity", get: (r) => r.quantity },
+                        {
+                          label: "Entry",
+                          type: "time",
+                          get: (r) => r.entry_time,
+                        },
+                        {
+                          label: "Entry price (INR)",
+                          type: "price",
+                          get: (r) => r.entry_price,
+                        },
+                        {
+                          label: "Stop (INR)",
+                          type: "price",
+                          get: (r) => r.stop_price,
+                        },
+                        {
+                          label: "Exit",
+                          type: "time",
+                          get: (r) => r.exit_time,
+                        },
+                        {
+                          label: "Exit price (INR)",
+                          type: "price",
+                          get: (r) => r.exit_price,
+                        },
+                        { label: "Exit reason", get: (r) => r.exit_reason },
+                        {
+                          label: "Gross realized PnL (INR)",
+                          type: "change",
+                          get: (r) => r.gross_pnl,
+                          sum: true,
+                        },
+                        {
+                          label: "Charges (INR)",
+                          type: "amount",
+                          get: (r) => r.transaction_cost,
+                          sum: true,
+                        },
+                        {
+                          label: "Net realized PnL (INR)",
+                          type: "change",
+                          get: (r) => r.net_pnl,
+                          sum: true,
+                        },
+                        {
+                          label: "Instrument return (%)",
+                          type: "percent",
+                          get: (r) => r.instrument_return_pct,
+                        },
+                      ]}
+                    />
                   )}
                 </CardContent>
               </Card>
             </div>
           )}
         </DashboardSection>
-      </div>
+      </main>
     </AppLayout>
   );
 }

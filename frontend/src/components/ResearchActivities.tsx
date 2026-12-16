@@ -1,7 +1,8 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { apiRequest } from "@/api/apiClient";
-import { logs } from "@/diagnostics/system";
+import { marketTime } from "@/lib/display";
+import { logs, System } from "@/diagnostics/system";
 import { Button } from "@/components/ui/button";
 
 type Activity = {
@@ -47,9 +48,12 @@ type Overview = {
   registered_ready: boolean;
   eligible: string[];
 };
-type Detail = {
+type Detail = Activity & {
   attempts: Activity[];
-  results?: Record<string, { decision: string; outcome: string }>;
+  results?: Record<
+    string,
+    { decision: string; outcome: string; result?: string }
+  >;
 };
 const active = ["queued", "preparing", "running", "finalizing", "stopping"];
 const retryable = ["interrupted", "cancelled", "failed"];
@@ -57,17 +61,61 @@ const retryable = ["interrupted", "cancelled", "failed"];
 export function ResearchActivities({
   submitted,
   open,
+  wfa = false,
 }: {
   submitted: string;
-  open: (evidence: string) => void;
+  wfa?: boolean;
+  open?: (evidence: string) => void;
 }) {
   const [data, setData] = useState<Overview>();
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sequence, refresh] = useState(0);
-  const [expanded, expand] = useState("");
+  const [params, setParams] = useSearchParams();
+  const [local, expand] = useState("");
+  const requested = wfa ? params.get("attempt") : null;
+  const expanded = requested ?? local;
+  const [query, search] = useState("");
+  const { stale: offline, status } = useContext(System);
+  const unavailable =
+    offline ||
+    status?.services.some(
+      (s) => s.name === "Walk-Forward Analysis" && s.state === "Unavailable",
+    );
   const [detail, setDetail] = useState<Detail>();
+  const [failed, fail] = useState("");
+  const [all, showAll] = useState(false);
+  useEffect(() => {
+    if (requested === null && !expanded) return;
+    let current = true;
+    let timer: number;
+    async function inspect() {
+      try {
+        if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(expanded))
+          throw Error();
+        const response = await apiRequest<Detail>(
+          "/activities/" + expanded,
+          undefined,
+          "History unavailable.",
+        );
+        if (!current) return;
+        if (response.id !== expanded || (wfa && response.kind !== "WFA"))
+          throw Error();
+        setDetail(response);
+        fail("");
+        if (active.includes(response.state))
+          timer = window.setTimeout(inspect, 2000);
+      } catch {
+        if (current) fail(expanded);
+      }
+    }
+    void inspect();
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [expanded, requested, wfa, sequence]);
   const [chosen, select] = useState<string[]>([]);
   const pending = useRef(new Map<string, string>());
   const loaded = useRef("");
@@ -79,7 +127,7 @@ export function ResearchActivities({
       loaded.current !== item.id
     ) {
       loaded.current = item.id;
-      open(item.evidence);
+      open?.(item.evidence);
     }
   });
   useEffect(() => {
@@ -99,15 +147,6 @@ export function ResearchActivities({
           view.jobs.some((j) => ["QUEUED", "RUNNING"].includes(j.state))
         )
           delay = 1000;
-        if (expanded && expanded !== "all") {
-          const result = await apiRequest<Detail>(
-            "/activities/" + expanded,
-            undefined,
-            "History unavailable.",
-          );
-          if (!live) return;
-          setDetail(result);
-        }
         setData(view);
         setStale(false);
         onUpdate(view);
@@ -122,13 +161,20 @@ export function ResearchActivities({
       live = false;
       clearTimeout(timer);
     };
-  }, [submitted, sequence, expanded]);
+  }, [submitted, sequence]);
 
   async function act(
     path: string,
     input?: { revision: string; trials: string[] },
   ) {
-    if (busy) return;
+    if (busy || offline || (input && unavailable)) return;
+    if (
+      path.endsWith("/cancel") &&
+      !window.confirm(
+        "Request cancellation? Completed evidence will be preserved.",
+      )
+    )
+      return;
     const body = JSON.stringify(input);
     const signature = path + body;
     const id = pending.current.get(signature) ?? crypto.randomUUID();
@@ -146,7 +192,8 @@ export function ResearchActivities({
         "Check activity status before trying again.",
       );
       pending.current.delete(signature);
-      if (input) select([]);
+      if (input)
+        select((items) => items.filter((t) => !input.trials.includes(t)));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Refresh activity status.");
     } finally {
@@ -154,14 +201,41 @@ export function ResearchActivities({
       refresh((x) => x + 1);
     }
   }
-  if (stale)
+  const lost = stale && (
+    <p role="alert">
+      Activity status unavailable. Check the server before retrying.{" "}
+      <button onClick={() => refresh((x) => x + 1)}>Refresh</button>
+    </p>
+  );
+  if (!data) return lost || <p role="status">Loading research activities…</p>;
+  const selected =
+    detail?.id === expanded && failed !== expanded ? detail : undefined;
+  const activities = data.activities.filter((a) => !wfa || a.kind === "WFA");
+  if (selected && !activities.some((a) => a.id === selected.id))
+    activities.unshift(selected);
+  const filter = query.trim().toLowerCase();
+  const matches = data.jobs.filter((j) =>
+    [j.revision, j.trial, j.instrument, j.state].some((v) =>
+      v.toLowerCase().includes(filter),
+    ),
+  );
+  const eligible = new Set(data.eligible);
+  const selection = chosen.filter((t) => eligible.has(t));
+  const locked = busy || offline || stale;
+  if (!wfa && !activities.length && !data.jobs.length && !stale)
     return (
-      <p role="alert">
-        Activity status unavailable. Check the server before retrying.{" "}
-        <button onClick={() => refresh((x) => x + 1)}>Refresh</button>
+      <p className="my-4 text-sm text-slate-400">
+        No recent research activities.
       </p>
     );
-  if (!data || (!data.activities.length && !data.jobs.length)) return null;
+  const matchingIds = new Set(matches.map((j) => j.id));
+  const groups = new Map<string, Job[]>();
+  for (const job of data.jobs) {
+    const group = groups.get(job.revision) ?? [];
+    group.push(job);
+    groups.set(job.revision, group);
+  }
+
   return (
     <section
       aria-label="Research activities"
@@ -173,7 +247,34 @@ export function ResearchActivities({
         runs.
       </p>
       {error && <p role="alert">{error}</p>}
-      {data.activities.map((a, i) => {
+      {lost}
+      {(offline || stale) && (
+        <p>
+          Current activity unknown. Showing last confirmed records with their
+          update times.
+        </p>
+      )}
+      {busy && <p role="status">Sending request…</p>}
+      {!activities.length && (
+        <p>No recent {wfa ? "WFA" : "research"} activities.</p>
+      )}
+      {unavailable && (
+        <p role="alert">
+          WFA status unavailable. Check services before starting.
+        </p>
+      )}
+      {(requested !== null || expanded) &&
+        !selected &&
+        (failed === expanded ? (
+          <p role="alert">
+            Attempt unavailable. Check the link and access, or{" "}
+            <button onClick={() => refresh((x) => x + 1)}>retry history</button>
+            .
+          </p>
+        ) : (
+          <p role="status">Loading attempt…</p>
+        ))}
+      {activities.map((a, i) => {
         const p = a.progress;
         return (
           <article
@@ -183,17 +284,26 @@ export function ResearchActivities({
               i >= 5 &&
               !active.includes(a.state) &&
               a.activity !== submitted &&
-              expanded !== "all" &&
+              !all &&
               expanded !== a.id
             }
           >
             <strong>
               {a.kind} · {a.instrument ?? p.instrument}{" "}
               {a.strategy ?? p.strategy} · {a.state}
+              {active.includes(a.state) &&
+                !p.total &&
+                !p.total_bars &&
+                !p.total_windows && (
+                  <progress
+                    className="ml-2 max-w-full"
+                    aria-label={a.kind + " " + a.state}
+                  />
+                )}
             </strong>
             <p>
               {a.revision && <>Revision {a.revision} · </>}
-              {new Date(a.updated).toLocaleString()} · {a.id.slice(0, 8)}
+              {marketTime(a.updated)} · {a.id.slice(0, 8)}
             </p>
             {p.stage && (
               <p>
@@ -224,7 +334,7 @@ export function ResearchActivities({
               {active.includes(a.state) && a.state !== "stopping" && (
                 <Button
                   variant="outline"
-                  disabled={busy}
+                  disabled={locked}
                   onClick={() => act("/activities/" + a.id + "/cancel")}
                 >
                   Cancel {a.kind}
@@ -233,7 +343,7 @@ export function ResearchActivities({
               {retryable.includes(a.state) && (
                 <Button
                   variant="outline"
-                  disabled={busy}
+                  disabled={locked || (a.kind === "WFA" && unavailable)}
                   onClick={() => act("/activities/" + a.id + "/retry")}
                 >
                   {a.kind === "WFA"
@@ -241,7 +351,7 @@ export function ResearchActivities({
                     : "Retry Backtest"}
                 </Button>
               )}
-              {a.evidence && (
+              {open && a.evidence && (
                 <Button variant="outline" onClick={() => open(a.evidence!)}>
                   Open result
                 </Button>
@@ -249,7 +359,10 @@ export function ResearchActivities({
               <button
                 onClick={() => {
                   setDetail(undefined);
-                  expand(expanded === a.id ? "" : a.id);
+                  fail("");
+                  const next = expanded === a.id ? "" : a.id;
+                  if (wfa) setParams(next ? { attempt: next } : {});
+                  else expand(next);
                 }}
               >
                 {expanded === a.id ? "Hide attempts" : "View attempts"}
@@ -258,16 +371,17 @@ export function ResearchActivities({
                 Diagnostics
               </Link>
             </div>
-            {expanded === a.id && detail && (
+            {expanded === a.id && selected && (
               <ul>
-                {detail.attempts.map((x) => (
+                {selected.attempts.map((x) => (
                   <li key={x.id}>
-                    {x.id} · {x.state} · {new Date(x.updated).toLocaleString()}
+                    {x.id} · {x.state} · {marketTime(x.updated)}
                   </li>
                 ))}
-                {Object.entries(detail.results ?? {}).map(([trial, r]) => (
+                {Object.entries(selected.results ?? {}).map(([trial, r]) => (
                   <li key={trial}>
                     Trial {trial} · {r.outcome} · {r.decision}
+                    {r.result && " · Result " + r.result}
                   </li>
                 ))}
               </ul>
@@ -275,10 +389,37 @@ export function ResearchActivities({
           </article>
         );
       })}
-      {data.activities.length > 5 && (
-        <button onClick={() => expand(expanded === "all" ? "" : "all")}>
-          Recent activity history
-        </button>
+      {activities.length > 5 && (
+        <button onClick={() => showAll(!all)}>Recent activity history</button>
+      )}
+      {(wfa || data.jobs.length > 0) && (
+        <h3 className="mt-5 font-semibold">Registered trials</h3>
+      )}
+      {(wfa || data.jobs.length > 0) && !data.eligible.length && (
+        <p>
+          To start WFA, complete a registered study and qualify trials under the
+          active policy. Check the study evidence and server bindings if no
+          trials are eligible.
+        </p>
+      )}
+      {!!data.jobs.length && (
+        <div className="actions my-2">
+          <label>
+            Find trials{" "}
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </label>
+          {matches.length} of {data.jobs.length} · {selection.length} selected
+          <button disabled={!selection.length} onClick={() => select([])}>
+            Clear selection
+          </button>
+          {!matches.length && (
+            <p>No matching trials. Clear the search to see all.</p>
+          )}
+        </div>
       )}
       {data.jobs.length > 0 && !data.registered_ready && (
         <p>
@@ -286,12 +427,10 @@ export function ResearchActivities({
           bindings.
         </p>
       )}
-      {[...new Set(data.jobs.map((j) => j.revision))].map((revision) => {
-        const group = data.jobs.filter((j) => j.revision === revision);
+      {[...new Set(matches.map((j) => j.revision))].map((revision) => {
+        const group = groups.get(revision)!;
         const trials = group
-          .filter(
-            (j) => chosen.includes(j.trial) && data.eligible.includes(j.trial),
-          )
+          .filter((j) => selection.includes(j.trial))
           .map((j) => j.trial);
         return (
           <details key={revision} className="my-2 wrap-anywhere">
@@ -300,66 +439,72 @@ export function ResearchActivities({
               {group.filter((j) => j.state === "SUCCEEDED").length}/
               {group.length} successful
             </summary>
-            {group.map((j) => (
-              <div
-                key={j.id}
-                className="my-2 flex flex-wrap items-center gap-2"
-              >
-                {data.eligible.includes(j.trial) && (
-                  <input
-                    type="checkbox"
-                    aria-label={"Select for WFA " + j.trial}
-                    checked={chosen.includes(j.trial)}
-                    onChange={(e) =>
-                      select(
-                        e.target.checked
-                          ? [...chosen, j.trial]
-                          : chosen.filter((t) => t !== j.trial),
-                      )
-                    }
-                  />
-                )}
-                <span>
-                  {j.instrument} · {j.trial} ·{" "}
-                  {j.cancel_requested && j.state === "RUNNING"
-                    ? "Stopping"
-                    : j.state}
-                  {j.state === "RUNNING" && j.progress.stage && (
-                    <> · {j.progress.stage}</>
-                  )}
-                  {j.progress.bars != null && (
-                    <>
-                      {" "}
-                      · {j.progress.bars}/{j.progress.total_bars} bars
-                    </>
-                  )}
-                  {j.reason && <> · {j.reason}</>}
-                </span>
-                {["QUEUED", "RUNNING"].includes(j.state) &&
-                  !j.cancel_requested && (
-                    <Button
-                      disabled={busy}
-                      onClick={() =>
-                        act("/activities/jobs/" + j.id + "/cancel")
+            {group
+              .filter(
+                (j) => matchingIds.has(j.id) || selection.includes(j.trial),
+              )
+              .map((j) => (
+                <div
+                  key={j.id}
+                  className="my-2 flex flex-wrap items-center gap-2"
+                >
+                  {eligible.has(j.trial) && (
+                    <input
+                      type="checkbox"
+                      aria-label={"Select for WFA " + j.trial}
+                      checked={chosen.includes(j.trial)}
+                      onChange={(e) =>
+                        select(
+                          e.target.checked
+                            ? [...chosen, j.trial]
+                            : chosen.filter((t) => t !== j.trial),
+                        )
                       }
-                    >
-                      Cancel trial
-                    </Button>
+                    />
                   )}
-                {retryable.includes(j.disposition.toLowerCase()) &&
-                  !["QUEUED", "RUNNING"].includes(j.state) && (
-                    <Button
-                      disabled={busy}
-                      onClick={() => act("/activities/jobs/" + j.id + "/retry")}
-                    >
-                      Retry trial
-                    </Button>
-                  )}
-              </div>
-            ))}
+                  <span>
+                    {j.instrument} · {j.trial} ·{" "}
+                    {j.cancel_requested && j.state === "RUNNING"
+                      ? "Stopping"
+                      : j.state}
+                    {j.state === "RUNNING" && j.progress.stage && (
+                      <> · {j.progress.stage}</>
+                    )}
+                    {j.progress.bars != null && (
+                      <>
+                        {" "}
+                        · {j.progress.bars}/{j.progress.total_bars} bars
+                      </>
+                    )}
+                    {j.reason && <> · {j.reason}</>}
+                  </span>
+                  {["QUEUED", "RUNNING"].includes(j.state) &&
+                    !j.cancel_requested && (
+                      <Button
+                        disabled={locked}
+                        onClick={() =>
+                          act("/activities/jobs/" + j.id + "/cancel")
+                        }
+                      >
+                        Cancel trial
+                      </Button>
+                    )}
+                  {retryable.includes(j.disposition.toLowerCase()) &&
+                    !["QUEUED", "RUNNING"].includes(j.state) && (
+                      <Button
+                        disabled={locked}
+                        onClick={() =>
+                          act("/activities/jobs/" + j.id + "/retry")
+                        }
+                      >
+                        Retry trial
+                      </Button>
+                    )}
+                </div>
+              ))}
             {group.some((j) => ["QUEUED", "RUNNING"].includes(j.state)) && (
               <Button
-                disabled={busy}
+                disabled={locked}
                 onClick={() =>
                   act(
                     "/research/study-revisions/" +
@@ -373,10 +518,10 @@ export function ResearchActivities({
             )}
             {!!trials.length && (
               <Button
-                disabled={busy}
+                disabled={locked || unavailable}
                 onClick={() => act("/activities/wfa", { revision, trials })}
               >
-                Start WFA
+                Start WFA ({trials.length})
               </Button>
             )}
           </details>

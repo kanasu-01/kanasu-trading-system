@@ -201,20 +201,4 @@
   .system .quick-search > label:first-child {
     grid-column: 1/-1;
   }
-  .topbar .service-label {
-    display: none;
-  }
-  .topbar .actions a.condition {
-    padding: 0.25rem;
-  }
-  .topbar .actions {
-    justify-content: space-between;
-    width: 100%;
-  }
-  .topbar .actions a,
-  .topbar .actions select,
-  .topbar .actions button {
-    font-size: 0.78rem;
-    padding: 0.35rem;
-  }
 }

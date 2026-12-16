@@ -47,9 +47,14 @@ function PrivateMonitor({ children }: { children: ReactNode }) {
       mark(true);
       lost.current = true;
     };
+    const visible = () => {
+      if (!document.hidden) refresh();
+    };
+    document.addEventListener("visibilitychange", visible);
     window.addEventListener("online", online);
     window.addEventListener("offline", disconnected);
     return () => {
+      document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("online", online);
       window.removeEventListener("offline", disconnected);
     };
@@ -69,7 +74,7 @@ function PrivateMonitor({ children }: { children: ReactNode }) {
       try {
         const result = await apiRequest<Status>(
           "/system/status",
-          undefined,
+          { signal: AbortSignal.timeout(8000) },
           "Unable to verify service status.",
         );
         if (!current) return;

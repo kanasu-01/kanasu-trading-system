@@ -53,6 +53,8 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Owner access", () => {
   it.each([
     "/account",
+    "/wfa?attempt=private",
+    "/backtest?evidence=private",
     "/backtest",
     "/portfolio",
     "/paper",
@@ -67,6 +69,18 @@ describe("Owner access", () => {
     ).toBe(true);
     fireEvent.click(within(dialog).getByText("Cancel"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  it("explains an invalid address without loading private records", async () => {
+    client.mockImplementation(() => response({ authenticated: false }));
+    open("/invalid?evidence=private");
+    expect(await screen.findByText("Page unavailable")).toBeVisible();
+    expect(screen.queryByText(/private/)).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "return to the Dashboard" }),
+    ).toHaveAttribute("href", "/");
+    expect(
+      client.mock.calls.every(([url]) => url === "/api/auth/session"),
+    ).toBe(true);
   });
   it("retains a valid route and prevents duplicate or automatic operations", async () => {
     let finish!: (response: Response) => void;

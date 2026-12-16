@@ -1,3 +1,4 @@
+import { marketTime } from "@/lib/display";
 import { createContext } from "react";
 
 export type Condition =
@@ -16,8 +17,7 @@ export type Service = {
 export type Status = { checked: number; services: Service[] };
 export const system = "/settings/system";
 export const logs = system + "/logs";
-export const date = (time?: number | null) =>
-  time ? new Date(time * 1000).toLocaleString() : "Unknown";
+export const date = marketTime;
 export const System = createContext<{
   status?: Status;
   state: Condition;

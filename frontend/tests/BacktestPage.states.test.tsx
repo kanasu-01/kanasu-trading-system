@@ -330,19 +330,11 @@ describe(
 
         expect(
           screen.getAllByText(
-            "2025-05-01T09:15:00+05:30",
+            "01 May 2025, 09:15:00 IST",
           ),
         ).toHaveLength(2);
 
-        const formattedEquity =
-          new Intl.NumberFormat(
-            "en-IN",
-            {
-              maximumFractionDigits: 2,
-            },
-          ).format(
-            100250.5,
-          );
+        const formattedEquity = "₹1,00,250.50";
 
         expect(
           screen.getByText(

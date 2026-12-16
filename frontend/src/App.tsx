@@ -5,14 +5,18 @@ import {
   useEffect,
   useEffectEvent,
   useState,
+  useRef,
 } from "react";
 import {
   Routes,
   Route,
-  Navigate,
+  Link,
   useLocation,
   useNavigate,
 } from "react-router-dom";
+import { Navigation, useNavigationMode, titles } from "./app/navigation";
+import { AppLayout } from "./app/AppLayout";
+import { WfaPage } from "./pages/WfaPage";
 import { BacktestPage } from "./pages/BacktestPage";
 import { PaperTradingPage } from "./pages/PaperTradingPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
@@ -43,10 +47,17 @@ const privatePages = {
   [logs]: <SystemPage showLogs />,
   "/backtest": <BacktestPage />,
   "/replay": (
-    <Suspense fallback={<p>Loading Replay…</p>}>
+    <Suspense
+      fallback={
+        <AppLayout>
+          <p>Loading Replay…</p>
+        </AppLayout>
+      }
+    >
       <ReplayPage />
     </Suspense>
   ),
+  "/wfa": <WfaPage />,
   "/paper": <PaperTradingPage />,
   "/portfolio": <PortfolioPage />,
   "/account": <Account />,
@@ -54,15 +65,33 @@ const privatePages = {
 
 export default function App() {
   const pathname = useLocation().pathname.replace(/\/+$/, "") || "/";
+  const navigation = useNavigationMode();
+  useEffect(() => {
+    document.title =
+      (Object.hasOwn(titles, pathname)
+        ? titles[pathname]
+        : "Page unavailable") + " · Kanasu";
+  }, [pathname]);
   const navigate = useNavigate();
   const [forms, setForms] = useState<Forms>({});
   const [confirm, ask] = useState(false);
   const [saving, wait] = useState(false);
+  const [missing, unavailable] = useState<FormName>();
   const [error, report] = useState("");
   const [conflict, setConflict] = useState<FormName>();
   const [revision, reload] = useState(0);
+  const epoch = useRef(0);
+  const [savedMessage, notify] = useState("");
   const [ready, load] = useState("");
+  useEffect(() => {
+    if (!savedMessage) return;
+    const timer = setTimeout(() => notify(""), 8000);
+    return () => clearTimeout(timer);
+  }, [savedMessage]);
   const reset = useCallback(() => {
+    epoch.current++;
+    unavailable(undefined);
+    notify("");
     setForms({});
     load("");
     setConflict(undefined);
@@ -97,6 +126,7 @@ export default function App() {
     const local = forms[name];
     if (local?.dirty && local.version !== saved.version) setConflict(name);
     if (!local?.dirty) setForms((prev) => ({ ...prev, [name]: saved }));
+    unavailable(undefined);
     load(name);
   });
 
@@ -113,8 +143,7 @@ export default function App() {
         receiveInputs(key, saved);
       },
       () => {
-        if (current)
-          report("Saved inputs unavailable. Retry before continuing.");
+        if (current) unavailable(key);
       },
     );
     return () => {
@@ -123,38 +152,78 @@ export default function App() {
     };
   }, [key, authenticated, revision]);
 
-  function latest(name: FormName) {
-    setForms((prev) => ({ ...prev, [name]: undefined }));
-    setConflict(undefined);
-    ask(false);
+  async function latest(name: FormName) {
+    const stamp = epoch.current;
+    const local = forms[name];
     report("");
-    load("");
-    reload((v) => v + 1);
+    wait(true);
+    try {
+      const current = await apiRequest<Inputs>(
+        "/inputs/" + name,
+        undefined,
+        "Could not load latest inputs. Keep editing or try again.",
+      );
+      if (stamp !== epoch.current) return;
+      setForms((prev) =>
+        prev[name] === local ? { ...prev, [name]: current } : prev,
+      );
+
+      setConflict(undefined);
+      ask(false);
+      report("");
+      if (key === name) {
+        load("");
+        reload((v) => v + 1);
+      }
+    } catch (err) {
+      if (stamp === epoch.current) report((err as Error).message);
+    } finally {
+      wait(false);
+    }
   }
 
-  async function end(save: boolean) {
+  async function end(save: boolean, logout = true) {
+    if (saving) return;
+    const stamp = epoch.current;
+    let target: FormName | undefined;
+    notify("");
     wait(true);
     report("");
     try {
       if (save)
         for (const name of dirty) {
+          target = name;
           const { values, version } = forms[name]!;
           const saved = await apiRequest<{ version: number }>(
             "/inputs/" + name,
             {
               method: "PUT",
+              signal: AbortSignal.timeout(15000),
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ ...values, version }),
             },
             "Save failed. Your inputs are still here.",
           );
+          if (stamp !== epoch.current) return;
+          setConflict((c) => (c === name ? undefined : c));
           setForms((prev) => ({
             ...prev,
-            [name]: { values, version: saved.version },
+            [name]:
+              prev[name]?.values === values
+                ? { values, version: saved.version }
+                : { ...prev[name]!, version: saved.version },
           }));
         }
-      await session.logout();
+      if (logout) await session.logout();
+      else notify("Inputs saved. Any further edits are kept in this tab.");
     } catch (err) {
+      if (stamp !== epoch.current) return;
+      if ((err as { status?: number }).status === 409) {
+        setConflict(target);
+        ask(false);
+        report("");
+        return;
+      }
       report((err as Error).message);
     } finally {
       wait(false);
@@ -167,6 +236,8 @@ export default function App() {
     <SessionContext.Provider
       value={{
         owner: session.owner,
+        saving,
+        save: () => void end(true, false),
         login: session.login,
         warning: session.warning,
         forms,
@@ -175,11 +246,13 @@ export default function App() {
           ask(true);
         },
         passwordChanged: session.passwordChanged,
-        edit: (name, values) =>
+        edit: (name, values) => {
+          notify("");
           setForms((prev) => ({
             ...prev,
             [name]: { version: prev[name]?.version ?? 0, values, dirty: true },
-          })),
+          }));
+        },
         reload: latest,
       }}
     >
@@ -196,48 +269,99 @@ export default function App() {
           )}
         </div>
       )}
+      {authenticated && savedMessage && (
+        <div className="notice" role="status">
+          {savedMessage}
+          <button onClick={() => notify("")}>Dismiss</button>
+        </div>
+      )}
       {authenticated && conflict && (
         <div className="notice" role="alert">
           Saved {conflict} inputs changed elsewhere. Your edits are still here.
           <button onClick={() => setConflict(undefined)}>Keep editing</button>
-          <button onClick={() => latest(conflict)}>Load latest</button>
+          <button
+            disabled={saving}
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Discard your local edits and load the latest saved inputs?",
+                )
+              )
+                void latest(conflict);
+            }}
+          >
+            Load latest
+          </button>
         </div>
       )}
       {authenticated && !confirm && error && (
         <div role="alert" className="notice">
           {error}
+          <button onClick={() => report("")}>Dismiss</button>
+        </div>
+      )}
+      {authenticated && missing && key === missing && (
+        <div className="notice" role="alert">
+          Saved inputs unavailable. Configuration is locked until inputs load.
           <button
             onClick={() => {
-              report("");
+              unavailable(undefined);
               reload((n) => n + 1);
             }}
           >
-            Retry
+            Retry inputs
           </button>
         </div>
       )}
-      <Monitor enabled={authenticated}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          {Object.entries(privatePages).map(([path, page]) => (
+      <Navigation.Provider value={navigation}>
+        <Monitor enabled={authenticated}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            {Object.entries(privatePages).map(([path, page]) => (
+              <Route
+                key={path}
+                caseSensitive
+                path={path}
+                element={
+                  !authenticated ? (
+                    <HomePage />
+                  ) : key && ready !== key ? (
+                    missing === key ? (
+                      key === "backtest" ? (
+                        <BacktestPage key="locked" locked />
+                      ) : (
+                        <PaperTradingPage key="locked" locked />
+                      )
+                    ) : (
+                      <AppLayout>
+                        <p className="p-6" role="status">
+                          Loading current workspace…
+                        </p>
+                      </AppLayout>
+                    )
+                  ) : (
+                    page
+                  )
+                }
+              />
+            ))}
             <Route
-              key={path}
-              caseSensitive
-              path={path}
+              path="*"
               element={
-                !authenticated ? (
-                  <HomePage />
-                ) : key && ready !== key ? (
-                  <p className="p-6">Loading current workspace…</p>
-                ) : (
-                  page
-                )
+                <AppLayout>
+                  <main className="account">
+                    <h1>Page unavailable</h1>Check the address or{" "}
+                    <Link className="diagnostic-link" to="/">
+                      return to the Dashboard
+                    </Link>
+                    .
+                  </main>
+                </AppLayout>
               }
             />
-          ))}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Monitor>
+          </Routes>
+        </Monitor>
+      </Navigation.Provider>
       {!session.checking &&
         (session.prompt ||
           (!authenticated && protectedRoute && !session.unconfirmed)) && (
@@ -246,13 +370,18 @@ export default function App() {
             success={session.success}
             close={() => {
               session.dismiss();
-              if (!authenticated) reset();
+              if (!authenticated) {
+                if (dirty.length) navigate("/", { replace: true });
+                else reset();
+              }
             }}
           />
         )}
       {authenticated && confirm && (
         <Dialog title="Log out?" busy={saving} close={() => ask(false)}>
           <p>
+            {pathname === "/account" &&
+              "Password fields cannot be saved and will be cleared. "}
             Backtests, WFA, Paper Trading and other server activities continue.
             Broker connections stay independent.
           </p>

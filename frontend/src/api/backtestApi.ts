@@ -8,8 +8,7 @@ import type {
   SavedBacktestOption,
 } from "@/types/backtest";
 
-export async function getBacktestConfig():
-Promise<BacktestConfigResponse> {
+export async function getBacktestConfig(): Promise<BacktestConfigResponse> {
   return apiRequest<BacktestConfigResponse>(
     "/backtest/config",
     undefined,
@@ -39,19 +38,40 @@ export async function runBacktest(
 
 export function listSavedBacktests() {
   return apiRequest<SavedBacktestOption[]>(
-    "/backtest/results", undefined, "Saved Backtests are unavailable.",
+    "/backtest/results",
+    undefined,
+    "Saved Backtests are unavailable.",
   );
 }
 
 export async function getSavedBacktest(evidenceId: string) {
+  if (
+    !evidenceId.trim() ||
+    evidenceId === "." ||
+    evidenceId === ".." ||
+    /[\\/]/.test(evidenceId)
+  )
+    throw Error("Invalid result address. Choose a saved Backtest.");
   const result = await apiRequest<BacktestRunResponse>(
-    `/backtest/results/${encodeURIComponent(evidenceId)}`, undefined,
+    `/backtest/results/${encodeURIComponent(evidenceId)}`,
+    undefined,
     "Saved Backtest is unavailable.",
-  );
-  if (result.evidence_id !== evidenceId || result.status !== "completed" ||
-      !Array.isArray(result.bar_records) ||
-      result.bar_records.some(bar => !bar.financials || !Array.isArray(bar.executions))) {
-    throw new Error("Verified executions and financial records are unavailable.");
+  ).catch((error) => {
+    if (error.status === 403)
+      throw Error("Access denied. Check permission to view this result.");
+    throw error;
+  });
+  if (
+    result.evidence_id !== evidenceId ||
+    result.status !== "completed" ||
+    !Array.isArray(result.bar_records) ||
+    result.bar_records.some(
+      (bar) => !bar.financials || !Array.isArray(bar.executions),
+    )
+  ) {
+    throw new Error(
+      "Verified executions and financial records are unavailable.",
+    );
   }
   return result;
 }

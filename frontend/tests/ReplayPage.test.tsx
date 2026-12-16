@@ -133,7 +133,7 @@ it("restores recorded states and hides all later fills, marks and statistics on 
   fireEvent.click(button("Run Full"));
   expect(screen.getByText("₹10,145.31")).toBeVisible();
   expect(screen.getByText("₹4.69")).toBeVisible();
-  expect(screen.getByText("₹188.48")).toBeVisible();
+  expect(screen.getByText("+₹188.48")).toBeVisible();
   expect(screen.getByTestId("visible")).toHaveTextContent("100,100,110");
   fireEvent.click(button("Reset"));
   expect(screen.queryByText("₹10,145.31")).toBeNull();
@@ -211,6 +211,13 @@ it("removes future zones and colors by recorded net outcome even on a price gain
   ]);
   renderTradeZones(api, bars, 0, ref);
   expect(chart.removeSeries).toHaveBeenCalledOnce();
+});
+
+it("explains denied access without showing private record identifiers", async () => {
+  mount({ code: "forbidden", message: "private account information" }, 403);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Access denied");
+  expect(screen.queryByText(/private account information/)).toBeNull();
+  expect(screen.queryByText("Account equity")).toBeNull();
 });
 
 it.each([

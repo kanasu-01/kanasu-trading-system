@@ -1,5 +1,7 @@
 import { useContext, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Dialog } from "./Dialogs";
+import { marketTime as date } from "@/lib/display";
+import { Link, useBlocker, useBeforeUnload } from "react-router-dom";
 import { system } from "@/diagnostics/system";
 import { apiRequest, ApiRequestError } from "@/api/apiClient";
 import { AppLayout } from "@/app/AppLayout";
@@ -56,11 +58,7 @@ function Connection() {
             : "Unknown"}
         </dd>
         <dt>Last market update</dt>
-        <dd>
-          {status?.last_update
-            ? new Date(status.last_update).toLocaleString()
-            : "Unknown"}
-        </dd>
+        <dd>{status?.last_update ? date(status.last_update) : "Unknown"}</dd>
       </dl>
       {error && <p role="alert">{error}</p>}
       <div className="actions">
@@ -92,12 +90,37 @@ function Connection() {
   );
 }
 
+function PasswordGuard() {
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      currentLocation.pathname !== nextLocation.pathname,
+  );
+  useBeforeUnload((e) => {
+    e.preventDefault();
+    e.returnValue = true;
+  });
+  if (blocker.state !== "blocked")
+    return (
+      <p role="status">
+        Unsaved password fields · passwords cannot be saved as drafts.
+      </p>
+    );
+  return (
+    <Dialog title="Leave security settings?" close={blocker.reset}>
+      <p>Password fields cannot be saved as drafts. Leaving will clear them.</p>
+      <div className="actions">
+        <button onClick={blocker.reset}>Stay on this page</button>
+        <button onClick={blocker.proceed}>Discard and continue</button>
+      </div>
+    </Dialog>
+  );
+}
 export function Account() {
   const auth = useContext(SessionContext)!;
   const owner = auth.owner!;
   const [error, report] = useState("");
   const [busy, pending] = useState(false);
-  const date = (seconds: number) => new Date(seconds * 1000).toLocaleString();
+  const [dirty, mark] = useState(false);
   return (
     <AppLayout>
       <main className="account">
@@ -137,6 +160,13 @@ export function Account() {
           <form
             className="secure-form"
             method="post"
+            onInput={(e) =>
+              mark(
+                ["current", "password", "confirmation"].some(
+                  (name) => !!new FormData(e.currentTarget).get(name),
+                ),
+              )
+            }
             onSubmit={async (e) => {
               e.preventDefault();
               if (busy) return;
@@ -156,6 +186,7 @@ export function Account() {
                 );
               } finally {
                 form.reset();
+                mark(false);
                 pending(false);
               }
             }}
@@ -168,6 +199,7 @@ export function Account() {
               name="username"
               value={owner.username}
             />
+            {dirty && <PasswordGuard />}
             <Password label="Current password" name="current" current />
             <Password label="New password" name="password" />
             <Password label="Confirm new password" name="confirmation" />

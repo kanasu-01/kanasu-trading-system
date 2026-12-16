@@ -66,6 +66,9 @@ def run(tmp):
                 "/portfolio",
                 "/backtest",
                 "/replay",
+                "/wfa",
+                "/settings/system",
+                "/settings/system/logs",
             ):
                 return await FileResponse(
                     DIST / "index.html",
@@ -175,7 +178,7 @@ def run(tmp):
                     "request",
                     lambda req, executions=executions: (
                         executions.append(req.method)
-                        if req.url.endswith(("/run", "/start", "/stop"))
+                        if req.method == "POST" and (req.url.endswith(("/run", "/start", "/stop")) or "/api/activities/" in req.url)
                         else None
                     ),
                 )
@@ -188,6 +191,50 @@ def run(tmp):
                 expect(page.get_by_text("Account overview")).to_have_count(0)
                 page.get_by_text("Cancel", exact=True).click()
                 expect(page).to_have_url(url + "/")
+                nav = page.locator("#workspaces")
+                expect(nav).to_have_attribute("data-mode", "hidden" if mobile else "expanded")
+                expect(page.locator("a[href='/portfolio']")).to_have_count(0)
+                if mobile:
+                    page.get_by_role("button", name="Open menu").tap()
+                expect(nav).to_be_visible()
+                expect(nav.get_by_role("link")).to_have_count(5)
+                nav.get_by_role("button", name="Compact menu").press("Enter")
+                expect(nav).to_have_attribute("data-mode", "compact")
+                nav.get_by_role("link", name="Walk-Forward Analysis").focus()
+                assert nav.locator(":focus-visible").count() == 1
+                page.keyboard.press("Escape")
+                expect(nav).to_be_hidden()
+                page.get_by_role("button", name="Open menu").press("Enter")
+                expect(nav).to_have_attribute("data-mode", "expanded")
+                def verify_contrast():
+                    # Check the live theme colours used for ordinary workspace text.
+                    assert page.evaluate("""() => {
+                        const css = getComputedStyle(document.documentElement);
+                        const luminance = key => {
+                            const ctx = document.createElement('canvas').getContext('2d');
+                            ctx.fillStyle = css.getPropertyValue('--' + key).trim();
+                            const hex = ctx.fillStyle;
+                            return hex.slice(1).match(/../g).map(pair => {
+                                const c = parseInt(pair, 16) / 255;
+                                return c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4;
+                            }).reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i], 0);
+                        };
+                        return ['base', 'surface'].every(bg => ['muted','ink','accent'].every(fg=>{
+                            const a=luminance(fg), b=luminance(bg);
+                            return (Math.max(a,b)+.05)/(Math.min(a,b)+.05) >= 4.5;
+                        }));
+                    }""")
+
+                page.emulate_media(color_scheme="dark")
+                expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+                verify_contrast()
+                page.emulate_media(color_scheme="light")
+                expect(page.locator("html")).to_have_attribute("data-theme", "light")
+                verify_contrast()
+                if mobile:
+                    page.get_by_role("button", name="Hide menu", exact=True).tap()
+                if os.getenv("SCREEN_DIR"):
+                    page.screenshot(path=str(Path(os.environ["SCREEN_DIR"]) / f"home-{width}.png"))
                 page.get_by_label("Theme").select_option("dark")
                 page.goto(url + "/backtest")
                 login(page, password)
@@ -200,8 +247,63 @@ def run(tmp):
                 page.goto(url + "/backtest")
                 capital = page.get_by_label("Initial Capital")
                 expect(capital).to_have_value(initial)
+                # Independent tab keeps its version until the owner reloads it.
+                peer = context.new_page()
+                peer.goto(url + "/backtest")
+                other_capital = peer.get_by_label("Initial Capital")
+                expect(other_capital).to_have_value(initial)
+                other_capital.fill("125000")
+                capital.fill("110000")
+                page.route("**/api/inputs/backtest", lambda route: route.abort())
+                page.get_by_text("Log out", exact=True).click()
+                page.get_by_text("Save and log out", exact=True).click()
+                expect(page.get_by_role("dialog").get_by_role("alert")).to_be_visible()
+                page.get_by_role("dialog").get_by_text("Stay", exact=True).click()
+                expect(capital).to_have_value("110000")
+                page.unroute("**/api/inputs/backtest")
+                page.get_by_text("Save inputs", exact=True).click()
+                expect(page.get_by_text("Inputs saved.", exact=False)).to_be_visible()
+                peer.get_by_text("Save inputs", exact=True).click()
+                expect(peer.get_by_text("Keep editing", exact=True)).to_be_visible()
+                expect(other_capital).to_have_value("125000")
+                peer.once("dialog", lambda dialog: dialog.accept())
+                peer.get_by_text("Load latest", exact=True).click()
+                expect(other_capital).to_have_value("110000")
+                peer.close()
+                context.set_offline(True)
+                expect(page.get_by_text("Browser offline.", exact=False)).to_be_visible()
+                expect(page.locator(".status-summary")).to_contain_text("Backtesting · Unknown")
+                context.set_offline(False)
+                expect(page.locator(".status-summary")).to_contain_text("Server Connected")
+                assert not executions
                 assert page.evaluate("document.querySelector('nav').scrollWidth <= document.querySelector('nav').clientWidth")
                 capital.fill(saved)
+                page.set_viewport_size({"width": height, "height": width})
+                expect(capital).to_have_value(saved)
+                page.set_viewport_size({"width": 320, "height": 640})
+                page.evaluate("document.documentElement.style.fontSize='200%'")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.evaluate("document.documentElement.style.fontSize=''")
+                page.set_viewport_size({"width": 820, "height": 700})
+                expect(nav).to_have_attribute("data-mode", "compact")
+                page.get_by_label("Theme").select_option("light")
+                expect(capital).to_have_value(saved)
+                page.get_by_label("Theme").select_option("dark")
+                nav.get_by_role("link", name="Walk-Forward Analysis").click()
+                expect(page).to_have_title("Walk-Forward Analysis · Kanasu")
+                expect(page.get_by_text("To start WFA", exact=False)).to_be_visible()
+                page.go_back()
+                expect(capital).to_have_value(saved)
+                page.go_forward()
+                expect(page).to_have_url(url + "/wfa")
+                page.go_back()
+                page.set_viewport_size({"width": width, "height": height})
+                expect(capital).to_have_value(saved)
+                page.get_by_role("button", name="Status details").click()
+                expect(page.get_by_text("Last market receipt", exact=False)).to_be_visible()
+                page.get_by_role("button", name="Less").click()
+                if os.getenv("SCREEN_DIR"):
+                    page.screenshot(path=str(Path(os.environ["SCREEN_DIR"]) / f"backtest-{width}.png"))
                 page.get_by_text("Log out", exact=True).click()
                 page.get_by_text("Stay", exact=True).click()
                 expect(capital).to_have_value(saved)
@@ -225,6 +327,8 @@ def run(tmp):
                 try:
                     assert began.wait(10)
                     expect(page.get_by_role("button", name="Cancel Backtest")).to_be_visible()
+                    page.get_by_role("link", name="Walk-Forward Analysis (WFA)").click()
+                    expect(page).to_have_url(url + "/wfa")
                     context.close()
                 finally:
                     release.set()
@@ -236,6 +340,25 @@ def run(tmp):
                 section.get_by_role("button", name="Open result").first.click()
                 expect(page.get_by_text("Replay this Backtest")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                original_url = page.url
+                assert "?evidence=" in original_url
+                page.reload()
+                page.get_by_text("Replay this Backtest").click()
+                chart = page.get_by_role("region", name="Recorded price chart")
+                expect(chart).to_be_visible()
+                page.get_by_role("button", name="Next candle").click()
+                page.get_by_role("button", name="Zoom in").click()
+                assert page.locator("#workspace").evaluate("el => el.scrollWidth <= el.clientWidth")
+                page.get_by_label("Fast SMA", exact=True).uncheck()
+                page.get_by_label("Theme").select_option("light")
+                page.get_by_role("button", name="Reset chart").click()
+                expect(page.get_by_text("Candle 2", exact=False)).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                if os.getenv("SCREEN_DIR"):
+                    chart.screenshot(path=str(Path(os.environ["SCREEN_DIR"]) / f"chart-{width}.png"))
+                page.go_back()
+                expect(page).to_have_url(original_url)
+                expect(page.get_by_text("Replay this Backtest")).to_be_visible()
                 began.clear()
                 release.clear()
                 page.get_by_label("Backtest start").fill("2026-01-05T09:15")
@@ -243,6 +366,7 @@ def run(tmp):
                 page.get_by_role("button", name="Run Backtest").click()
                 try:
                     assert began.wait(10)
+                    page.once("dialog", lambda dialog: dialog.accept())
                     section.get_by_role("button", name="Cancel Backtest").click()
                     expect(section.get_by_role("article").first).to_contain_text("stopping")
                 finally:
@@ -287,6 +411,16 @@ def run(tmp):
                             Path(os.environ["SCREEN_DIR"]) / f"account-{width}.png"
                         )
                     )
+                entry = page.get_by_label("Current password", exact=True)
+                entry.fill("unsaved-secret")
+                page.get_by_role("link", name="Kanasu").click()
+                page.get_by_text("Stay on this page").click()
+                expect(entry).to_have_value("unsaved-secret")
+                page.get_by_role("link", name="Kanasu").click()
+                page.get_by_text("Discard and continue").click()
+                expect(page).to_have_url(url + "/")
+                page.go_back()
+                expect(entry).to_have_value("")
                 peer = context.new_page()
                 peer.goto(url + "/portfolio")
                 expect(peer.get_by_text("Portfolio Dashboard")).to_be_visible()

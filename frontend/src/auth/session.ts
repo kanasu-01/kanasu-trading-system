@@ -39,5 +39,7 @@ export const SessionContext = createContext<{
   warning: boolean;
   forms: Forms;
   edit: (key: FormName, values: Values) => void;
+  save: () => void;
+  saving: boolean;
   reload: (key: FormName) => void;
 } | null>(null);

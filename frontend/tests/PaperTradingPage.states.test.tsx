@@ -101,7 +101,7 @@ PaperTradingSnapshot = {
   unrealized_pnl: 100.5,
   total_pnl: 250.5,
   peak_equity: 100300,
-  drawdown: 49.5,
+  drawdown: -49.5 / 100300,
   active_position: {
     symbol: "RELIANCE",
     direction: "LONG",
@@ -198,6 +198,20 @@ describe(
         ).toBeInTheDocument();
       },
     );
+    it("keeps the current simulation visible when configuration fails", async () => {
+      getConfigMock.mockRejectedValueOnce(new Error("Configuration offline"));
+      getStatusMock.mockResolvedValue({ active: true, snapshot: runningSnapshot });
+      renderPage();
+      expect(await screen.findByText("paper-state-1")).toBeVisible();
+      expect(screen.getByRole("alert")).toHaveTextContent("Configuration offline");
+      expect(screen.getByRole("button", { name: "Start Paper Trading" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Stop Session" })).toBeEnabled();
+      fireEvent.click(screen.getByText("Retry configuration"));
+      expect(await screen.findByLabelText("Symbol")).toBeDisabled();
+      expect(startMock).not.toHaveBeenCalled();
+      expect(stopMock).not.toHaveBeenCalled();
+    });
+
     it(
       "renders the no-session state",
       async () => {
@@ -256,30 +270,16 @@ describe(
 
         expect(
           screen.getByText(
-            "2025-05-20T09:30:00+05:30",
+            "20 May 2025, 09:30:00 IST",
           ),
         ).toBeInTheDocument();
 
-        const cash =
-          new Intl.NumberFormat(
-            "en-IN",
-            {
-              maximumFractionDigits: 2,
-            },
-          ).format(
-            98765.5,
-          );
+        const cash = "₹98,765.50";
+        const equity = "₹1,00,250.50";
 
-        const equity =
-          new Intl.NumberFormat(
-            "en-IN",
-            {
-              maximumFractionDigits: 2,
-            },
-          ).format(
-            100250.5,
-          );
-
+        expect(
+          screen.getByText("-0.0494%"),
+        ).toBeInTheDocument();
         expect(
           screen.getByText(cash),
         ).toBeInTheDocument();
@@ -452,9 +452,10 @@ describe(
           ).toBeEnabled();
         });
 
-        fireEvent.click(
-          stopButton,
-        );
+        const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+        fireEvent.click(stopButton);
+        expect(confirm).toHaveBeenCalledOnce();
+        confirm.mockRestore();
 
         expect(
           await screen.findByText(

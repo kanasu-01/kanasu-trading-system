@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
+import { marketTime } from "@/lib/display";
+import { formatFillPrice } from "@/chart/utils/price";
+import { useMemo, useState, useLayoutEffect, useRef } from "react";
 import { toUnixSeconds } from "../chart/utils/time";
 import { createKanasuChart } from "../chart/core/createChart";
 import { buildFastSMAData, buildSlowSMAData } from "../chart/indicators/sma";
@@ -18,9 +20,34 @@ type Props = {
   records: BarRecord[];
   cursor: number;
   timezone?: string;
+  timeframe?: string;
 };
 
-export function CandleChart({ records, cursor, timezone }: Props) {
+export function CandleChart({ records, cursor, timezone, timeframe }: Props) {
+  const [fast, showFast] = useState(true);
+  const [slow, showSlow] = useState(true);
+  const [hover, point] = useState<number>();
+  const byTime = useMemo(() => {
+    const bars = new Map<number, BarRecord>();
+    for (let i = 0; i <= cursor && i < records.length; i++)
+      bars.set(toUnixSeconds(records[i].timestamp), records[i]);
+    return bars;
+  }, [records, cursor]);
+  const bar = hover == null ? records[cursor] : byTime.get(hover);
+  const interval = /^(\d+)(m|h|d)$/i.exec(timeframe ?? "");
+  const step = interval
+    ? Number(interval[1]) *
+      ({ m: 60, h: 3600, d: 86400 }[interval[2].toLowerCase()] ?? 0)
+    : 0;
+  const interrupted = useMemo(() => {
+    if (!step) return false;
+    let last: number | undefined;
+    for (const current of byTime.keys()) {
+      if (last !== undefined && current - last > step) return true;
+      last = current;
+    }
+    return false;
+  }, [step, byTime]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const markerRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -50,11 +77,26 @@ export function CandleChart({ records, cursor, timezone }: Props) {
         },
         grid: { vertLines: { color: grid }, horzLines: { color: grid } },
       });
-      fastSMA.applyOptions?.({ color: light ? "#047857" : "#5dfa15" });
+      fastSMA.applyOptions({ color: light ? "#047857" : "#5dfa15" });
+      slowSMA.applyOptions({
+        lineStyle: 2,
+        color: light ? "#6336bc" : "#bc9bff",
+      });
+      candleSeries.applyOptions({
+        upColor: light ? "#007563" : "#22c55e",
+        downColor: light ? "#b91c1c" : "#fc7575",
+        wickUpColor: light ? "#007563" : "#22c55e",
+        wickDownColor: light ? "#b91c1c" : "#fc7575",
+      });
     };
     const observer = new MutationObserver(palette);
-    observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
-    if (document.documentElement.dataset.theme === "light") palette();
+    observer.observe(document.documentElement, {
+      attributeFilter: ["data-theme"],
+    });
+    palette();
+    chart.subscribeCrosshairMove((param) =>
+      point(typeof param.time === "number" ? param.time : undefined),
+    );
     chartRef.current = chart;
     markerRef.current = createSeriesMarkers(candleSeries, []);
     seriesRef.current = candleSeries;
@@ -70,6 +112,10 @@ export function CandleChart({ records, cursor, timezone }: Props) {
   }, [timezone]);
 
   // -----------------------------------------
+  useLayoutEffect(() => {
+    fastSMARef.current?.applyOptions({ visible: fast });
+    slowSMARef.current?.applyOptions({ visible: slow });
+  }, [fast, slow, timezone]);
   // Update candles as replay advances
   // -----------------------------------------
   useLayoutEffect(() => {
@@ -85,7 +131,15 @@ export function CandleChart({ records, cursor, timezone }: Props) {
         close: r.close,
       }));
 
-    seriesRef.current.setData(visibleBars);
+    // A whitespace point preserves the break without fabricating prices.
+    seriesRef.current.setData(
+      visibleBars.flatMap((bar, i) => {
+        const last = visibleBars[i - 1];
+        return step && last && Number(bar.time) - Number(last.time) > step
+          ? [{ time: (Number(last.time) + step) as Time }, bar]
+          : [bar];
+      }),
+    );
 
     //------------------------------------------
     // Update SMAs as replay advances
@@ -111,12 +165,75 @@ export function CandleChart({ records, cursor, timezone }: Props) {
     const markers = buildTradeMarkers(records, cursor);
 
     markerRef.current?.setMarkers(markers);
-  }, [records, cursor, timezone]);
+  }, [records, cursor, timezone, step]);
 
+  const price = (v?: number | null) => (v == null ? "N/A" : formatFillPrice(v));
+  function zoom(factor: number) {
+    const scale = chartRef.current?.timeScale();
+    if (scale)
+      scale.applyOptions({
+        barSpacing: Math.min(
+          100,
+          Math.max(1, scale.options().barSpacing * factor),
+        ),
+      });
+  }
   return (
-    <div
-      ref={containerRef}
-      style={{ width: "100%", height: "100%", borderRadius: 8 }}
-    />
+    <section aria-label="Recorded price chart" className="space-y-2 text-sm">
+      <div className="actions">
+        <strong>Price (INR) · {timezone ?? "Asia/Kolkata"}</strong>
+        <label>
+          <input
+            type="checkbox"
+            checked={fast}
+            onChange={() => showFast(!fast)}
+          />{" "}
+          <span className="chart-key" /> Fast SMA
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={slow}
+            onChange={() => showSlow(!slow)}
+          />{" "}
+          <span className="chart-key slow" /> Slow SMA
+        </label>
+        <button onClick={() => zoom(1.4)}>Zoom in</button>
+        <button onClick={() => zoom(1 / 1.4)}>Zoom out</button>
+        <button
+          onClick={() => {
+            chartRef.current
+              ?.priceScale("right")
+              .applyOptions({ autoScale: true });
+            chartRef.current?.timeScale().fitContent();
+            point(undefined);
+          }}
+        >
+          Reset chart
+        </button>
+      </div>
+      {interrupted && (
+        <p>
+          Time gaps between recorded candles may include closed sessions or
+          missing data. No prices are estimated.
+        </p>
+      )}
+      <div
+        ref={containerRef}
+        className="w-full h-72"
+        role="img"
+        aria-label="Candlestick chart of revealed prices. Use the candle controls to inspect values."
+      />
+      {!bar && hover != null && <p>{marketTime(hover)} · No recorded candle</p>}
+      {bar && (
+        <p className="tabular-nums">
+          {marketTime(bar.timestamp)} · Open {price(bar.open)} · High{" "}
+          {price(bar.high)} · Low {price(bar.low)} · Close {price(bar.close)} ·
+          Volume {bar.volume?.toLocaleString("en-IN") ?? "N/A"}
+          {fast && " · Fast SMA " + price(bar.decision_snapshot.fast_sma)}
+          {slow && " · Slow SMA " + price(bar.decision_snapshot.slow_sma)}
+        </p>
+      )}
+    </section>
   );
 }
