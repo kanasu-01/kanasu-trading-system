@@ -128,6 +128,8 @@ def idle(sources):
                     for table, states in (
                         ("run_attempts", "('RUNNING','QUEUED')"),
                         ("research_jobs", "('RUNNING','QUEUED')"),
+                        ("activity_attempts", "('queued','preparing','running','finalizing','stopping')"),
+                        ("scheduled_runs", "('running')"),
                         ("paper_campaign_sessions", "('RUNNING','CREATED')"),
                     ):
                         if not db.execute(

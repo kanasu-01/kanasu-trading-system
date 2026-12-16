@@ -15,6 +15,7 @@ from functools import wraps
 from uuid import uuid4
 
 from core.logging.storage import LogStore
+from core.runtime.activity import Cancelled
 
 # These are server-authored messages. Never interpolate request data, exception
 # text, provider responses, credentials, logger arguments or arbitrary extras.
@@ -49,6 +50,11 @@ MESSAGES = {
     "strategy_signal": "Strategy signal received",
     "entry": "Simulated entry",
     "exit": "Simulated position closed",
+    "schedule_missed": "Scheduled work was missed. Check coverage and recovery requirements.",
+    "schedule_failed": "Scheduled work failed. Check permissions and previous output.",
+    "activity_retry": "Recovery requested using saved configuration",
+    "activity_failed": "Activity failed. Check inputs, saved results and storage before retrying.",
+    "activity_cancelled": "Activity cancelled. Completed results are preserved.",
     "activity_started": "Activity started",
     "activity_completed": "Activity completed",
     "request": "Request received",
@@ -387,6 +393,9 @@ def monitored(service, environment=None):
                 else:
                     emit("runtime_error", "ERROR")
                 return result
+            except Cancelled:
+                success = True
+                raise
             except Exception as exc:
                 emit(
                     "history_failed"

@@ -13,6 +13,7 @@ behavior.
 
 from collections.abc import Callable
 from copy import deepcopy
+from core.runtime.activity import Cancelled, progress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -1197,6 +1198,7 @@ class BacktestResearchOrchestrator:
             # Validate a private result before ACCEPTED evidence or success
             # publication. Persist/fingerprint this same snapshot, not the
             # mutable result retained by an execution dependency.
+            progress("Saving result")
             result = deepcopy(result)
             result_payload = decode_stable_backtest_result_bytes(
                 stable_backtest_result_bytes(result)
@@ -1206,6 +1208,9 @@ class BacktestResearchOrchestrator:
             )
 
         except AuthoritativeResearchStateError:
+            raise
+        except Cancelled:
+            # Activity cancellation and its standalone attempt close together.
             raise
         except Exception as error:
             evidence = self._evidence(

@@ -1,6 +1,7 @@
 from typing import Type, List, Dict, Any
 
 from core.logging.events import monitored
+from core.runtime.activity import progress
 
 from core.entities.candle import Candle
 from core.strategies.base_strategy import BaseStrategy
@@ -73,6 +74,7 @@ class WalkForwardRunner:
             candles,
             prehistory_bars=prehistory_bars,
         ):
+            progress("In sample", windows=len(window_results), phase="IS", bars=0, total_bars=len(window.train_bars))
             window_result = self._run_single_window(
                 strategy_cls=strategy_cls,
                 param_space=param_space,
@@ -82,6 +84,7 @@ class WalkForwardRunner:
                 runtime_context=runtime_context,
             )
             window_results.append(window_result)
+            progress("Window complete", windows=len(window_results))
 
         if not window_results:
             raise ValueError(
@@ -167,6 +170,7 @@ class WalkForwardRunner:
         # -----------------------------
         # 2. OUT-SAMPLE EVALUATION
         # -----------------------------
+        progress("Out of sample", phase="OOS", bars=0, total_bars=len(window.test_bars))
         strategy = strategy_cls(params=optimization_result.best_params)
         engine = BacktestEngine(
             strategy=strategy,

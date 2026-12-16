@@ -41,7 +41,7 @@ export function useActivity() {
           timer = window.setTimeout(check, 250);
           return;
         }
-        if (response.running || response.state === "RUNNING") {
+        if (identity && ["QUEUED", "PREPARING", "RUNNING", "FINALIZING", "STOPPING"].includes(response.state)) {
           setStatus(
             "Backtest in progress. Results will appear in saved Backtests.",
           );

@@ -12,6 +12,7 @@ from core.backup.config import require
 from core.market_data.csv_candle_loader import load_candles_from_csv
 from core.market_data.sqlite_candle_store import SQLiteCandleStore
 from core.portfolio.paper_records import validate_paper_records
+from core.research.activities import verify_activities
 from core.research.financial_history import recover_wfa_accounts
 from core.research.models.dataset_reference import decode_dataset_reference_bytes
 from core.research.models.wfa_qualification import decode_candidate_wfa_result_bytes
@@ -84,6 +85,7 @@ def check_paper(db):
 
 def check_research(db, path, root):
     version = validate_research_snapshot(db)
+    verify_activities(db)
     if version >= 8:
         check_paper(db)
     catalog = SQLiteResearchCatalogStore(path, read_only=True)
@@ -229,6 +231,11 @@ def validate(paths):
             elif name == "research":
                 evidence, legacy = check_research(db, paths[name], paths["artifacts"])
                 for table in (
+                    "activity_job_progress",
+                    "activity_batch_requests",
+                    "activity_attempts",
+                    "activity_schedules",
+                    "scheduled_runs",
                     "research_artifacts",
                     "studies",
                     "study_revisions",

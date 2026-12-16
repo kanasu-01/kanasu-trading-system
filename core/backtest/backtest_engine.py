@@ -1,4 +1,5 @@
 from typing import List
+from core.runtime.activity import observer, progress
 import uuid
 
 from core.entities.candle import Candle
@@ -78,7 +79,11 @@ class BacktestEngine:
         self.runner.start(series)
         pending_intent = None
 
-        for candle in candles:
+        monitor = observer.get()
+        total = len(candles) if monitor and hasattr(candles, "__len__") else None
+        for index, candle in enumerate(candles):
+            if monitor and index % 64 == 0:
+                progress("Simulating", bars=index, total_bars=total)
 
             try:
 
@@ -141,6 +146,8 @@ class BacktestEngine:
 
                 raise
 
+        if monitor:
+            progress("Validating", bars=len(self.bar_recorder.records), total_bars=total)
         trades = self.execution_engine.completed_trades
 
         self.logger.info(

@@ -1228,6 +1228,18 @@ class SQLiteCandidateWfaStore:
             verify_wfa_accounts(payload, owner_id=1, expected_windows=expected_windows, symbol=evidence[1])
         return historical_experiment_spec_id
 
+    def verify_for_reuse(self, decision: CandidateWfaDecision) -> None:
+        """Recheck the same evidence and lineage required for initial admission."""
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            verified = _ReservedTransactionStudyAggregationService(
+                catalog_store=self.catalog_store, artifact_store=self.artifact_store,
+                evidence_store=self.evidence_store,
+            ).load_verified_trial_backtest(decision.trial_id)
+            self._validate_lineage(
+                db, decision, verified_historical_result_artifact_id=verified.result_artifact_id,
+            )
+
     def _append_decision(self, decision: CandidateWfaDecision) -> None:
         """Internal persistence primitive used only by CandidateWfaService."""
         if not isinstance(decision, CandidateWfaDecision):

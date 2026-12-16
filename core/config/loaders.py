@@ -47,6 +47,7 @@ def load_app_config() -> AppConfig:
             "HISTORICAL_DATABASE_PATH",
             "data/historical.sqlite3",
         ),
+        research_max_workers=int(os.getenv("RESEARCH_MAX_WORKERS", "4")),
         research_database_path=os.getenv(
             "RESEARCH_DATABASE_PATH",
             "data/research.sqlite3",

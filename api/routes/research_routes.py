@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
 import logging
 
-from fastapi import APIRouter
+from typing import Annotated
+from uuid import UUID
+from fastapi import APIRouter, Header
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
@@ -469,11 +471,13 @@ async def get_research_aggregation(
 )
 async def start_research_revision(
     study_revision_id: str,
+    request_id: Annotated[UUID | None, Header(alias="X-Request-ID")] = None,
 ):
     try:
         return await run_in_threadpool(
             start_research_revision_application,
             study_revision_id,
+            **({"request_id": str(request_id)} if request_id else {}),
             started_at=datetime.now(
                 timezone.utc
             ),

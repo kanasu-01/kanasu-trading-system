@@ -1,0 +1,100 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { ResearchActivities } from "@/components/ResearchActivities";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const row = {
+  id: "dc6693ab-d22d-44fd-9353-0e25f9b6daf0",
+  activity: "root",
+  state: "running",
+  kind: "WFA",
+  revision: "revision-1",
+  updated: "2026-01-10T01:00:00Z",
+  progress: {
+    stage: "Simulating",
+    windows: 2,
+    total_windows: 5,
+    bars: 4,
+    total_bars: 15,
+    phase: "OOS",
+  },
+};
+const view = {
+  capacity: 2,
+  activities: [row],
+  jobs: [],
+  eligible: [],
+  registered_ready: true,
+};
+const json = (payload: unknown) => Response.json(payload);
+
+it("shows actual WFA progress, requests a stop and waits for the recorded outcome", async () => {
+  let state = "running";
+  const fetch = vi.fn((_url: string, init: RequestInit) => {
+    if (init.method === "POST") state = "stopping";
+    return json({ ...view, activities: [{ ...row, state }] });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <MemoryRouter>
+      <ResearchActivities submitted="" open={vi.fn()} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText(/2\/5 windows/)).toHaveTextContent(
+    "OOS 4/15 bars",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Cancel WFA" }));
+  expect(await screen.findByText(/stopping/)).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/activities/" + row.id + "/cancel",
+    expect.objectContaining({ method: "POST" }),
+  );
+  expect(screen.queryByText(/cancelled/i)).toBeNull();
+});
+
+it("restores completed results without a new execution and opens only the requested result", async () => {
+  const open = vi.fn();
+  const fetch = vi.fn(() =>
+    json({
+      ...view,
+      activities: [
+        { ...row, kind: "Backtest", state: "completed", evidence: "ev" },
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <MemoryRouter>
+      <ResearchActivities submitted="" open={open} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByText("Open result"));
+  expect(open).toHaveBeenCalledWith("ev");
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("uses explicit resume with a fresh attempt ID for an interrupted WFA", async () => {
+  const fetch = vi.fn(() =>
+    json({ ...view, activities: [{ ...row, state: "interrupted" }] }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <MemoryRouter>
+      <ResearchActivities submitted="" open={vi.fn()} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByText("Resume incomplete WFA"));
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/activities/" + row.id + "/retry",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          "X-Request-ID": expect.any(String),
+        }),
+      }),
+    ),
+  );
+});

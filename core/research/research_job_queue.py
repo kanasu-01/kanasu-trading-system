@@ -104,10 +104,12 @@ class ResearchJobQueueService:
         study_revision_id: str,
         *,
         started_at: datetime,
+        request_id: str | None = None,
     ) -> ResearchQueueSnapshot:
         self.catalog_store.start_study_revision_batch(
             study_revision_id,
             started_at,
+            **({"request_id": request_id} if request_id else {}),
         )
 
         return self.snapshot(
@@ -175,6 +177,12 @@ class ResearchJobQueueService:
             )
 
         return persisted
+
+    def worker_pool(self):
+        return ThreadPoolExecutor(
+            max_workers=self.research_max_workers,
+            thread_name_prefix="kanasu-research",
+        )
 
     def run_worker_pool(
         self,
@@ -291,10 +299,7 @@ class ResearchJobQueueService:
 
         first_error: Exception | None = None
 
-        with ThreadPoolExecutor(
-            max_workers=self.research_max_workers,
-            thread_name_prefix="kanasu-research",
-        ) as executor:
+        with self.worker_pool() as executor:
             futures = tuple(
                 executor.submit(
                     worker_loop,

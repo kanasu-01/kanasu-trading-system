@@ -3275,6 +3275,7 @@ class SQLiteResearchCatalogStore:
         self,
         study_revision_id: str,
         started_at: datetime,
+        *, request_id: str | None = None,
     ) -> StudyRevision:
         """Atomically create one deterministic initial job per Trial."""
 
@@ -3401,6 +3402,18 @@ class SQLiteResearchCatalogStore:
                     tuple(row[0] for row in trial_rows),
                 )
 
+                if request_id:
+                    if connection.execute(
+                        "SELECT 1 FROM activity_attempts WHERE id=? UNION ALL "
+                        "SELECT 1 FROM activity_batch_requests WHERE id=? AND revision!=?",
+                        (request_id, request_id, study_revision_id),
+                    ).fetchone():
+                        raise ValueError("Request already belongs to another activity")
+                    connection.execute(
+                        "INSERT OR IGNORE INTO activity_batch_requests VALUES(?,?,1)",
+                        (request_id, study_revision_id),
+                    )
+
                 expected_initial_jobs = tuple(
                     (
                         _initial_research_job_id(
@@ -3467,7 +3480,7 @@ class SQLiteResearchCatalogStore:
                                 "initial_batch_started_at"
                             )
 
-                    connection.rollback()
+                    connection.commit()
                     return revision
 
                 if existing_job_rows:
@@ -5855,6 +5868,7 @@ class SQLiteResearchCatalogStore:
         trial_id: str,
         *,
         retry_requested_at: datetime,
+        previous_job_id: str | None = None,
     ) -> tuple[
         Trial,
         ResearchJob,
@@ -5924,6 +5938,13 @@ class SQLiteResearchCatalogStore:
                     _experiment_spec_id,
                 ) = trial_row
 
+                if previous_job_id is not None:
+                    latest = connection.execute(
+                        "SELECT job_id FROM research_jobs WHERE trial_id=? ORDER BY rowid DESC LIMIT 1",
+                        (trial_id,),
+                    ).fetchone()
+                    if not latest or latest[0] != previous_job_id:
+                        raise ValueError("stale retry request")
                 if previous_disposition not in retryable:
                     raise ValueError(
                         "Trial is not eligible for ordinary "

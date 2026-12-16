@@ -38,6 +38,19 @@ def run(tmp):
         if key.startswith(("ANGELONE_", "KANASU_BACKUP_")) or key == "KANASU_BREACH_FILE":
             del os.environ[key]
     from api.main import app
+    from api import backtest_application as backtests
+    from tests.api.test_saved_backtest import LocalFixture
+
+    began, release = threading.Event(), threading.Event()
+    original = backtests.execute_backtest_candles
+
+    def controlled(**kwargs):
+        began.set()
+        assert release.wait(30)
+        return original(**kwargs)
+
+    backtests.create_historical_source = lambda _: LocalFixture()
+    backtests.execute_backtest_candles = controlled
     from core.security.store import ABSOLUTE, security_store
 
     assets = StaticFiles(directory=DIST)
@@ -204,6 +217,40 @@ def run(tmp):
                 expect(capital).to_have_value(saved)
                 assert not executions
                 assert not errors, errors
+                began.clear()
+                release.clear()
+                page.get_by_label("Backtest start").fill("2026-01-05T09:15")
+                page.get_by_label("Backtest end").fill("2026-01-05T10:30")
+                page.get_by_role("button", name="Run Backtest").click()
+                try:
+                    assert began.wait(10)
+                    expect(page.get_by_role("button", name="Cancel Backtest")).to_be_visible()
+                    context.close()
+                finally:
+                    release.set()
+                context = launch()
+                page = context.new_page()
+                page.goto(url + "/backtest")
+                section = page.get_by_role("region", name="Research activities")
+                expect(section.get_by_role("article").first).to_contain_text("completed", timeout=12000)
+                section.get_by_role("button", name="Open result").first.click()
+                expect(page.get_by_text("Replay this Backtest")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                began.clear()
+                release.clear()
+                page.get_by_label("Backtest start").fill("2026-01-05T09:15")
+                page.get_by_label("Backtest end").fill("2026-01-05T10:30")
+                page.get_by_role("button", name="Run Backtest").click()
+                try:
+                    assert began.wait(10)
+                    section.get_by_role("button", name="Cancel Backtest").click()
+                    expect(section.get_by_role("article").first).to_contain_text("stopping")
+                finally:
+                    release.set()
+                section.get_by_role("button", name="Retry Backtest").first.click(timeout=12000)
+                expect(section.get_by_role("article").first).to_contain_text("completed", timeout=12000)
+                section.get_by_role("button", name="View attempts").first.click()
+                expect(section.get_by_role("listitem").first).to_contain_text("cancelled")
                 assert all(
                     password not in x
                     for x in [
@@ -301,11 +348,16 @@ def run(tmp):
                     page.get_by_role("alert")
                 ).to_have_count(0)
                 # A different browser profile cannot escape the fifth failure.
-                second = pw.chromium.launch(
-                    executable_path=shutil.which("chromium"), headless=True
-                )
-                independent = second.new_context(ignore_https_errors=True)
-                other = independent.new_page()
+                def independent_browser(width=width):
+                    return pw.chromium.launch_persistent_context(
+                        str(tmp / f"independent-{width}"),
+                        executable_path=shutil.which("chromium"),
+                        headless=True,
+                        ignore_https_errors=True,
+                    )
+
+                second = independent_browser()
+                other = second.new_page()
                 other.goto(url + "/portfolio")
                 login(other, password)
                 expect(other.get_by_text("Portfolio Dashboard")).to_be_visible()
@@ -319,10 +371,14 @@ def run(tmp):
                         },
                     )
                     assert r.status == (401 if count < 5 else 429)
-                other.goto("about:blank")
+                # Release both clients' TLS connections before stopping the server.
+                # The same independent profile must retain its session across restart.
+                second.close()
                 context.close()
                 stop()
                 instance, thread = start()
+                second = independent_browser()
+                other = second.new_page()
                 other.goto(url + "/portfolio")
                 expect(other.get_by_text("Portfolio Dashboard")).to_be_visible()
                 other.get_by_text("Log out", exact=True).click()

@@ -1,0 +1,141 @@
+"""Server composition for registered trials and WFA using explicit historical bindings."""
+
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+
+from api.backtest_application import _create_backtest_research_orchestrator
+from core.config.backtest_config import BacktestConfig
+from core.config.backtest_economic_policy import BacktestEconomicPolicy
+from core.config.execution_config import ExecutionConfig
+from core.entities.instrument import Instrument
+from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
+from core.market_data.instrument_registry import StaticInstrumentRegistry
+from core.market_data.provider_instrument_binding import ProviderInstrumentBinding
+from core.market_data.sqlite_candle_store import SQLiteCandleStore
+from core.research.activities import Conflict
+from core.research.candidate_wfa_service import CandidateWfaService
+from core.research.claimed_research_job_executor import ClaimedResearchJobExecutor
+from core.research.claimed_trial_execution_inputs import ClaimedTrialExecutionInputs
+from core.research.models.dataset import PriceAdjustmentBasis
+from core.research.registered_trial_execution_plan import (
+    RegisteredTrialExecutionPlanResolver,
+)
+from core.research.sqlite_candidate_wfa_store import SQLiteCandidateWfaStore
+from core.research.sqlite_qualification_store import SQLiteQualificationStore
+from core.research.successor_backtest_research_coordinator import (
+    SuccessorBacktestResearchCoordinator,
+)
+from core.research.successor_historical_retrieval import (
+    SuccessorHistoricalRetrievalService,
+)
+from core.runtime.dataset_context import DatasetContext
+from core.runtime.runtime_context import RuntimeContext
+from core.strategies.strategy_factory import create_registered_research_strategy
+
+
+class CacheOnly:
+    def fetch(self, context, request, *, provider_binding):
+        raise IncompleteHistoricalCoverageError([request])
+
+
+def historical_binding(config):
+    """A trusted server registry is required. Never infer instrument IDs from symbols."""
+    source = os.getenv("KANASU_RESEARCH_BINDINGS")
+    if not source:
+        return None
+    data = json.loads(Path(source).read_text())
+
+    def dated(row):
+        return {
+            k: datetime.fromisoformat(v) if k in ("effective_from", "effective_to") and v else v
+            for k, v in row.items()
+        }
+
+    registry = StaticInstrumentRegistry(
+        instruments=tuple(Instrument(**dated(r)) for r in data["instruments"]),
+        provider_bindings=tuple(ProviderInstrumentBinding(**dated(r)) for r in data["bindings"]),
+    )
+    retrieval = SuccessorHistoricalRetrievalService(
+        store=SQLiteCandleStore(config.historical_database_path),
+        registry=registry,
+        provider=CacheOnly(),
+    )
+
+    def inputs(plan):
+        symbols = {i.symbol for i in registry.instruments if i.instrument_id == plan.instrument_id}
+        providers = {
+            p.provider for p in registry.provider_bindings if p.instrument_id == plan.instrument_id
+        }
+        if len(symbols) != 1 or len(providers) != 1:
+            raise Conflict("Check canonical instrument and provider bindings.")
+        symbol, provider = symbols.pop(), providers.pop()
+        registry.resolve_bindings(
+            instrument_id=plan.instrument_id, provider=provider, request=plan.trial_range
+        )
+        financial = dict(plan.risk_economic_configuration)
+        risk = financial.pop("risk_per_trade_pct")
+        execution = ExecutionConfig(
+            **{
+                k: financial.pop(k)
+                for k in ("slippage_pct", "slippage_enabled", "brokerage_enabled")
+            }
+        )
+        runtime = RuntimeContext(execution, risk, BacktestEconomicPolicy(**financial))
+        run = BacktestConfig(
+            symbol=symbol,
+            timeframe=plan.timeframe,
+            strategy_name="sma_crossover",
+            start=plan.trial_range.start,
+            end=plan.trial_range.end,
+            initial_capital=plan.initial_capital,
+            strategy_params=dict(plan.parameter_configuration),
+            timezone=plan.timezone,
+            enable_replay=False,
+            enable_visualization=False,
+            enable_exports=False,
+        )
+        return ClaimedTrialExecutionInputs(
+            strategy=create_registered_research_strategy(plan.strategy_procedure_id, run),
+            config=run,
+            runtime_context=runtime,
+            dataset_context=DatasetContext(symbol, plan.timeframe, plan.timezone),
+            provider=provider,
+            price_adjustment_basis=PriceAdjustmentBasis(
+                plan.data_treatment_basis["price_adjustment"].upper()
+            ),
+            strategy_procedure_id=plan.strategy_procedure_id,
+            risk_economic_configuration=plan.risk_economic_configuration,
+            data_treatment_basis=plan.data_treatment_basis,
+        )
+
+    return inputs, retrieval
+
+
+def registered_workers(config, catalog, binding):
+    if binding is None:
+        return None, None
+    inputs, retrieval = binding
+    orchestrator = _create_backtest_research_orchestrator(config)
+    artifacts = orchestrator.artifact_store
+    resolver = RegisteredTrialExecutionPlanResolver(catalog_store=catalog, artifact_store=artifacts)
+    shared = dict(catalog_store=catalog, plan_resolver=resolver, execution_input_resolver=inputs)
+    executor = ClaimedResearchJobExecutor(
+        **shared,
+        successor_coordinator=SuccessorBacktestResearchCoordinator(
+            retrieval_service=retrieval,
+            orchestrator=orchestrator,
+        ),
+    )
+    decisions = SQLiteCandidateWfaStore(config.research_database_path, artifact_store=artifacts)
+    service = CandidateWfaService(
+        **shared,
+        artifact_store=artifacts,
+        retrieval_service=retrieval,
+        qualification_store=SQLiteQualificationStore(config.research_database_path),
+        wfa_store=decisions,
+        software_identity_provider=decisions.software_identity_provider,
+        executable_compatibility_checker=decisions.executable_compatibility_checker,
+    )
+    return executor, service

@@ -1,4 +1,5 @@
 from typing import List
+from core.runtime.activity import Cancelled
 
 from core.backtest.backtest_engine import (
     BacktestEngine,
@@ -83,6 +84,8 @@ def execute_backtest_candles(
         )
 
         return engine.run_stream(candles)
+    except Cancelled:
+        raise
     except (ConnectionError, TimeoutError) as error:
         raise TransientBacktestOperationalError(
             error

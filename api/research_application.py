@@ -787,6 +787,7 @@ def start_research_revision(
     study_revision_id: str,
     *,
     started_at: datetime,
+    request_id: str | None = None,
     app_config: AppConfig | None = None,
 ) -> ResearchProgressResponse:
     _require_nonempty(
@@ -814,6 +815,7 @@ def start_research_revision(
     snapshot = queue.start_revision(
         study_revision_id,
         started_at=started_at,
+        **({"request_id": request_id} if request_id else {}),
     )
 
     return _progress_response(

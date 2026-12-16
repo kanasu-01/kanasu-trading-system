@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import sqlite3
 from uuid import uuid4
 
+from core.runtime.activity import Cancelled, progress
 from core.config.walk_forward_config import WALK_FORWARD_CONFIG
 from core.market_data.historical_coverage import TimeRange
 from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
@@ -110,6 +111,7 @@ class CandidateWfaService:
         executable_compatibility_checker,
         clock=None,
         decision_id_factory=None,
+        before_decision=None,
     ) -> None:
         if not callable(execution_input_resolver):
             raise TypeError("execution_input_resolver must be callable")
@@ -128,6 +130,7 @@ class CandidateWfaService:
         self.software_identity_provider = software_identity_provider
         self.executable_compatibility_checker = executable_compatibility_checker
         self._clock = clock or _utc_now
+        self.before_decision = before_decision
         self._decision_id_factory = decision_id_factory or _new_decision_id
 
         self._wfa_configuration = wfa_window_configuration_payload(
@@ -179,6 +182,8 @@ class CandidateWfaService:
             outcome=outcome,
             reason=reason,
         )
+        if self.before_decision:
+            self.before_decision(decision)
         try:
             self.wfa_store._append_decision(decision)
             reloaded = self.wfa_store.load_decision(decision.decision_id)
@@ -909,6 +914,7 @@ class CandidateWfaService:
                 **known_dataset,
             )
 
+        progress("Preparing windows", windows=0, total_windows=len(expected_windows))
         try:
             result = runner.run(
                 strategy_cls=strategy_cls,
@@ -918,6 +924,8 @@ class CandidateWfaService:
                 initial_capital=inputs.config.initial_capital,
                 runtime_context=inputs.runtime_context,
             )
+        except Cancelled:
+            raise
         except Exception as error:
             if _is_operational_failure(error):
                 raise CandidateWfaOperationalError(

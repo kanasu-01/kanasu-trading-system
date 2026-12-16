@@ -1,0 +1,394 @@
+"""Application lifetime for the local research queue, independent of HTTP sessions."""
+
+from dataclasses import replace
+from datetime import datetime, timezone
+from threading import Event, Lock, Thread
+from uuid import uuid4
+
+from api import backtest_application as backtests
+from api.models.backtest_models import BacktestRunRequest
+from api.research_workers import registered_workers
+from core.config.historical_source_policy import HistoricalSourcePolicy
+from core.logging.events import check, context, emit
+from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
+from core.research.activities import ACTIVE, Activities, Conflict, configuration
+from core.research.research_job_queue import ResearchJobQueueService
+from core.research.saved_backtest import load_saved_backtest
+from core.research.scheduling import Schedules
+from core.research.sqlite_research_catalog_store import SQLiteResearchCatalogStore
+from core.research.sqlite_research_evidence_store import SQLiteResearchEvidenceStore
+from core.research.wfa_activities import WfaActivities
+from core.runtime.activity import Cancelled, observer
+
+
+def timestamp():
+    return datetime.now(timezone.utc)
+
+
+def service(row):
+    return "Backtesting" if row["kind"] == "Backtest" else "Walk-Forward Analysis"
+
+
+def diagnostic(row):
+    return dict(
+        activity=row["id"],
+        request=row["activity"],
+        service=service(row),
+        revision=row["revision"],
+        environment="Backtesting" if row["kind"] == "Backtest" else "WFA",
+        module="research.activities",
+    )
+
+
+def transient(error):
+    while error:
+        if isinstance(error, (TimeoutError, ConnectionError)):
+            return True
+        error = error.__cause__
+    return False
+
+
+class ActivityService:
+    def __init__(self, config, binding=None, handlers=None):
+        self.config = config
+        self.catalog = SQLiteResearchCatalogStore(config.research_database_path)
+        self.store = Activities(self.catalog)
+        self.queue = ResearchJobQueueService(catalog_store=self.catalog, app_config=config)
+        self.executor, wfa = registered_workers(config, self.catalog, binding)
+        self.wfa = WfaActivities(self.store, wfa) if wfa else None
+        self.schedules = Schedules(self.store, handlers or {})
+        self.stop = Event()
+        self.wake = Event()
+        self.claim_lock = Lock()
+        self.unavailable = Event()
+        self.batch_turn = False
+
+    def submit(self, key, request):
+        existing = self.store.existing(key)
+        if existing:
+            if (
+                existing["kind"] != "Backtest"
+                or existing["previous"]
+                or configuration(existing)["request"] != request.model_dump(mode="json")
+            ):
+                raise Conflict("Request identity conflicts with the original Backtest.")
+            return existing
+        identity = backtests.GitSoftwareIdentityProvider().resolve()
+        payload = dict(
+            request=request.model_dump(mode="json"),
+            risk=self.config.risk_per_trade_pct,
+            source=self.config.historical_source_policy.value,
+            software=identity.repository_revision,
+            clean=identity.worktree_clean,
+        )
+        row = self.store.submit(key, "Backtest", payload)
+        self.wake.set()
+        return row
+
+    def submit_wfa(self, key, revision, trials):
+        # A duplicate read must still work after admission settings change.
+        existing = self.store.existing(key)
+        if existing:
+            if (
+                existing["kind"] != "WFA"
+                or existing["revision"] != revision
+                or existing["previous"]
+                or [s["trial"] for s in configuration(existing)["selected"]] != trials
+            ):
+                raise Conflict("Request identity conflicts with the original WFA selection.")
+            return dict(existing)
+        if not self.wfa:
+            raise Conflict("Configure historical instrument and provider bindings before WFA.")
+        row = self.store.submit(key, "WFA", self.wfa.plan(revision, trials))
+        self.wake.set()
+        return row
+
+    def retry(self, key, request_id):
+        row = self.store.get(key)
+        existing = self.store.existing(request_id)
+        if existing:
+            if existing["previous"] != key:
+                raise Conflict("Retry identity belongs to another request.")
+            return existing
+        payload = configuration(row)
+        if row["kind"] == "WFA":
+            if not self.wfa:
+                raise Conflict("Check registered research bindings before resuming.")
+            self.wfa.validate(payload)
+            self.wfa.results(row, verify=True)
+        elif self._evidence(row):
+            raise Conflict("An existing result requires reconciliation. Check saved Backtests.")
+        attempt = self.store.submit(request_id, row["kind"], payload, previous=key)
+        self.wake.set()
+        return attempt
+
+    def _evidence(self, row):
+        key = row["id"]
+        evidence_id = backtests._request_evidence_id(key)
+        evidence = SQLiteResearchEvidenceStore(self.store.path, read_only=True).load(evidence_id)
+        attempt = self.catalog.load_run_attempt(key)
+        if evidence and evidence.result_fingerprint:
+            _, saved, _, manifest, _ = load_saved_backtest(
+                self.store.path, self.config.research_artifact_root, evidence_id
+            )
+            request = BacktestRunRequest.model_validate(configuration(row)["request"])
+            if (
+                attempt != saved
+                or dict(evidence.provenance).get("financial_version") != "1"
+                or manifest["strategy_name"]
+                != (
+                    "SMACrossOver"
+                    if request.strategy_id == "sma_crossover"
+                    else request.strategy_id
+                )
+                or evidence.dataset_context.symbol != request.symbol
+                or evidence.dataset_context.timeframe != request.timeframe
+                or evidence.requested_range.start != request.start
+                or evidence.requested_range.end != request.end
+                or manifest["strategy_params"] != request.strategy_params.model_dump()
+                or manifest["effective_risk_per_trade_pct"] != configuration(row)["risk"]
+                or evidence.dataset_context.timezone != request.timezone
+                or manifest["initial_capital"] != request.initial_capital
+            ):
+                raise Conflict("Saved result differs from the submitted Backtest.")
+            return evidence_id
+        if attempt and attempt.state.value in ("RUNNING", "SUCCEEDED"):
+            raise Conflict("Unverified attempt. Check storage and restart the research service.")
+        return None
+
+    def recover(self):
+        """Called under the server lease, after job and standalone attempt recovery."""
+        self.schedules.recover()
+        for row in self.store.history():
+            if row["state"] not in ACTIVE or row["state"] == "queued":
+                continue
+            emit("interrupted", "ERROR", subject=row["activity"], **diagnostic(row))
+            self.reconcile(row, interrupted=True)
+
+    def reconcile(self, row, *, interrupted=False, error=None):
+        evidence = None
+        try:
+            payload = configuration(row)
+            if row["kind"] == "Backtest":
+                evidence = self._evidence(row)
+                complete = bool(evidence)
+            else:
+                complete = bool(self.wfa) and len(self.wfa.results(row, verify=True)) == len(
+                    payload["selected"]
+                )
+            if complete:
+                state, reason = "completed", None
+            elif interrupted:
+                state, reason = (
+                    "interrupted",
+                    "Execution was interrupted. Review saved results and retry.",
+                )
+            elif isinstance(error, IncompleteHistoricalCoverageError):
+                state, reason = (
+                    "failed",
+                    "Historical candles are missing. Check coverage or change dates.",
+                )
+            elif isinstance(error, Conflict):
+                state, reason = (
+                    "restricted",
+                    "Check original settings, eligibility and research evidence.",
+                )
+            else:
+                state, reason = (
+                    "failed",
+                    "Execution incomplete. Check diagnostics and retry when safe.",
+                )
+        except Exception:
+            state, reason = (
+                "restricted",
+                "Cannot verify the saved state. Check storage and restore integrity.",
+            )
+        self.store.finish(row["id"], state, reason, evidence)
+        if state == "completed":
+            emit("activity_completed", **diagnostic(row))
+            if row["previous"] or interrupted or error:
+                check(row["activity"], outcome=True, **diagnostic(row))
+        else:
+            emit(
+                "activity_failed",
+                "ERROR",
+                subject=row["activity"],
+                transition="Action Required",
+                category=type(error).__name__ if error else "interruption",
+                **diagnostic(row),
+            )
+        return state
+
+    def execute(self, row):
+        key = row["id"]
+        counts = {}
+
+        def report(stage, **values):
+            if stage == "Preparing candidate":
+                counts.clear()
+            counts.update(values)
+            state = "finalizing" if stage in ("Saving result", "Verifying results") else "running"
+            self.store.report(key, state, dict(stage=stage, **counts))
+
+        signal = observer.set(report)
+        trace = context.set(diagnostic(row))
+        try:
+            if row["previous"]:
+                emit("activity_retry", subject=row["activity"], transition="Recovering")
+            emit("activity_started")
+            payload = configuration(row)
+            if row["kind"] == "WFA":
+                if not self.wfa:
+                    raise Conflict("Check registered research bindings.")
+                self.wfa.execute(row)
+            else:
+                request = BacktestRunRequest.model_validate(payload["request"])
+                identity = backtests.GitSoftwareIdentityProvider().resolve()
+                if (identity.repository_revision, identity.worktree_clean) != (
+                    payload["software"],
+                    payload["clean"],
+                ):
+                    raise Conflict("Software revision changed. Check the original configuration.")
+                config = replace(
+                    self.config,
+                    risk_per_trade_pct=payload["risk"],
+                    historical_source_policy=HistoricalSourcePolicy(payload["source"]),
+                )
+                context.set(
+                    context.get() | dict(strategy=request.strategy_id, instrument=request.symbol)
+                )
+                self.store.report(key, "preparing", {"stage": "Retrieving candles"})
+                backtests.execute_backtest_request(request, app_config=config, attempt_id=key)
+            self.reconcile(row)
+        except Cancelled:
+            if row["kind"] == "WFA" and len(self.wfa.results(row)) == len(payload["selected"]):
+                self.reconcile(row)
+                return
+            self.store.finish(key, "cancelled", "Stopped at a safe boundary.")
+            emit("activity_cancelled")
+        except Exception as error:
+            state = self.reconcile(row, error=error)
+            if (
+                state == "failed"
+                and transient(error)
+                and not self.store.get(key)["cancel_requested"]
+                and len(self.store.history(row["activity"])) < 3
+            ):
+                try:
+                    self.retry(key, str(uuid4()))
+                except (Conflict, ValueError):
+                    emit(
+                        "check_failed",
+                        "ERROR",
+                        subject=row["activity"],
+                        transition="Action Required",
+                    )
+        finally:
+            observer.reset(signal)
+            context.reset(trace)
+
+    def claim_registered(self, worker):
+        if not self.executor:
+            return None
+        with self.store.connection() as db:
+            revision = db.execute("""SELECT t.study_revision_id FROM research_jobs j
+                JOIN trials t ON t.trial_id=j.trial_id WHERE j.state='QUEUED'
+                ORDER BY j.created_at,j.rowid LIMIT 1""").fetchone()
+        if revision:
+            return self.queue._claim_next_in_worker_slot(
+                revision[0], worker_id=worker, claimed_at=timestamp()
+            )
+
+    def next_work(self, worker):
+        # One slot per active claim, shared by standalone runs, WFA and registered trials.
+        with self.claim_lock:
+            if self.stop.is_set() or self.unavailable.is_set():
+                return None
+            self.batch_turn = not self.batch_turn
+            if self.batch_turn:
+                job = self.claim_registered(worker)
+                if job:
+                    return job
+            row = self.store.claim()
+            if row or self.batch_turn:
+                return row
+            return self.claim_registered(worker)
+
+    def execute_registered(self, work):
+        counts = {}
+
+        def report(stage, **values):
+            counts.update(values)
+            self.store.report_job(work.job_id, stage, counts)
+
+        trace = context.set(
+            dict(activity=work.job_id, service="Backtesting", environment="Backtesting")
+        )
+        signal = observer.set(report)
+        try:
+            report("Preparing")
+            self.executor.execute(work)
+            job = self.queue._require_terminal_job(work)
+            attempts = self.catalog.list_research_jobs_for_trial(job.trial_id)
+            if job.state.value == "FAILED":
+                emit("activity_failed", "ERROR", subject=job.trial_id, transition="Action Required")
+                if (
+                    job.failure_classification == "transient_operational_failure"
+                    and not job.cancel_requested_at
+                    and len(attempts) < 3
+                ):
+                    try:
+                        self.catalog.retry_trial(
+                            job.trial_id, retry_requested_at=timestamp(), previous_job_id=job.job_id
+                        )
+                    except ValueError:
+                        # An explicit retry may already own the next attempt.
+                        if self.catalog.list_research_jobs_for_trial(job.trial_id) == attempts:
+                            raise
+                    else:
+                        emit("activity_retry", subject=job.trial_id, transition="Recovering")
+            elif job.state.value == "SUCCEEDED" and len(attempts) > 1:
+                check(job.trial_id, "Backtesting", True)
+        finally:
+            observer.reset(signal)
+            context.reset(trace)
+
+    def worker(self, index):
+        worker = f"research-{index}-{uuid4().hex}"
+        try:
+            while not self.stop.is_set() and not self.unavailable.is_set():
+                self.wake.clear()
+                work = self.next_work(worker)
+                if isinstance(work, dict):
+                    self.execute(work)
+                elif work:
+                    self.execute_registered(work)
+                else:
+                    self.wake.wait(1)
+        except Exception:
+            self.unavailable.set()
+            emit("database_error", "CRITICAL", service="Backtesting", transition="Action Required")
+
+    def run_schedules(self):
+        while not self.stop.is_set():
+            try:
+                if not self.schedules.run_due():
+                    self.stop.wait(1)
+            except Exception:
+                emit("schedule_failed", "ERROR", transition="Action Required")
+                return
+
+    def start(self):
+        self.pool = self.queue.worker_pool()
+        for i in range(self.queue.research_max_workers):
+            self.pool.submit(self.worker, i)
+        if self.schedules.handlers:
+            self.scheduler = Thread(target=self.run_schedules, name="kanasu-schedules")
+            self.scheduler.start()
+
+    def close(self):
+        self.stop.set()
+        self.wake.set()
+        self.pool.shutdown(wait=True)
+        if self.schedules.handlers:
+            self.scheduler.join()

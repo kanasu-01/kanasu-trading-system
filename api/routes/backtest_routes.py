@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from core.logging.events import context, emit
 from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
@@ -5,7 +6,8 @@ from threading import Lock
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Request
+from core.research.activities import ACTIVE, Conflict
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
@@ -44,7 +46,23 @@ _lock = Lock()
 
 
 @router.get("/activity")
-def activity(request_id: UUID | None = None):
+def activity(request_id: UUID | None = None, http: Request = None):
+    service = getattr(http.app.state, "activities", None) if http else None
+    if service:
+        with service.store.connection() as db:
+            running = db.execute("""SELECT count(*) FROM activity_attempts WHERE kind='Backtest'
+                AND state IN ('queued','preparing','running','finalizing','stopping')""").fetchone()[0]
+            if request_id:
+                row = db.execute("SELECT state FROM activity_attempts WHERE id=? AND kind='Backtest'",
+                                 (str(request_id),)).fetchone()
+                if row and row[0] in ACTIVE:
+                    return {"running": running, "state": row[0].upper()}
+                status = backtest_request_status(str(request_id))
+                if status:
+                    return {"running": running, **status}
+                if row:
+                    return {"running": running, "state": row[0].upper()}
+            return {"running": running, "state": "NO_ATTEMPT"}
     with _lock:
         running = len(_active)
         if request_id in _active:
@@ -65,8 +83,24 @@ def activity(request_id: UUID | None = None):
 async def run_backtest(
     request: BacktestRunRequest,
     request_id: Annotated[UUID | None, Header(alias="X-Request-ID")] = None,
+    http: Request = None,
 ):
     identity = request_id or uuid4()
+    service = getattr(http.app.state, "activities", None) if http else None
+    if service:
+        # Keep the original response contract. Only waiting belongs to the client.
+        key = str(identity)
+        row = await run_in_threadpool(service.submit, key, request)
+        while row["state"] in ACTIVE:
+            if service.unavailable.is_set():
+                raise Conflict("Check research storage and activity status.")
+            await asyncio.sleep(0.2)
+            row = await run_in_threadpool(service.store.get, key)
+        if row["state"] == "completed":
+            return await run_in_threadpool(get_saved_backtest, row["evidence"])
+        if row["reason"] and "Historical candles" in row["reason"]:
+            return _unavailable(409, "history_missing", row["reason"])
+        return _unavailable(409, "backtest_incomplete", row["reason"] or "Check activity status.")
     if context.get():
         context.set(context.get() | {
             "activity": str(identity),

@@ -685,3 +685,77 @@ def test_shared_financial_records_isolated_recovery_and_damage(env):
         env.service.create()
     env.service.verify(point["id"])
     assert sql(store.path, "SELECT count(*) FROM paper_events") == [(1,)]
+
+
+def test_background_recovery_point_keeps_attempts_and_schedule(env, monkeypatch):
+    from api.activity_service import ActivityService
+    from core.config.loaders import load_app_config
+    from core.research.scheduling import Schedules
+    from tests.api.test_activities import identity, run
+    from tests.api.test_saved_backtest import LocalFixture
+
+    monkeypatch.setattr("api.backtest_application.create_historical_source", lambda _: LocalFixture())
+    service = ActivityService(load_app_config())
+    first = service.submit(identity(), run())
+    service.execute(service.store.claim())
+    result = service.store.get(first["id"])
+    assert result["state"] == "completed"
+    waiting = service.submit(identity(), run(15000))
+    schedules = Schedules(service.store, {"history": lambda: True}, clock=lambda: 100)
+    schedules.configure("history", enabled=True, due=100, period=60)
+    assert schedules.run_due()
+    point = env.service.create()
+    service.store.cancel(waiting["id"])
+
+    def inspect(paths):
+        research = paths["research"]
+        assert sql(research, "SELECT id,state,evidence FROM activity_attempts ORDER BY rowid") == [
+            (first["id"], "completed", result["evidence"]), (waiting["id"], "queued", None)]
+        assert sql(research, "SELECT name,due FROM activity_schedules") == [("history", 160)]
+        assert sql(research, "SELECT due,state FROM scheduled_runs") == [(100, "completed")]
+
+    env.service.verify(point["id"], inspect=inspect)
+    assert service.store.get(waiting["id"])["state"] == "cancelled"
+    sql("research.sqlite3", "UPDATE activity_attempts SET configuration='{}'")
+    with pytest.raises(BackupError):
+        env.service.create()
+
+
+def test_opt_in_server_slots_delegate_to_existing_backup_and_verification(env):
+    from core.research.activities import Activities
+    from core.research.scheduling import Schedules, backup_handlers
+
+    records = Activities(SQLiteResearchCatalogStore("research.sqlite3"))
+    scheduler = Schedules(records, backup_handlers(env.service), clock=lambda: env.clock[0])
+    assert not scheduler.run_due()
+    scheduler.configure("daily_backup", enabled=True, due=env.clock[0], period=86400)
+    assert scheduler.run_due()
+    assert not scheduler.run_due()
+    point = env.service.status()["latest"]["id"]
+    scheduler.configure("verify_restoration", enabled=True, due=env.clock[0], period=86400*30)
+    assert scheduler.run_due()
+    assert env.service.status()["verified_point"] == point
+    assert sql("research.sqlite3", "SELECT state FROM scheduled_runs") == [("completed",)] * 2
+
+
+def test_offline_replace_rejects_pending_research_and_schedule_claims(env):
+    from core.backup.config import locations
+    from core.backup.recovery import idle
+    from core.config.loaders import load_app_config
+    from core.research.scheduling import Schedules
+    from api.activity_service import ActivityService
+    from tests.api.test_activities import identity, run
+
+    service = ActivityService(load_app_config())
+    pending = service.submit(identity(), run())
+    with pytest.raises(BackupError, match="activity_conflict"):
+        idle(locations())
+    service.store.cancel(pending["id"])
+    idle(locations())
+    scheduler = Schedules(service.store, {"collect": lambda: True}, clock=lambda: 10)
+    scheduler.configure("collect", enabled=True, due=10, period=60)
+    assert scheduler._claim()
+    with pytest.raises(BackupError, match="activity_conflict"):
+        idle(locations())
+    scheduler.recover()
+    idle(locations())

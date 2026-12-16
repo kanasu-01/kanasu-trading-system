@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import MutableHeaders
@@ -250,7 +250,7 @@ def backup_status():
 
 
 @router.get("/status")
-def status():
+def status(request: Request = None):
     now = time.time()
     services = []
 
@@ -431,21 +431,39 @@ def status():
             "Cannot read local candles. Verify storage and retry.",
             last,
         )
+    workers = getattr(request.app.state, "activities", None) if request else None
+    blocked = running is None or (workers and workers.unavailable.is_set())
     active = activity()["running"]
+    count, last, ok = activity_info(WFA)
+    waiting = wfa_waiting = 0
+    if workers and not blocked:
+        try:
+            with workers.store.connection() as db:
+                totals = {(kind, state): n for kind, state, n in db.execute("""
+                    SELECT kind,state,count(*) FROM activity_attempts
+                    WHERE state IN ('queued','preparing','running','finalizing','stopping')
+                    GROUP BY kind,state""")}
+                waiting, registered = db.execute("""SELECT count(*) FILTER (WHERE state='QUEUED'),
+                    count(*) FILTER (WHERE state='RUNNING') FROM research_jobs""").fetchone()
+                waiting += totals.get(("Backtest", "queued"), 0)
+                wfa_waiting = totals.get(("WFA", "queued"), 0)
+                for stage in ("preparing", "running", "finalizing", "stopping"):
+                    active += totals.get(("Backtest", stage), 0)
+                active += registered
+                count = sum(totals.get(("WFA", stage), 0)
+                            for stage in ("preparing", "running", "finalizing", "stopping"))
+        except (OSError, sqlite3.Error):
+            blocked = True
+    unavailable = "Check research storage and worker availability before retrying."
     add(
         BACKTEST,
-        "Unavailable"
-        if running is None
-        else "Unknown"
-        if running or active
-        else "Inactive",
-        f"{active} API requests running · {running if running is not None else 'unknown'} running catalogue attempts · readiness checked per run",
+        "Unavailable" if blocked else "Operational" if active else "Unknown" if running or waiting else "Inactive",
+        unavailable if blocked else f"{active} running · {waiting} queued · {running} running catalogue attempts",
     )
-    count, last, ok = activity_info(WFA)
     add(
         WFA,
-        "Degraded" if ok is False else "Unknown" if count else "Inactive",
-        f"{count} running in this worker · eligibility checked per analysis"
+        "Unavailable" if blocked else "Degraded" if ok is False else "Operational" if count else "Unknown" if wfa_waiting else "Inactive",
+        unavailable if blocked else f"{count} running · {wfa_waiting} queued · eligibility checked per analysis"
         + (" · last run failed" if ok is False else ""),
         last,
     )

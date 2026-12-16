@@ -5,6 +5,7 @@ import { formatFillPrice } from "@/chart/utils/price";
 import { useEffect, useState } from "react";
 
 import { Link } from "react-router-dom";
+import { ResearchActivities } from "@/components/ResearchActivities";
 import { SavedBacktests } from "@/components/SavedBacktests";
 import { PerformancePanel } from "@/PerformancePanel";
 import { logs, System } from "@/diagnostics/system";
@@ -322,10 +323,12 @@ export function BacktestPage() {
       null,
     );
 
+  const [submitted, setSubmitted] = useState("");
   const [showSaved, setShowSaved] = useState(false);
   const [opening, setOpening] = useState(false);
 
   async function openSaved(id: string) {
+    setSubmitted("");
     setOpening(true);
     setRunError(null);
     try {
@@ -482,7 +485,11 @@ export function BacktestPage() {
       const result =
         await runBacktest(payload);
 
-      setBacktestResult(result);
+      if ("activity" in result) {
+        setSubmitted(result.activity);
+      } else {
+        setBacktestResult(result);
+      }
     } catch (error) {
       if (error instanceof ApiRequestError) activity.verify();
       setRunError(
@@ -543,9 +550,10 @@ export function BacktestPage() {
 
         {unavailable && <p role="alert">Backtesting unavailable. Check research storage in Services.</p>}
         {auth && <Link className="diagnostic-link" to={logs+"?environment=Backtesting"+(selectedStrategy?"&strategy="+encodeURIComponent(selectedStrategy):"")}>Strategy diagnostics</Link>}
-        {backtestResult && (runError || isRunning || opening) && <p role="status">Showing a previous result. The latest request has no verified result yet.</p>}
+        {backtestResult && (runError || isRunning || opening || submitted) && <p role="status">Showing a previous result. The latest request has no verified result yet.</p>}
         {activity.status && <p role="status">{activity.status} <button onClick={activity.verify}>Check status</button></p>}
         {activity.result && <p>{activity.result}</p>}
+        {auth && <ResearchActivities submitted={submitted} open={openSaved} />}
         <DashboardSection title="Configuration">
           <Card>
             <CardContent className="p-6">
@@ -827,9 +835,9 @@ export function BacktestPage() {
 
               <div className="mt-6">
                 <Button
-                  onClick={
-                    handleRunBacktest
-                  }
+                  onClick={(event) => {
+                    if (event.detail <= 1) void handleRunBacktest();
+                  }}
                   disabled={!canRun}
                 >
                   {isRunning

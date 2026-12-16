@@ -19,10 +19,10 @@ Promise<BacktestConfigResponse> {
 
 export async function runBacktest(
   payload: BacktestRunRequest,
-): Promise<BacktestRunResponse> {
+): Promise<BacktestRunResponse | { id: string; activity: string }> {
   const id = beginAttempt();
-  const response = await apiRequest<BacktestRunResponse>(
-    "/backtest/run",
+  const response = await apiRequest<{ id: string; activity: string }>(
+    "/activities/backtest",
     {
       method: "POST",
       headers: {

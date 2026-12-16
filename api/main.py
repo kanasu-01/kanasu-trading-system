@@ -8,8 +8,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from api.activity_service import ActivityService
+from api.research_workers import historical_binding
+from api.routes.activities import router as activities_router
+from core.research.activities import Conflict, execution_lease
 from api.diagnostics import RequestDiagnostics, router as diagnostics_router
 from core.backup.maintenance import lease
+from core.backup.service import Backups
+from core.research.scheduling import backup_handlers
 from core.logging.events import emit
 from api.models.common_models import ApiErrorResponse
 from api.routes.backtest_routes import router as backtest_router
@@ -69,17 +75,17 @@ def recover_stale_paper_campaign_sessions() -> int:
 
 @asynccontextmanager
 async def application_lifespan(_app: FastAPI):
-    with lease():
+    with lease(), execution_lease(load_app_config().research_database_path):
         log = configure_logging()
         try:
-            async with application_workers():
+            async with application_workers(_app):
                 yield
         finally:
             await asyncio.to_thread(log.stop)
 
 
 @asynccontextmanager
-async def application_workers():
+async def application_workers(application):
     origin()
     store = security_store()
     store.observe_provider()
@@ -107,10 +113,24 @@ async def application_workers():
             service="Paper Trading",
             environment="Paper Trading",
         )
+    config = load_app_config()
+    handlers = dict(getattr(application.state, "scheduled_handlers", {}))
+    handlers.update(backup_handlers(Backups()))
+    try:
+        binding = historical_binding(config)
+    except (OSError, ValueError, KeyError, TypeError):
+        binding = None
+        emit("history_error", "ERROR", service="Historical Data", transition="Action Required")
+    activities = ActivityService(config, binding, handlers)
+    await asyncio.to_thread(activities.recover)
+    application.state.activities = activities
+    activities.start()
     task = asyncio.create_task(cleanup())
     try:
         yield
     finally:
+        del application.state.activities
+        await asyncio.to_thread(activities.close)
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
@@ -140,6 +160,14 @@ async def handle_request_validation_error(
 
 app.add_middleware(RequestDiagnostics)
 app.add_middleware(OwnerBoundary)
+
+
+@app.exception_handler(Conflict)
+async def activity_conflict(_request: Request, error: Conflict):
+    return JSONResponse({"code": "activity_conflict", "message": str(error)}, status_code=409)
+
+
+app.include_router(activities_router)
 app.include_router(diagnostics_router)
 app.include_router(security_router)
 app.include_router(provider_router)
