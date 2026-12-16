@@ -52,7 +52,7 @@
 | 46 | M9.8.2 | Authentication and application security | Being implemented |
 | 47 | M9.8.3 | Error handling, logging, diagnostics and service status | Implemented |
 | 48 | M9.8.4 | Reliable background activities, recovery and duplicate prevention | Implemented |
-| 49 | M9.8.5 | Common application interface and navigation | Being implemented |
+| 49 | M9.8.5 | Common application interface and navigation | Implemented |
 | 50 | M9.8.6 | Instruments, market identities and trading sessions | Not implemented |
 | 51 | M9.8.7 | Historical market data acquisition and storage, including SQLite versus Parquet evaluation under design 6.6 | Not implemented |
 | 52 | M9.8.8 | Live market data and automatic historical data collection | Not implemented |
