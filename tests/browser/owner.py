@@ -42,6 +42,11 @@ def run(tmp):
     from tests.api.test_saved_backtest import LocalFixture
 
     from tests.market_reference import example
+    os.environ["KANASU_HISTORY_RIGHTS"] = str(tmp / "rights.json")
+    (tmp / "rights.json").write_text(
+        '{"angelone":{"until":"2099-01-01T00:00:00Z","instruments":["NSE-EQ-ABC"],'
+        '"import":true,"backup":true,"retain":true,"use":true,"export":true}}'
+    )
     os.environ["KANASU_MARKET_REFERENCE"] = str(tmp / "fixture.json")
     (tmp / "fixture.json").write_text(example().model_dump_json())
     began, release = threading.Event(), threading.Event()
@@ -244,6 +249,41 @@ def run(tmp):
                 page.goto(url + "/backtest")
                 login(page, password)
                 page.goto(url + "/market")
+                panel = page.get_by_text("Historical Data · Acquisition · Storage")
+                if mobile:
+                    panel.tap()
+                else:
+                    panel.press("Enter")
+                page.get_by_label("Search historical listings").fill("NSE-EQ-ABC")
+                page.locator(".history-options input").check()
+                page.get_by_label("History start").fill("2026-01-05T09:15")
+                page.get_by_label("History end").fill("2026-01-05T09:20")
+                page.get_by_role("button", name="Check coverage").click()
+                expect(page.get_by_text("of 5 observations verified", exact=False)).to_be_visible()
+                page.get_by_text("CSV import and export").click()
+                page.get_by_label("Authorized CSV files").set_input_files({
+                    "name":"sample.csv","mimeType":"text/csv",
+                    "buffer":b"timestamp,open,high,low,close,volume\n2026-01-05T09:15:00+05:30,100,101,99,101,1"
+                })
+                page.get_by_role("button", name="Preview CSV").click()
+                page.get_by_role("button", name="Confirm import").click()
+                expect(page.get_by_text("1 of 5 observations verified", exact=False)).to_be_visible()
+                expect(page.get_by_text("Import result",exact=False)).to_be_visible()
+                page.get_by_label("Select NSE-EQ-ABC 1m angelone raw for deletion review").check()
+                page.get_by_text("Delete original history",exact=False).click()
+                page.get_by_role("button",name="Review permanent deletion").click()
+                confirm=page.get_by_role("button",name="Permanently delete reviewed history")
+                expect(confirm).to_be_disabled()
+                page.get_by_label("I have reviewed all listed revisions",exact=False).check()
+                if mobile:
+                    confirm.tap()
+                else:
+                    confirm.press("Enter")
+                expect(page.get_by_text("Selected original history removed.",exact=False)).to_be_visible()
+                page.get_by_role("button",name="Check coverage").click()
+                expect(page.get_by_text("0 of 5 observations verified",exact=False)).to_be_visible()
+                panel.click()
+                assert not executions
                 search = page.get_by_label("Find an instrument")
                 search.fill("relIAnCe")
                 page.get_by_label("Include historical listings").check()

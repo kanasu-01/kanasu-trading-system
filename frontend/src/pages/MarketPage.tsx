@@ -1,3 +1,4 @@
+import { HistoryPanel } from "@/components/HistoryPanel";
 import { SessionContext } from "@/auth/session";
 import { Dialog } from "@/auth/Dialogs";
 import { useEffect, useState, useRef, useContext } from "react";
@@ -264,9 +265,10 @@ export function MarketPage() {
           <p className="eyebrow">India · NSE and BSE</p>
           <h1>Market Data</h1>
           <p>
-            Find a listing, check the dates and save your choices. Nothing runs
-            from this page.
+            Find a listing, check prices and prepare historical data. Research
+            starts separately.
           </p>
+          <HistoryPanel refreshBook={() => refresh((n) => n + 1)} />
           <fieldset disabled={busy} inert={guard}>
             <div className="split">
               <section>

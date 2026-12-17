@@ -14,6 +14,7 @@ from core.backup.archive import CHUNK, encode, references
 from core.backup.config import outside_repository, require, safe_settings
 from core.backup.validation import integrity, reader, validate
 from core.entities.candle import Candle
+from core.market_data.archive import SCHEMA, Dataset, audit_event, permit, verify_events
 from core.market_data.historical_coverage import TimeRange
 from core.market_data.sqlite_candle_store import SQLiteCandleStore
 from core.security.store import SecurityStore
@@ -59,11 +60,13 @@ def historical(db):
     empty retrieval coverage. It never constructs a second daily database.
     """
     integrity(db)
+    tables = {x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     require(
-        {x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        == {"candles", "retrieval_coverage"},
-        "unsupported_schema",
+        tables - {"historical_events"} == {"candles", "retrieval_coverage"}, "unsupported_schema"
     )
+    if "historical_events" in tables:
+        for row in verify_events(db):
+            yield encode(["historical_events", str(row[0]), row[2]]).decode(), [row]
     awareness = {}
     for table, order in (("candles", "timestamp_iso"), ("retrieval_coverage", "start_iso,end_iso")):
         rows = db.execute(f"SELECT * FROM {table} ORDER BY dataset_key,{order}")
@@ -88,15 +91,56 @@ def historical(db):
             yield encode([table, key, date]).decode(), batch
 
 
+def verify_dependencies(research, history):
+    """Reconcile historical pins in a common cut or a disposable restored copy."""
+    if not research:
+        return
+    from core.market_data.market_store import read
+    from core.research.activities import fingerprint
+
+    with closing(reader(research)) as db:
+        tables = {x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "acquisitions" in tables:
+            for key, raw, checksum in db.execute("SELECT * FROM acquisitions"):
+                require(fingerprint(raw) == checksum)
+                job = json.loads(raw)
+                require(
+                    job["id"] == key and read(db, "catalogue", job["reference"]),
+                    "dependency_missing",
+                )
+        if "activity_attempts" not in tables:
+            return
+        from core.market_data.retention import check_pins
+
+        for (raw,) in db.execute("SELECT configuration FROM activity_attempts"):
+            check_pins(history, json.loads(raw), research=db, restoring=True)
+        if "market_versions" in tables:
+            for (key,) in db.execute(
+                "SELECT DISTINCT key FROM market_versions WHERE key LIKE 'paper:%'"
+            ):
+                record = read(db, key)
+                for snapshot in record["market"].get("preparation", []):
+                    check_pins(history, {"market": snapshot}, research=db, restoring=True)
+
+
 def save_history(store, db, prior, corrections):
     batches = {}
     for label, rows in historical(db):
+        if json.loads(label)[0] == "historical_events":
+            if not audit_event(rows[0]).get("removed"):
+                permit(Dataset.model_validate_json(rows[0][1]), "backup", "retain")
         ref = store.put(encode(rows))
         if label in prior and ref != prior[label]:
             old = json.loads(store.get(prior[label]))
             # Appends and backfills are normal. Rewrites require a reviewed
             # manual correction. Losing observations is never a correction.
-            if json.loads(label)[0] == "candles":
+            if json.loads(label)[0] == "historical_events":
+                require(
+                    audit_event(rows[0]).get("removed") == old[0][4]
+                    and rows[0][:3] == tuple(old[0][:3]),
+                    "primary_loss",
+                )
+            elif json.loads(label)[0] == "candles":
                 latest = {row[1]: row[2:] for row in rows}
                 for row in old:
                     require(row[1] in latest, "primary_loss")
@@ -156,6 +200,7 @@ def capture(store, sources, scratch, kind, now, corrections=False, baseline=None
                 paths[name] = scratch / name
                 snapshot(db, paths[name], name)
                 db.rollback()
+        verify_dependencies(paths.get("research"), connections.get("history"))
         if "history" in connections:
             batches = save_history(
                 store, connections["history"], previous["batches"] if previous else {}, corrections
@@ -255,6 +300,13 @@ def materialize(store, point, root):
         with closing(sqlite3.connect(path)) as db, db:
             for label, ref in point["batches"].items():
                 table = json.loads(label)[0]
+                if table == "historical_events":
+                    db.execute(SCHEMA)
+                    db.executemany(
+                        "INSERT INTO historical_events VALUES (?,?,?,?,?)",
+                        json.loads(store.get(ref)),
+                    )
+                    continue
                 require(table in ("candles", "retrieval_coverage"))
                 placeholders = "?,?,?,?,?,?,?" if table == "candles" else "?,?,?"
                 db.executemany(
@@ -265,6 +317,14 @@ def materialize(store, point, root):
                 label: hashlib.sha256(encode(rows)).hexdigest() for label, rows in historical(db)
             }
             require(actual == {k: v[1] for k, v in point["batches"].items()})
+    if point["kind"] not in ("historical", "preserved"):
+        with ExitStack() as stack:
+            history = (
+                stack.enter_context(closing(reader(paths["history"])))
+                if "history" in paths
+                else None
+            )
+            verify_dependencies(paths.get("research"), history)
     if point["kind"] == "preserved":
         # These are exact pre-replacement records, potentially damaged.
         # Never promote them based on byte integrity alone.

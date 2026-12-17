@@ -124,7 +124,14 @@ def prepare_qualified_paper_trading(
         provider=inputs.provider,
         price_adjustment_basis=inputs.price_adjustment_basis,
     )
-    source = PaperHistory(path, source, plan.instrument_id)
+    source = PaperHistory(
+        path,
+        source,
+        plan.instrument_id,
+        archive_path=resolved_app_config.historical_database_path,
+        provider=inputs.provider,
+        evidence=guard.market,
+    )
     history_bars = load_live_paper_warmup(
         app_config=resolved_app_config,
         historical_source=source,

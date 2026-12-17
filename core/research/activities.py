@@ -135,7 +135,7 @@ class Activities:
                 check_owner(row["owner"])
                 return dict(row)
 
-    def submit(self, key, kind, payload, *, owner_id=1, previous=None):
+    def submit(self, key, kind, payload, *, owner_id=1, previous=None, archive=None):
         check_owner(owner_id)
         key = str(UUID(key))
         raw = encode(payload)
@@ -158,6 +158,11 @@ class Activities:
                 (key, key, "evidence-" + UUID(key).hex),
             ).fetchone():
                 raise Conflict("Existing research request. Check saved results.")
+            if archive is not None:
+                from core.market_data.retention import check_pins
+
+                with archive.connection() as history:
+                    check_pins(history, payload, research=db)
             root = key
             if previous:
                 prior = self._get(db, previous)

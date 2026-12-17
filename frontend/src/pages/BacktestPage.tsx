@@ -570,6 +570,25 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                         edit("selectedSymbol", value, setSelectedSymbol)
                       }
                     />
+                    {selectedSymbol && selectedTimeframe && rangeValid && (
+                      <Link
+                        className="diagnostic-link"
+                        to="/market"
+                        state={{
+                          historyRequest: {
+                            instrument: selectedInstrument,
+                            symbol: selectedSymbol,
+                            interval: selectedTimeframe,
+                            start: local(
+                              toRfc3339(startValue, selectedTimezone),
+                            ),
+                            end: local(toRfc3339(endValue, selectedTimezone)),
+                          },
+                        }}
+                      >
+                        Check or obtain historical prices
+                      </Link>
+                    )}
                   </div>
 
                   <div>

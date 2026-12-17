@@ -503,7 +503,13 @@ def prepare_paper_trading_request(
         current_time = guard.at
         session_window = guard.window
         local = replace(resolved_app_config, historical_source_policy=HistoricalSourcePolicy.LOCAL_ONLY)
-        source = PaperHistory(path, create_historical_source(local), guard.market["execution"])
+        source = PaperHistory(
+            path,
+            create_historical_source(local),
+            guard.market["execution"],
+            archive_path=local.historical_database_path,
+            evidence=guard.market,
+        )
     else:
         current_time = now_fn()
         session_window = resolve_live_paper_session_window(

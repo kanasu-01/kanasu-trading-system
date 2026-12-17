@@ -77,7 +77,7 @@ def referenced(point, successor, retained, csv_changed):
         if successor["batches"].get(label) == ref:
             continue
         table, dataset, day = json.loads(label)
-        if "stream_id" in json.loads(dataset):
+        if table == "historical_events" or "stream_id" in json.loads(dataset):
             return True
         for key, start, end, *_ in matches:
             if key == dataset and (table == "retrieval_coverage" or start <= day <= end):

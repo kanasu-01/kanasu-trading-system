@@ -117,6 +117,18 @@ class OwnerBoundary:
                 request.state.owner = await run_in_threadpool(store.check, token)
                 if not request.state.owner:
                     return await expired(scope, receive, secured)
+            if path == "/api/market/history/import":
+                # Bound the JSON envelope before the framework reads the upload.
+                length = headers.get("content-length", "")
+                if (
+                    not length.isdecimal()
+                    or len(length) > 8
+                    or int(length) > 4_100_000
+                    or "transfer-encoding" in headers
+                ):
+                    return await error(
+                        413, "invalid_request", "Use smaller CSV files with a known size."
+                    )(scope, receive, secured)
             if path.startswith("/api/auth/") and scope["query_string"]:
                 return await error(
                     400, "invalid_request", "Unexpected query parameters."

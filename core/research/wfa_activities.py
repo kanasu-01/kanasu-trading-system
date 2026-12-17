@@ -3,6 +3,7 @@
 from copy import copy
 
 from core.logging.events import context
+from core.market_data.admission import selected_market
 from core.research.activities import Conflict, configuration, decision_id
 from core.research.candidate_wfa_service import CandidateWfaOperationalError
 from core.research.models.wfa_qualification import WfaEvidenceValidity
@@ -20,7 +21,7 @@ class WfaActivities:
             for d in self.service.qualification_store.list_current_eligible_decisions(revision)
         }
 
-    def plan(self, revision, trials):
+    def plan(self, revision, trials, original=None):
         if not trials or len(set(trials)) != len(trials):
             raise Conflict("Choose distinct qualified trials.")
         current = self.eligible(revision)
@@ -29,7 +30,11 @@ class WfaActivities:
         selected = []
         for trial in trials:
             plan = self.service.plan_resolver.resolve(trial)
-            inputs = self.service._resolve_inputs(plan)
+            token = selected_market.set((original or {}).get(trial))
+            try:
+                inputs = self.service._resolve_inputs(plan)
+            finally:
+                selected_market.reset(token)
             selected.append(
                 dict(
                     trial=trial,
@@ -50,7 +55,8 @@ class WfaActivities:
 
     def validate(self, payload):
         trials = [s["trial"] for s in payload["selected"]]
-        if self.plan(payload["revision"], trials) != payload:
+        pinned = {r["trial"]: r.get("market") for r in payload["selected"]}
+        if self.plan(payload["revision"], trials, pinned) != payload:
             raise Conflict("Qualification, binding or settings changed. Review the selection.")
 
     def results(self, row, *, verify=False):
@@ -114,6 +120,7 @@ class WfaActivities:
             key = decision_id(row["id"], decision.decision_id)
             evaluator._decision_id_factory = lambda key=key: key
             evaluator.before_decision = self.before_decision
+            token = selected_market.set(item.get("market"))
             try:
                 outcome = evaluator._evaluate_one(
                     decision, evaluator.catalog_store.load_trial(trial)
@@ -121,6 +128,8 @@ class WfaActivities:
             except InvalidEvaluation:
                 failed = True
                 continue
+            finally:
+                selected_market.reset(token)
             results[trial] = outcome
             progress("Candidate saved", completed=len(results), total=total)
         if failed:

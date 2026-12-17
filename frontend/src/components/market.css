@@ -122,3 +122,29 @@
   border-left: 3px solid var(--accent);
   padding: 0.7rem;
 }
+
+.history-work fieldset {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.history-options {
+  display: grid;
+  max-height: 13rem;
+  overflow: auto;
+}
+.history-options label {
+  padding-block: 0.6rem;
+}
+.history-work progress {
+  accent-color: var(--accent);
+  width: 100%;
+}
+.history-work article details {
+  max-height: 45vh;
+  overflow: auto;
+}
+.history-work h3 {
+  font-weight: 650;
+}

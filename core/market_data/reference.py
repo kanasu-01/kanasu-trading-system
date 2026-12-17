@@ -258,6 +258,24 @@ def disjoint(rows, key):
         ends[k] = r.end
 
 
+class CorporateAction(Fact):
+    instrument: Text
+    kind: Literal["Split", "Bonus", "Dividend", "Contract terms"]
+    announcement: Text
+    terms: Text
+
+
+class LegacyHistory(Fact):
+    """Server verification of the original SQLite key's attribution."""
+
+    instrument: Text
+    symbol: Text
+    interval: Interval
+    timezone: Text
+    basis: Literal["raw", "adjusted"]
+    binding: Text | None = None
+
+
 class Catalogue(Record):
     source: Text
     verified: AwareDatetime
@@ -267,10 +285,32 @@ class Catalogue(Record):
     membership: tuple[Members, ...] = ()
     coverage: tuple[Coverage, ...] = ()
     prices: tuple[Spot, ...] = ()
+    actions: tuple[CorporateAction, ...] = ()
+    legacy: tuple[LegacyHistory, ...] = ()
 
     @model_validator(mode="after")
     def consistent(self):
         disjoint(self.listings, lambda r: r.id)
+        disjoint(self.legacy, lambda r: (r.symbol, r.interval, r.timezone, r.binding))
+        disjoint(self.legacy, lambda r: (r.instrument, r.interval, r.source, r.basis))
+        for record in self.legacy:
+            if not any(
+                i.id == record.instrument
+                and i.symbol == record.symbol
+                and i.start <= record.start
+                and i.end >= record.end
+                for i in self.listings
+            ):
+                raise ValueError("Verify the original historical listing.")
+            if record.binding and not any(
+                b.id == record.binding
+                and b.instrument == record.instrument
+                and b.provider == record.source
+                and max(b.start, b.known) <= record.start
+                and b.end >= record.end
+                for b in self.bindings
+            ):
+                raise ValueError("Verify the original acquisition mapping.")
         disjoint(self.bindings, lambda r: (r.instrument, r.provider))
         disjoint(self.bindings, lambda r: (r.provider, r.token))
         disjoint(self.membership, lambda r: r.index)
@@ -304,7 +344,13 @@ class Catalogue(Record):
                 or ids[r.underlying][0] != r.exchange
             ):
                 raise ValueError("Unknown underlying or wrong exchange.")
-        for r in (*self.bindings, *self.coverage, *self.sessions, *self.prices):
+        for r in (
+            *self.bindings,
+            *self.coverage,
+            *self.sessions,
+            *self.prices,
+            *self.actions,
+        ):
             if r.instrument and r.instrument not in ids:
                 raise ValueError("Unknown instrument.")
         for r in self.sessions:

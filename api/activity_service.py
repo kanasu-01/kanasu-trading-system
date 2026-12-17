@@ -6,6 +6,7 @@ from threading import Event, Lock, Thread
 from uuid import uuid4
 
 from api import backtest_application as backtests
+from api.history_service import HistoryService
 from api.models.backtest_models import BacktestRunRequest
 from api.research_workers import registered_workers
 from core.config.historical_source_policy import HistoricalSourcePolicy
@@ -56,6 +57,7 @@ class ActivityService:
         self.catalog = SQLiteResearchCatalogStore(config.research_database_path)
         self.store = Activities(self.catalog)
         self.market = MarketStore(self.store)
+        self.history = HistoryService(self)
         self.queue = ResearchJobQueueService(catalog_store=self.catalog, app_config=config)
         self.executor, wfa = registered_workers(config, self.catalog, binding)
         self.wfa = WfaActivities(self.store, wfa) if wfa else None
@@ -85,7 +87,7 @@ class ActivityService:
             software=identity.repository_revision,
             clean=identity.worktree_clean,
         )
-        row = self.store.submit(key, "Backtest", payload)
+        row = self.store.submit(key, "Backtest", payload, archive=self.history.archive)
         self.wake.set()
         return row
 
@@ -103,7 +105,9 @@ class ActivityService:
             return dict(existing)
         if not self.wfa:
             raise Conflict("Configure historical instrument and provider bindings before WFA.")
-        row = self.store.submit(key, "WFA", self.wfa.plan(revision, trials))
+        row = self.store.submit(
+            key, "WFA", self.wfa.plan(revision, trials), archive=self.history.archive
+        )
         self.wake.set()
         return row
 
@@ -128,7 +132,9 @@ class ActivityService:
                 BacktestRunRequest.model_validate(payload["request"]),
                 payload.get("market"),
             )
-        attempt = self.store.submit(request_id, row["kind"], payload, previous=key)
+        attempt = self.store.submit(
+            request_id, row["kind"], payload, previous=key, archive=self.history.archive
+        )
         self.wake.set()
         return attempt
 
@@ -169,6 +175,7 @@ class ActivityService:
     def recover(self):
         """Called under the server lease, after job and standalone attempt recovery."""
         self.schedules.recover()
+        self.history.recover()
         for row in self.store.history():
             if row["state"] not in ACTIVE or row["state"] == "queued":
                 continue
@@ -277,6 +284,7 @@ class ActivityService:
                         )
                     ),
                     market,
+                    self.market,
                 )
                 backtests.execute_backtest_request(
                     request, app_config=config, attempt_id=key, historical_source=source
@@ -402,6 +410,7 @@ class ActivityService:
 
     def start(self):
         self.pool = self.queue.worker_pool()
+        self.history.worker.start()
         for i in range(self.queue.research_max_workers):
             self.pool.submit(self.worker, i)
         if self.schedules.handlers:
@@ -412,5 +421,6 @@ class ActivityService:
         self.stop.set()
         self.wake.set()
         self.pool.shutdown(wait=True)
+        self.history.worker.join()
         if self.schedules.handlers:
             self.scheduler.join()

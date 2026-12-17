@@ -2,15 +2,19 @@
 
 import sqlite3
 from contextlib import closing
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 from core.entities.candle import Candle
+from core.market_data.archive import RULE, Archive, Dataset
 from core.market_data.historical_coverage import TimeRange
 from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
+from core.market_data.history_plan import inspect
 from core.market_data.market_store import read
-from core.market_data.reference import IST, Catalogue, Session, unique
+from core.market_data.reference import IST, Catalogue, Coverage, Session, unique
 from core.market_data.selection import (
     MINUTES,
     Observation,
@@ -18,14 +22,39 @@ from core.market_data.selection import (
     role_status,
     sessions,
 )
-from core.research.activities import Conflict
+from core.research.activities import Conflict, encode, fingerprint
+
+selected_market = ContextVar("selected_market", default=None)
 
 
-def release(path):
+class ResearchHistory:
+    """Read the same immutable reference and prices from standalone research workers."""
+
+    def __init__(self, research, history_path):
+        self.path = research
+        self.archive = Archive(history_path)
+
+    def current(self, version=None):
+        return release(self.path, version)[:2]
+
+    def check(
+        self, context, key, period, *, provider=None, native=False, original=None
+    ):
+        request = SimpleNamespace(
+            symbol=context.symbol,
+            timeframe=context.timeframe,
+            start=period.start,
+            end=period.end,
+            instrument_id=key,
+        )
+        return backtest(self, request, original, provider=provider, native=native)
+
+
+def release(path, version=None):
     with closing(
         sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
     ) as db:
-        row = read(db, "catalogue")
+        row = read(db, "catalogue", version)
         check = read(db, "checks")
     if not row:
         raise Conflict("Load verified market records before starting.")
@@ -130,8 +159,70 @@ def history(book, version, symbol, interval, period, key=None, *, native=False):
         raise Conflict(str(exc)) from exc
 
 
-def backtest(store, request, original=None):
+def backtest(store, request, original=None, *, provider=None, native=False):
     book, version = store.current()
+    pin = original.get("archive") if original else None
+    if pin:
+        book, version = store.current(original["version"])
+    period = TimeRange(request.start, request.end)
+    archive = getattr(store, "archive", None)
+    if archive and book and (not original or pin):
+        try:
+            item = cash(book, request.symbol, request.start, request.instrument_id)
+        except ValueError as exc:
+            raise Conflict(str(exc)) from exc
+        candidates = {
+            d["source"]
+            for d in archive.datasets()
+            if d["instrument"] == item.id
+            and d["basis"] == "raw"
+            and d["interval"] in ("1m", request.timeframe)
+            and d["first"] <= request.end.astimezone(IST).date().isoformat()
+            and d["last"] >= request.start.astimezone(IST).date().isoformat()
+        }
+        candidates.update(
+            m.source
+            for m in book.legacy
+            if m.instrument == item.id
+            and m.basis == "raw"
+            and m.interval in ("1m", request.timeframe)
+            and m.start < period.end
+            and period.start < m.end
+        )
+        if pin:
+            candidates = {pin["source"]}
+        if provider is not None:
+            candidates.intersection_update({provider})
+            if pin and not candidates:
+                raise Conflict("Historical provider changed.")
+        if len(candidates) > 1:
+            raise Conflict("Ambiguous historical source. Verify the research source.")
+        if candidates:
+            source = candidates.pop()
+            dataset = Dataset(
+                instrument=item.id, source=source, interval=request.timeframe
+            )
+            with archive.connection() as db:
+                observed = inspect(
+                    archive,
+                    db,
+                    book,
+                    dataset,
+                    period,
+                    revision=pin["revision"] if pin else None,
+                )
+            pin = identify(observed)
+            coverage = Coverage(
+                instrument=item.id,
+                source=source,
+                start=request.start,
+                end=request.end,
+                interval=request.timeframe,
+                known=request.start,
+                revision=str(pin["revision"]),
+                state="Available",
+            )
+            book = book.model_copy(update={"coverage": (coverage,)})
     result = history(
         book,
         version,
@@ -139,7 +230,10 @@ def backtest(store, request, original=None):
         request.timeframe,
         TimeRange(request.start, request.end),
         request.instrument_id,
+        native=native,
     )
+    if pin:
+        result["archive"] = pin
     if original and original != result:
         raise Conflict(
             "Market records changed. Review the period and start a new evaluation."
@@ -147,12 +241,58 @@ def backtest(store, request, original=None):
     return result
 
 
+def identify(observed):
+    if observed["status"] != "Complete" or any(
+        r["bar"].volume is None for r in observed["bars"]
+    ):
+        raise Conflict(
+            "Check signal and execution history, missing intervals and volume in Market Data."
+        )
+    inputs = [r["bar"].model_dump(mode="json") for r in observed["bars"]]
+    return dict(
+        source=observed["source"],
+        revision=max(observed["versions"]),
+        versions=observed["versions"],
+        digest=fingerprint(encode(inputs)),
+        rule=RULE,
+    )
+
+
 class CheckedHistory:
-    def __init__(self, source, evidence):
+    def __init__(self, source, evidence, market=None):
+        self.market = market
         self.source = source
         self.evidence = evidence
 
     def retrieve(self, context, request):
+        if pin := self.evidence.get("archive"):
+            book, _ = self.market.current(self.evidence["version"])
+            dataset = Dataset(
+                instrument=self.evidence["signal"],
+                source=pin["source"],
+                interval=context.timeframe,
+            )
+            archive = self.market.archive
+            with archive.connection() as db:
+                data = inspect(
+                    archive, db, book, dataset, request, revision=pin["revision"]
+                )
+            if identify(data) != pin:
+                raise Conflict("History no longer matches the saved inputs.")
+            prices = [r["bar"] for r in data["bars"]]
+            bars = [
+                Candle(
+                    b.start,
+                    float(b.open),
+                    float(b.high),
+                    float(b.low),
+                    float(b.close),
+                    float(b.volume),
+                )
+                for b in prices
+            ]
+            verify_times(self.evidence, bars, context.timeframe, request)
+            return bars
         finer = self.evidence["source_interval"] != context.timeframe
         source_context = replace(context, timeframe="1m") if finer else context
         bars = list(self.source.retrieve(source_context, request))
@@ -288,8 +428,13 @@ def record_paper(path, session_id, market):
 
 
 class PaperHistory:
-    def __init__(self, path, source, key):
+    def __init__(
+        self, path, source, key, *, archive_path=None, provider=None, evidence=None
+    ):
         self.path, self.source, self.key = path, source, key
+        self.market = ResearchHistory(path, archive_path) if archive_path else None
+        self.provider = provider
+        self.evidence = evidence
 
     def retrieve(self, context, request):
         book, version, _ = release(self.path)
@@ -297,9 +442,21 @@ class PaperHistory:
         if not spans:
             raise Conflict("Check indicator preparation dates.")
         period = TimeRange(spans[0].start, spans[-1].end)
-        data = history(
-            book, version, context.symbol, context.timeframe, period, self.key
-        )
+        if self.market:
+            data = self.market.check(context, self.key, period, provider=self.provider)
+            if data.get("archive"):
+                bars = CheckedHistory(None, data, self.market).retrieve(context, period)
+                if self.evidence is not None:
+                    if data["version"] != self.evidence["version"]:
+                        raise Conflict(
+                            "Market records changed during indicator preparation."
+                        )
+                    self.evidence.setdefault("preparation", []).append(data)
+                return bars
+        else:
+            data = history(
+                book, version, context.symbol, context.timeframe, period, self.key
+            )
         return CheckedHistory(self.source, data).retrieve(context, period)
 
 

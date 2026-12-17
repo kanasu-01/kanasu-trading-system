@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from core.market_data.reference import Catalogue, Record, Text
+from core.market_data.reference import IST, Catalogue, Record, Text
 from core.market_data.selection import Selection, inspect_selection
 from core.research.activities import Conflict, encode, fingerprint, now
 
@@ -117,7 +117,7 @@ class MarketStore:
                 previous = read(db, "catalogue")
                 version = previous["revision"] if previous else 0
                 data = book.model_dump(mode="json")
-                if previous and previous["catalogue"] == data:
+                if previous and Catalogue.model_validate(previous["catalogue"]) == book:
                     state = "Verified unchanged"
                 else:
                     if previous:
@@ -131,9 +131,43 @@ class MarketStore:
                             "sessions",
                             "coverage",
                             "prices",
+                            "actions",
+                            "legacy",
                         ):
                             values = set(getattr(book, attr))
                             for r in getattr(old, attr):
+                                if attr == "sessions" and r not in values:
+                                    # The previous release remains addressable. Accept a verified
+                                    # correction only for the same dated schedule, never omission.
+                                    if any(
+                                        (
+                                            s.exchange,
+                                            s.segment,
+                                            s.instrument,
+                                            s.start.astimezone(IST).date(),
+                                        )
+                                        == (
+                                            r.exchange,
+                                            r.segment,
+                                            r.instrument,
+                                            r.start.astimezone(IST).date(),
+                                        )
+                                        and (
+                                            s.phase == r.phase
+                                            or s.continuous
+                                            and r.continuous
+                                            or {s.phase, r.phase}
+                                            <= {
+                                                "Holiday",
+                                                "Regular",
+                                                "Special",
+                                                "Muhurat",
+                                            }
+                                        )
+                                        and s.known >= r.known
+                                        for s in values
+                                    ):
+                                        continue
                                 if r not in values and not retained(r, values):
                                     raise ValueError("Incomplete update.")
                     append(db, "catalogue", version + 1, dict(catalogue=data))

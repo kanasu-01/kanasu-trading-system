@@ -17,14 +17,29 @@ from core.backup.archive import archive
 from core.backup.config import BackupError, require, safe_settings
 from core.backup.snapshot import DATABASES, inventory, snapshot
 from core.backup.validation import check_owner, integrity, reader
+from core.market_data.archive import Dataset, audit_event, permit, verify_events
 from core.market_data.historical_coverage import TimeRange, find_missing_ranges
 from core.security.store import Denied, SecurityStore, _invalidate, record
+
+
+def observations(result, row):
+    event = audit_event(row)
+    for change in event["changes"]:
+        bar = change["bar"]
+        result.setdefault(row[1] + " revision " + str(row[0]), []).append(
+            TimeRange(datetime.fromisoformat(bar["start"]), datetime.fromisoformat(bar["end"]))
+        )
 
 
 def intervals(path):
     result = {}
     if path and path.is_file():
         with closing(reader(path)) as db:
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_events'"
+            ).fetchone():
+                for row in verify_events(db):
+                    observations(result, row)
             for key, start, end in db.execute("SELECT * FROM retrieval_coverage"):
                 result.setdefault(key, []).append(
                     TimeRange(datetime.fromisoformat(start), datetime.fromisoformat(end))
@@ -43,6 +58,9 @@ def recovery_plan(paths, sources, point, store):
         latest = store.latest
         if latest and latest["id"] != point["id"]:
             for label, ref in latest["batches"].items():
+                if json.loads(label)[0] == "historical_events":
+                    for row in json.loads(store.get(ref)):
+                        observations(requested, row)
                 if json.loads(label)[0] == "retrieval_coverage":
                     for key, start, end in json.loads(store.get(ref)):
                         requested.setdefault(key, []).append(
@@ -219,6 +237,12 @@ def replace(paths, sources, marker, identity, config, now):
     On process/power loss the durable marker blocks Kanasu from opening a
     mixture of generations. The operator can inspect the private move map.
     """
+    if "history" in paths:
+        with closing(reader(paths["history"])) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='historical_events'").fetchone():
+                for row in verify_events(db):
+                    if not audit_event(row).get("removed"):
+                        permit(Dataset.model_validate_json(row[1]), "retain")
     before = inventory(sources)
     idle(sources)
     rollback = preserve(config, sources, before, paths["owner"].parent, now)
