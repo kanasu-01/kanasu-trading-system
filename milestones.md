@@ -55,7 +55,7 @@
 | 49 | M9.8.5 | Common application interface and navigation | Implemented |
 | 50 | M9.8.6 | Instruments, market identities and trading sessions | Implemented |
 | 51 | M9.8.7 | Historical market data acquisition and storage, including SQLite versus Parquet evaluation under design 6.6 | Implemented |
-| 52 | M9.8.8 | Live market data and automatic historical data collection | Being implemented |
+| 52 | M9.8.8 | Live market data and automatic historical data collection | Implemented |
 | 53 | M9.8.9 | Common indicators, charts and analytics | Not implemented |
 | 54 | M9.8.10 | Strategy creation and management | Not implemented |
 | 55 | M9.8.11 | Common trading execution and order management | Not implemented |
