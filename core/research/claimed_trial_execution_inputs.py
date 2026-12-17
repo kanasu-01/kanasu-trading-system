@@ -49,6 +49,7 @@ class ClaimedTrialExecutionInputs:
     strategy_procedure_id: str
     risk_economic_configuration: Mapping[str, Any]
     data_treatment_basis: Mapping[str, Any]
+    market: dict | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(
@@ -155,6 +156,7 @@ def snapshot_claimed_trial_execution_inputs(
 
     try:
         return ClaimedTrialExecutionInputs(
+            market=deepcopy(inputs.market),
             strategy=deepcopy(inputs.strategy),
             config=deepcopy(inputs.config),
             runtime_context=deepcopy(

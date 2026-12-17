@@ -10,6 +10,8 @@ from api.models.backtest_models import BacktestRunRequest
 from api.research_workers import registered_workers
 from core.config.historical_source_policy import HistoricalSourcePolicy
 from core.logging.events import check, context, emit
+from core.market_data.admission import backtest, CheckedHistory
+from core.market_data.market_store import MarketStore
 from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
 from core.research.activities import ACTIVE, Activities, Conflict, configuration
 from core.research.research_job_queue import ResearchJobQueueService
@@ -53,6 +55,7 @@ class ActivityService:
         self.config = config
         self.catalog = SQLiteResearchCatalogStore(config.research_database_path)
         self.store = Activities(self.catalog)
+        self.market = MarketStore(self.store)
         self.queue = ResearchJobQueueService(catalog_store=self.catalog, app_config=config)
         self.executor, wfa = registered_workers(config, self.catalog, binding)
         self.wfa = WfaActivities(self.store, wfa) if wfa else None
@@ -76,8 +79,9 @@ class ActivityService:
         identity = backtests.GitSoftwareIdentityProvider().resolve()
         payload = dict(
             request=request.model_dump(mode="json"),
+            market=backtest(self.market, request),
             risk=self.config.risk_per_trade_pct,
-            source=self.config.historical_source_policy.value,
+            source=HistoricalSourcePolicy.LOCAL_ONLY.value,
             software=identity.repository_revision,
             clean=identity.worktree_clean,
         )
@@ -118,6 +122,12 @@ class ActivityService:
             self.wfa.results(row, verify=True)
         elif self._evidence(row):
             raise Conflict("An existing result requires reconciliation. Check saved Backtests.")
+        else:
+            backtest(
+                self.market,
+                BacktestRunRequest.model_validate(payload["request"]),
+                payload.get("market"),
+            )
         attempt = self.store.submit(request_id, row["kind"], payload, previous=key)
         self.wake.set()
         return attempt
@@ -258,7 +268,19 @@ class ActivityService:
                     context.get() | dict(strategy=request.strategy_id, instrument=request.symbol)
                 )
                 self.store.report(key, "preparing", {"stage": "Retrieving candles"})
-                backtests.execute_backtest_request(request, app_config=config, attempt_id=key)
+                market = backtest(self.market, request, payload.get("market"))
+                source = CheckedHistory(
+                    backtests.create_historical_source(
+                        replace(
+                            config,
+                            historical_source_policy=HistoricalSourcePolicy.LOCAL_ONLY,
+                        )
+                    ),
+                    market,
+                )
+                backtests.execute_backtest_request(
+                    request, app_config=config, attempt_id=key, historical_source=source
+                )
             self.reconcile(row)
         except Cancelled:
             if row["kind"] == "WFA" and len(self.wfa.results(row)) == len(payload["selected"]):

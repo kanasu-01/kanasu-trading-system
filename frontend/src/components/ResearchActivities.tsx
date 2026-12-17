@@ -1,4 +1,5 @@
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Facts } from "./MarketEvidence";
 import { Link, useSearchParams } from "react-router-dom";
 import { apiRequest } from "@/api/apiClient";
 import { marketTime } from "@/lib/display";
@@ -49,6 +50,10 @@ type Overview = {
   eligible: string[];
 };
 type Detail = Activity & {
+  configuration?: {
+    market?: object;
+    selected?: { trial: string; market?: object }[];
+  };
   attempts: Activity[];
   results?: Record<
     string,
@@ -384,6 +389,25 @@ export function ResearchActivities({
                     {r.result && " · Result " + r.result}
                   </li>
                 ))}
+                {selected.configuration?.market && (
+                  <li>
+                    <details className="market">
+                      <summary>Recorded market checks</summary>
+                      <Facts value={selected.configuration.market} />
+                    </details>
+                  </li>
+                )}
+                {selected.configuration?.selected?.map(
+                  (item) =>
+                    item.market && (
+                      <li key={item.trial}>
+                        <details className="market">
+                          <summary>Market checks · {item.trial}</summary>
+                          <Facts value={item.market} />
+                        </details>
+                      </li>
+                    ),
+                )}
               </ul>
             )}
           </article>

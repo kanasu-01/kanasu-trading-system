@@ -1,3 +1,4 @@
+import { Evidence } from "@/components/MarketEvidence";
 import { useContext } from "react";
 import { SessionContext } from "@/auth/session";
 import { useEffect, useState } from "react";
@@ -155,6 +156,7 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
 
   const [selectedStrategy, setSelectedStrategy] = useState("");
 
+  const [selectedInstrument, pin] = useState(saved.selectedInstrument ?? "");
   const [selectedSymbol, setSelectedSymbol] = useState("");
 
   const [isStarting, setIsStarting] = useState(false);
@@ -168,7 +170,12 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
   const snapshot = statusResponse?.snapshot ?? null;
 
   function edit(name: string, value: string, apply: (v: string) => void) {
-    auth?.edit("paper", { selectedSymbol, selectedStrategy, [name]: value });
+    auth?.edit("paper", {
+      selectedSymbol,
+      selectedInstrument,
+      selectedStrategy,
+      [name]: value,
+    });
     apply(value);
   }
 
@@ -326,6 +333,7 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
     try {
       startSnapshot = await startPaperTrading({
         symbol: selectedSymbol,
+        ...(selectedInstrument ? { instrument_id: selectedInstrument } : {}),
         strategy_id: selectedStrategy,
       });
     } catch (error) {
@@ -499,6 +507,8 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
                       <div className="mb-2 text-sm text-slate-400">Symbol</div>
 
                       <InstrumentSelect
+                        identity={selectedInstrument}
+                        pin={(id) => edit("selectedInstrument", id, pin)}
                         symbols={config.symbols}
                         value={selectedSymbol}
                         disabled={isActive || controlsBusy}
@@ -524,6 +534,7 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
                       };
                       setSelectedStrategy(defaults.selectedStrategy);
                       setSelectedSymbol(defaults.selectedSymbol);
+                      pin("");
                       auth?.edit("paper", defaults);
                     }}
                   >
@@ -621,6 +632,9 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
                     value={snapshot?.symbol ?? "-"}
                   />
 
+                  {snapshot?.session_id && (
+                    <Evidence id={"paper:" + snapshot.session_id} />
+                  )}
                   <SnapshotField
                     label="Started At"
                     value={marketTime(snapshot?.started_at)}

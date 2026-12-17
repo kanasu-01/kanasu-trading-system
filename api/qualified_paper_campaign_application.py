@@ -36,7 +36,7 @@ from core.research.sqlite_candidate_wfa_store import SQLiteCandidateWfaStore
 from core.research.sqlite_paper_campaign_store import SQLitePaperCampaignStore
 from core.research.sqlite_qualification_store import SQLiteQualificationStore
 from core.research.sqlite_research_catalog_store import SQLiteResearchCatalogStore
-from core.runtime.live_paper_session import resolve_live_paper_session_window
+from core.market_data.admission import PaperAdmission, PaperHistory, record_paper
 from core.runtime.live_paper_warmup import load_live_paper_warmup
 from core.runtime.paper_runtime import PreparedLivePaperRun, prepare_live_paper_trading
 
@@ -112,12 +112,11 @@ def prepare_qualified_paper_trading(
             )
         return value.astimezone(paper_timezone)
 
-    current_time = now_fn()
-    session_window = resolve_live_paper_session_window(
-        current_time=current_time,
-        session_start=resolved_app_config.paper_session_start,
-        session_end=resolved_app_config.paper_session_end,
-    )
+    path = resolved_app_config.research_database_path
+    guard = PaperAdmission(path, inputs.dataset_context, binding.provider_instrument_id,
+                           plan.instrument_id, now_fn)
+    current_time = guard.at
+    session_window = guard.window
 
     source = _QualifiedHistoricalSourceAdapter(
         retrieval_service=successor_retrieval_service,
@@ -125,6 +124,7 @@ def prepare_qualified_paper_trading(
         provider=inputs.provider,
         price_adjustment_basis=inputs.price_adjustment_basis,
     )
+    source = PaperHistory(path, source, plan.instrument_id)
     history_bars = load_live_paper_warmup(
         app_config=resolved_app_config,
         historical_source=source,
@@ -145,21 +145,18 @@ def prepare_qualified_paper_trading(
     broker = provider.get_broker(angelone_config, factory=AngelOneBroker, historical=False)
     auth_token, feed_token = broker.get_live_market_data_session()
 
-    current_time = now_fn()
-    session_window = resolve_live_paper_session_window(
-        current_time=current_time,
-        session_start=resolved_app_config.paper_session_start,
-        session_end=resolved_app_config.paper_session_end,
-    )
+    guard.check()
     feed = AngelOneLiveCandleFeed(
+        check_session=guard.check,
+        eligible_update=guard.eligible,
         config=angelone_config,
         auth_token=auth_token,
         feed_token=feed_token,
         symbol=binding.provider_symbol,
         timeframe=inputs.dataset_context.timeframe,
-        session_start=resolved_app_config.paper_session_start,
+        session_start=session_window.start.time(),
     )
-    return prepare_live_paper_trading(
+    prepared = prepare_live_paper_trading(
         feed=feed,
         strategy=inputs.strategy,
         runtime_context=inputs.runtime_context,
@@ -173,6 +170,8 @@ def prepare_qualified_paper_trading(
         history_bars=history_bars,
         historical_source=source,
     )
+    record_paper(path, prepared.session.session_id, guard.market)
+    return prepared
 
 
 class QualifiedPaperCampaignApplication:

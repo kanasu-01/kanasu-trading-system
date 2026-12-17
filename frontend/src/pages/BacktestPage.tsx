@@ -1,3 +1,5 @@
+import { local } from "@/components/useMarket";
+import { Evidence } from "@/components/MarketEvidence";
 import { useActivity } from "@/auth/useActivity";
 import { useContext } from "react";
 import { SessionContext } from "@/auth/session";
@@ -193,6 +195,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
 
   const [runError, setRunError] = useState<string | null>(null);
 
+  const [selectedInstrument, pin] = useState(saved.selectedInstrument ?? "");
   const [selectedSymbol, setSelectedSymbol] = useState("");
 
   const [selectedTimeframe, setSelectedTimeframe] = useState("");
@@ -267,6 +270,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
   function edit(name: string, value: string, apply: (v: string) => void) {
     auth?.edit("backtest", {
       selectedSymbol,
+      selectedInstrument,
       selectedStrategy,
       selectedTimeframe,
       selectedTimezone,
@@ -381,6 +385,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
 
       const payload: BacktestRunRequest = {
         symbol: selectedSymbol,
+        ...(selectedInstrument ? { instrument_id: selectedInstrument } : {}),
         timeframe: selectedTimeframe,
         strategy_id: selectedStrategy,
         start,
@@ -534,6 +539,30 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                     <div className="mb-2 text-sm text-slate-400">Symbol</div>
 
                     <InstrumentSelect
+                      identity={selectedInstrument}
+                      at={startValue}
+                      restore={(choice) => {
+                        const dates = {
+                          startValue: local(choice.at),
+                          endValue: local(choice.through),
+                        };
+                        auth?.edit("backtest", {
+                          selectedSymbol,
+                          selectedInstrument: choice.signal,
+                          selectedStrategy,
+                          selectedTimeframe: choice.strategy,
+                          selectedTimezone,
+                          ...dates,
+                          initialCapital,
+                          fastPeriod,
+                          slowPeriod,
+                        });
+                        pin(choice.signal);
+                        setSelectedTimeframe(choice.strategy);
+                        setStartValue(dates.startValue);
+                        setEndValue(dates.endValue);
+                      }}
+                      pin={(id) => edit("selectedInstrument", id, pin)}
                       historical
                       symbols={config.symbols}
                       value={selectedSymbol}
@@ -788,6 +817,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                         endValue: "",
                       };
                       setSelectedSymbol(defaults.selectedSymbol);
+                      pin("");
                       setSelectedTimeframe(defaults.selectedTimeframe);
                       setSelectedStrategy(defaults.selectedStrategy);
                       setSelectedTimezone(defaults.selectedTimezone);
@@ -854,6 +884,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
               )}
               {backtestResult.evidence_id && (
                 <div className="space-y-2 break-all text-sm">
+                  <Evidence id={backtestResult.evidence_id} />
                   {backtestResult.attempt_id && (
                     <Link
                       className="diagnostic-link"

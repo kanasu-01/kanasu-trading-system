@@ -34,6 +34,7 @@ export interface SMACrossoverParams {
 }
 
 export interface BacktestRunRequest {
+  instrument_id?: string;
   symbol: string;
   timeframe: string;
   strategy_id: string;

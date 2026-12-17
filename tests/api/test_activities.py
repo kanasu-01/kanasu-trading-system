@@ -60,7 +60,10 @@ def service(tmp_path, monkeypatch):
         research_artifact_root="artifacts",
         research_max_workers=2,
     )
-    return ActivityService(config)
+    from tests.market_reference import seed
+    service=ActivityService(config)
+    seed(service.market)
+    return service
 
 
 def test_authorized_background_logout_and_lost_response(service, monkeypatch, request):
@@ -348,6 +351,8 @@ def test_registered_server_binding_queue_and_verified_evidence(tmp_path, monkeyp
     )
     inputs, _ = historical_binding(config)
     service = ActivityService(config, (inputs, retrieval))
+    from tests.market_reference import seed
+    seed(service.market)
     request_id = identity()
     for _ in range(2):
         service.queue.start_revision(

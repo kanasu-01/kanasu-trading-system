@@ -696,6 +696,8 @@ def test_background_recovery_point_keeps_attempts_and_schedule(env, monkeypatch)
 
     monkeypatch.setattr("api.backtest_application.create_historical_source", lambda _: LocalFixture())
     service = ActivityService(load_app_config())
+    from tests.market_reference import seed
+    seed(service.market)
     first = service.submit(identity(), run())
     service.execute(service.store.claim())
     result = service.store.get(first["id"])
@@ -747,6 +749,8 @@ def test_offline_replace_rejects_pending_research_and_schedule_claims(env):
     from tests.api.test_activities import identity, run
 
     service = ActivityService(load_app_config())
+    from tests.market_reference import seed
+    seed(service.market)
     pending = service.submit(identity(), run())
     with pytest.raises(BackupError, match="activity_conflict"):
         idle(locations())
@@ -759,3 +763,31 @@ def test_offline_replace_rejects_pending_research_and_schedule_claims(env):
         idle(locations())
     scheduler.recover()
     idle(locations())
+
+
+def test_market_reference_isolated_restore(env):
+    from uuid import uuid4
+    from core.research.activities import Activities
+    from core.market_data.market_store import MarketStore, Save
+    from core.market_data.selection import Selection
+    from tests.market_reference import CASH, START, seed
+
+    store = MarketStore(Activities(SQLiteResearchCatalogStore("research.sqlite3")))
+    seed(store)
+    group = Save(key=uuid4(), name="Cash", members=[CASH], version=0)
+    store.save(group)
+    store.save(Save(key=uuid4(), name="Test", version=0, selection=Selection(
+        signal=CASH, execution=CASH, at=START, group=str(group.key), revision=1)))
+    point = env.service.create()
+    query = "SELECT * FROM market_versions ORDER BY key,revision"
+    before = sql("research.sqlite3", query)
+    store.save(group.model_copy(update=dict(deleted=True, version=1)))
+
+    def inspect(paths):
+        assert sql(paths["research"], query) == before
+
+    env.service.verify(point["id"], inspect=inspect)
+    assert len(sql("research.sqlite3", query)) == len(before) + 1
+    sql("research.sqlite3", "UPDATE market_versions SET body='{}' WHERE key='catalogue'")
+    with pytest.raises(BackupError):
+        env.service.create()

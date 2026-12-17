@@ -1,4 +1,5 @@
 import threading
+from collections.abc import Callable
 from datetime import datetime, time
 
 from core.broker.angelone_config import AngelOneConfig
@@ -33,7 +34,11 @@ class AngelOneLiveCandleFeed(LiveCandleFeed):
         timeframe: str,
         session_start: time,
         websocket_factory: WebSocketFactory | None = None,
+        check_session: Callable[[], None] | None = None,
+        eligible_update: Callable[[datetime], bool] | None = None,
     ) -> None:
+        self._check_session = check_session
+        self._eligible_update = eligible_update
         self._pipeline = LiveCandlePipeline(
             timeframe=timeframe,
             session_start=session_start,
@@ -118,6 +123,8 @@ class AngelOneLiveCandleFeed(LiveCandleFeed):
                 self._emit(candle)
 
     def _connect_epoch(self) -> None:
+        if self._check_session is not None:
+            self._check_session()
         with self._pipeline_lock:
             self._pipeline.begin_connection()
 
@@ -133,6 +140,8 @@ class AngelOneLiveCandleFeed(LiveCandleFeed):
         self,
         update: LiveMarketUpdate,
     ) -> None:
+        if self._eligible_update is not None and not self._eligible_update(update.timestamp):
+            return
         with self._pipeline_lock:
             (
                 candle,

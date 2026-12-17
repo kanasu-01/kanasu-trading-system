@@ -19,6 +19,7 @@ class Inputs(BaseModel):
     version: int = Field(ge=0)
     selectedStrategy: Text
     selectedSymbol: Text
+    selectedInstrument: str | None = Field(None, max_length=180)
 
 
 class BacktestInputs(Inputs):
@@ -60,7 +61,7 @@ def save(workspace, inputs):
             (
                 workspace,
                 inputs.version + 1,
-                inputs.model_dump_json(exclude={"version"}),
+                inputs.model_dump_json(exclude={"version"},exclude_none=True),
             ),
         )
         return {"version": inputs.version + 1}

@@ -1,4 +1,5 @@
 import logging
+from core.research.activities import Conflict
 from core.logging.events import context
 
 from fastapi import APIRouter
@@ -78,6 +79,8 @@ async def start_paper_trading(
         if context.get() and getattr(result,"session_id",None):
             context.set(context.get() | dict(activity=result.session_id))
         return result
+    except Conflict as exc:
+        return _error_response(status_code=409,code="market_unavailable",message=str(exc))
     except PaperLifecycleConflict:
         return _error_response(
             status_code=409,

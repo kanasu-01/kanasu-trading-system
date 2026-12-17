@@ -1557,12 +1557,37 @@ def test_new_session_after_interruption_rechecks_current_authority(tmp_path):
         fixture.service.prepare_session(campaign.campaign_id)
 
 
-def _history_candles(count=40):
-    start = NOW - timedelta(days=2)
-    return tuple(
-        SimpleNamespace(timestamp=start + timedelta(minutes=15 * index))
-        for index in range(count)
-    )
+def _campaign_history(path, key):
+    from core.market_data.market_store import MarketStore
+    from core.market_data.reference import Catalogue
+    from core.research.activities import Activities
+    from core.research.sqlite_research_catalog_store import SQLiteResearchCatalogStore
+    from tests.market_reference import example
+
+    start = NOW.replace(hour=0, minute=0) - timedelta(days=8)
+    period = dict(start=start, end=NOW + timedelta(days=1), known=start)
+    base = example()
+    listing = base.listings[0].model_copy(update=dict(**period, id=key))
+    mapping = base.bindings[1].model_copy(update=dict(**period, instrument=key, token="2885"))
+    coverage = base.coverage[0].model_copy(update=dict(**period, instrument=key, interval="15m"))
+    days = []
+    candles = []
+    for i in range(9):
+        opening = (start + timedelta(days=i)).replace(hour=9, minute=15)
+        close = opening + timedelta(minutes=375)
+        holiday = opening.weekday() > 4
+        days.append(base.sessions[0].model_copy(update=dict(
+            start=opening, end=close, known=start, phase="Holiday" if holiday else "Regular")))
+        if not holiday:
+            while opening < min(close, NOW):
+                candles.append(SimpleNamespace(timestamp=opening))
+                opening += timedelta(minutes=15)
+    book = Catalogue(listings=[listing], bindings=[mapping], coverage=[coverage],
+                     sessions=days, source="Controlled campaign", verified=start)
+    path.write_text(book.model_dump_json())
+    store = MarketStore(Activities(SQLiteResearchCatalogStore("campaign-market.sqlite")))
+    assert store.update(path)
+    return candles
 
 
 def test_qualified_runtime_composition_uses_exact_candidate_and_no_order_path(
@@ -1577,7 +1602,7 @@ def test_qualified_runtime_composition_uses_exact_candidate_and_no_order_path(
     class Retrieval:
         def retrieve(self, context, request, **kwargs):
             retrieval_calls.append((context, request, kwargs))
-            return SimpleNamespace(candles=_history_candles())
+            return SimpleNamespace(candles=tuple(c for c in candles if request.start <= c.timestamp < request.end))
 
     broker_instances = []
 
@@ -1639,6 +1664,7 @@ def test_qualified_runtime_composition_uses_exact_candidate_and_no_order_path(
     monkeypatch.setattr(qualified_app_module, "AngelOneLiveCandleFeed", Feed)
     monkeypatch.chdir(tmp_path)
 
+    candles = _campaign_history(tmp_path / "reference.json", fixture.plan.instrument_id)
     utc_0430 = datetime(2026, 11, 5, 4, 30, tzinfo=timezone.utc)
     result = prepare_qualified_paper_trading(
         authority,
@@ -1646,6 +1672,7 @@ def test_qualified_runtime_composition_uses_exact_candidate_and_no_order_path(
         app_config=AppConfig(
             paper_data_source=PaperDataSource.ANGELONE,
             initial_capital=999999.0,
+            research_database_path="campaign-market.sqlite",
         ),
         now=lambda: utc_0430,
     )

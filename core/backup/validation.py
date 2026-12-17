@@ -85,7 +85,9 @@ def check_paper(db):
 
 def check_research(db, path, root):
     version = validate_research_snapshot(db)
+    from core.market_data.market_store import verify_market
     verify_activities(db)
+    verify_market(db)
     if version >= 8:
         check_paper(db)
     catalog = SQLiteResearchCatalogStore(path, read_only=True)

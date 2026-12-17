@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from api.activity_service import ActivityService
 from api.research_workers import historical_binding
 from api.routes.activities import router as activities_router
+from api.routes.market import router as market_router
 from core.research.activities import Conflict, execution_lease
 from api.diagnostics import RequestDiagnostics, router as diagnostics_router
 from core.backup.maintenance import lease
@@ -122,6 +123,10 @@ async def application_workers(application):
         binding = None
         emit("history_error", "ERROR", service="Historical Data", transition="Action Required")
     activities = ActivityService(config, binding, handlers)
+    import os
+    reference = os.getenv("KANASU_MARKET_REFERENCE")
+    if reference and not await asyncio.to_thread(activities.market.update, reference):
+        emit("history_error", "ERROR", service="Historical Data", transition="Action Required")
     await asyncio.to_thread(activities.recover)
     application.state.activities = activities
     activities.start()
@@ -168,6 +173,7 @@ async def activity_conflict(_request: Request, error: Conflict):
 
 
 app.include_router(activities_router)
+app.include_router(market_router)
 app.include_router(diagnostics_router)
 app.include_router(security_router)
 app.include_router(provider_router)

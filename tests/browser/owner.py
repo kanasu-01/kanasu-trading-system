@@ -41,6 +41,9 @@ def run(tmp):
     from api import backtest_application as backtests
     from tests.api.test_saved_backtest import LocalFixture
 
+    from tests.market_reference import example
+    os.environ["KANASU_MARKET_REFERENCE"] = str(tmp / "fixture.json")
+    (tmp / "fixture.json").write_text(example().model_dump_json())
     began, release = threading.Event(), threading.Event()
     original = backtests.execute_backtest_candles
 
@@ -62,6 +65,7 @@ def run(tmp):
             if scope["path"] in (
                 "/",
                 "/account",
+                "/market",
                 "/paper",
                 "/portfolio",
                 "/backtest",
@@ -191,13 +195,14 @@ def run(tmp):
                 expect(page.get_by_text("Account overview")).to_have_count(0)
                 page.get_by_text("Cancel", exact=True).click()
                 expect(page).to_have_url(url + "/")
+                expect(page.get_by_role("dialog")).to_have_count(0)
                 nav = page.locator("#workspaces")
                 expect(nav).to_have_attribute("data-mode", "hidden" if mobile else "expanded")
                 expect(page.locator("a[href='/portfolio']")).to_have_count(0)
                 if mobile:
                     page.get_by_role("button", name="Open menu").tap()
                 expect(nav).to_be_visible()
-                expect(nav.get_by_role("link")).to_have_count(5)
+                expect(nav.get_by_role("link")).to_have_count(6)
                 nav.get_by_role("button", name="Compact menu").press("Enter")
                 expect(nav).to_have_attribute("data-mode", "compact")
                 nav.get_by_role("link", name="Walk-Forward Analysis").focus()
@@ -238,6 +243,60 @@ def run(tmp):
                 page.get_by_label("Theme").select_option("dark")
                 page.goto(url + "/backtest")
                 login(page, password)
+                page.goto(url + "/market")
+                search = page.get_by_label("Find an instrument")
+                search.fill("relIAnCe")
+                page.get_by_label("Include historical listings").check()
+                matches = page.locator(".market .suggestions > li")
+                expect(matches).to_have_count(2)
+                page.get_by_text("Exchange and contract filters").click()
+                page.get_by_role("combobox",name="exchange",exact=True).select_option("NSE")
+                expect(matches).to_have_count(1)
+                page.get_by_role("button", name="New group").press("Enter")
+                add = page.get_by_role("button",name="Add member")
+                if mobile:
+                    add.tap()
+                else:
+                    add.press("Enter")
+                search.fill("missing")
+                expect(matches).to_have_count(0)
+                page.get_by_label("Group name").fill(f"Cash {width}")
+                page.get_by_role("button",name="Save group").click()
+                expect(page.get_by_text("Saved revision 1.")).to_be_visible()
+                page.set_viewport_size({"width":820,"height":800})
+                page.route("**/api/market?*",lambda route: route.abort())
+                page.get_by_role("button",name="Refresh saved revisions").click()
+                retry_market=page.locator(".market").get_by_role("button",name="Retry",exact=True)
+                expect(retry_market).to_be_visible()
+                page.unroute("**/api/market?*")
+                retry_market.click()
+                search.fill("reliance")
+                expect(matches).to_have_count(1)
+                expect(page.get_by_label("Group name")).to_have_value(f"Cash {width}")
+                page.set_viewport_size({"width":width,"height":height})
+                page.get_by_role("button",name="New selection").click()
+                page.get_by_label("Selection name").fill(f"Historical cash {width}")
+                page.get_by_role("button",name="Use as signal").first.click()
+                page.get_by_role("button",name="Use for execution").first.click()
+                page.get_by_label("Selection time").fill("2026-01-05T09:15")
+                page.get_by_label("Until · IST").fill("2026-01-05T10:30")
+                page.get_by_label("strategy interval").select_option("15m")
+                page.get_by_label("Execution detail").select_option("15m")
+                page.get_by_role("button",name="Check selection").click()
+                expect(page.get_by_text("Checked against the latest release.",exact=False)).to_be_visible()
+                page.get_by_text("Log out",exact=True).click()
+                page.get_by_role("dialog").get_by_text("Stay",exact=True).click()
+                page.get_by_role("button",name="Save selection").click()
+                expect(page.get_by_text("Saved revision 1.")).to_be_visible()
+                assert not executions and not errors
+                page.goto(url + "/backtest")
+                page.get_by_text("Browse market listings",exact=True).click()
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button",name=f"Load dates and listing · Historical cash {width}").click()
+                expect(page.get_by_label("Backtest start")).to_have_value("2026-01-05T09:15")
+                expect(page.get_by_text("Pinned listing · NSE-EQ-RELIANCE")).to_be_visible()
+                assert not executions
+                page.reload()
                 report = context.request.get(url + "/api/system/backup")
                 assert report.status == 200 and report.json()["available"] is False
                 assert report.headers["cache-control"] == "private, no-store"
@@ -321,6 +380,8 @@ def run(tmp):
                 assert not errors, errors
                 began.clear()
                 release.clear()
+                page.get_by_label("Timeframe").click()
+                page.get_by_role("option",name="15 Minutes").click()
                 page.get_by_label("Backtest start").fill("2026-01-05T09:15")
                 page.get_by_label("Backtest end").fill("2026-01-05T10:30")
                 page.get_by_role("button", name="Run Backtest").click()
@@ -346,6 +407,10 @@ def run(tmp):
                 page.get_by_text("Replay this Backtest").click()
                 chart = page.get_by_role("region", name="Recorded price chart")
                 expect(chart).to_be_visible()
+                recorded = page.get_by_text("Recorded instruments and sessions")
+                recorded.click()
+                expect(page.get_by_text("Fixture calendar", exact=True)).to_be_visible()
+                recorded.click()
                 page.get_by_role("button", name="Next candle").click()
                 page.get_by_role("button", name="Zoom in").click()
                 assert page.locator("#workspace").evaluate("el => el.scrollWidth <= el.clientWidth")
@@ -361,6 +426,8 @@ def run(tmp):
                 expect(page.get_by_text("Replay this Backtest")).to_be_visible()
                 began.clear()
                 release.clear()
+                page.get_by_label("Timeframe").click()
+                page.get_by_role("option",name="15 Minutes").click()
                 page.get_by_label("Backtest start").fill("2026-01-05T09:15")
                 page.get_by_label("Backtest end").fill("2026-01-05T10:30")
                 page.get_by_role("button", name="Run Backtest").click()

@@ -1,4 +1,9 @@
-import { useState } from "react";
+import { useState, lazy, Suspense } from "react";
+import { useMarket, stamp } from "./useMarket";
+import type { Book, Selection } from "@/pages/MarketPage";
+const MarketSearch = lazy(() =>
+  import("./MarketSearch").then((m) => ({ default: m.MarketSearch })),
+);
 import type { SymbolConfig } from "@/types/backtest";
 
 export function InstrumentSelect({
@@ -7,13 +12,31 @@ export function InstrumentSelect({
   choose,
   disabled,
   historical = false,
+  at,
+  identity,
+  pin,
+  restore,
 }: {
   symbols: SymbolConfig[];
   value: string;
   choose: (symbol: string) => void;
   disabled?: boolean;
   historical?: boolean;
+  at?: string;
+  identity?: string;
+  pin?: (id: string) => void;
+  restore?: (selection: Selection) => void;
 }) {
+  const [open, toggle] = useState(false);
+  const { data, status } = useMarket<Book>(
+    open
+      ? "/market?" +
+          new URLSearchParams({
+            historical: String(historical),
+            ...(at ? { at: stamp(at)! } : {}),
+          })
+      : "",
+  );
   const [text, search] = useState("");
   const matches = new Set(
     symbols.filter((item) =>
@@ -58,6 +81,111 @@ export function InstrumentSelect({
             </option>
           ))}
       </select>
+      {pin && (
+        <>
+          <p>
+            {identity
+              ? "Pinned listing · " + identity
+              : "Symbol only · a unique dated match is required."}
+          </p>
+          <button
+            type="button"
+            className="underline"
+            disabled={disabled}
+            aria-expanded={open}
+            onClick={() => toggle(!open)}
+          >
+            Browse market listings
+          </button>
+          {open && (
+            <Suspense fallback={<p>Loading instruments…</p>}>
+              {data?.records
+                .filter(
+                  (record, i, all) =>
+                    !record.request.deleted &&
+                    i ===
+                      all.findIndex(
+                        (x) => x.request.key === record.request.key,
+                      ),
+                )
+                .map((record) => {
+                  const choice = record.request.selection;
+                  if (
+                    !choice ||
+                    choice.signal !== choice.execution ||
+                    choice.activity !==
+                      (historical ? "Backtesting" : "Paper Trading") ||
+                    !data.items.some(
+                      (item) =>
+                        item.id === choice.execution &&
+                        item.simulation !== "Unsupported" &&
+                        item.symbol === value,
+                    )
+                  )
+                    return null;
+                  const compatible =
+                    restore &&
+                    choice.through &&
+                    !choice.group &&
+                    !choice.index &&
+                    !choice.relative &&
+                    !choice.weekday &&
+                    !choice.warmup &&
+                    choice.strategy === choice.resolution &&
+                    ["5m", "15m"].includes(choice.strategy);
+                  return (
+                    <button
+                      key={record.request.key}
+                      type="button"
+                      disabled={disabled}
+                      className="block underline"
+                      onClick={() => {
+                        if (compatible) {
+                          if (
+                            !confirm(
+                              "Replace the listing, interval and dates with these saved inputs?",
+                            )
+                          )
+                            return;
+                          restore(choice);
+                        } else pin(choice.signal);
+                        toggle(false);
+                      }}
+                    >
+                      {compatible
+                        ? "Load dates and listing"
+                        : "Use listing only"}{" "}
+                      · {record.request.name} · Revision {record.revision}
+                    </button>
+                  );
+                })}
+              <MarketSearch
+                book={data}
+                status={status}
+                action={(r) => (
+                  <button
+                    type="button"
+                    disabled={
+                      disabled ||
+                      r.simulation === "Unsupported" ||
+                      !symbols.some(
+                        (s) =>
+                          s.symbol === r.symbol && s.exchange === r.exchange,
+                      )
+                    }
+                    onClick={() => {
+                      pin(r.id);
+                      toggle(false);
+                    }}
+                  >
+                    Choose listing
+                  </button>
+                )}
+              />
+            </Suspense>
+          )}
+        </>
+      )}
       {current && counts.get(current.symbol)! > 1 && (
         <p role="alert">
           This symbol is listed on multiple exchanges. Choose a uniquely

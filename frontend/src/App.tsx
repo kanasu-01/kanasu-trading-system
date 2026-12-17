@@ -32,6 +32,10 @@ import {
 import { useSession } from "./auth/useSession";
 import { apiRequest } from "./api/apiClient";
 
+const MarketPage = lazy(() =>
+  import("./pages/MarketPage").then((m) => ({ default: m.MarketPage })),
+);
+
 const ReplayPage = lazy(() =>
   import("./pages/ReplayPage").then((module) => ({
     default: module.ReplayPage,
@@ -43,6 +47,11 @@ import { Monitor } from "./diagnostics/Monitor";
 import { system, logs } from "./diagnostics/system";
 
 const privatePages = {
+  "/market": (
+    <Suspense fallback={<AppLayout>Loading Market Data…</AppLayout>}>
+      <MarketPage />
+    </Suspense>
+  ),
   [system]: <SystemPage />,
   [logs]: <SystemPage showLogs />,
   "/backtest": <BacktestPage />,

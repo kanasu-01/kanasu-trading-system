@@ -10,6 +10,7 @@ from core.config.backtest_config import BacktestConfig
 from core.config.backtest_economic_policy import BacktestEconomicPolicy
 from core.config.execution_config import ExecutionConfig
 from core.entities.instrument import Instrument
+from core.market_data.admission import history, release, verify_times
 from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
 from core.market_data.instrument_registry import StaticInstrumentRegistry
 from core.market_data.provider_instrument_binding import ProviderInstrumentBinding
@@ -57,7 +58,32 @@ def historical_binding(config):
         instruments=tuple(Instrument(**dated(r)) for r in data["instruments"]),
         provider_bindings=tuple(ProviderInstrumentBinding(**dated(r)) for r in data["bindings"]),
     )
-    retrieval = SuccessorHistoricalRetrievalService(
+
+    class RegisteredHistory(SuccessorHistoricalRetrievalService):
+        def retrieve(
+            self, context, request, *, instrument_id, provider, price_adjustment_basis
+        ):
+            book, version, _ = release(config.research_database_path)
+            metadata = history(
+                book,
+                version,
+                context.symbol,
+                context.timeframe,
+                request,
+                instrument_id,
+                native=True,
+            )
+            result = super().retrieve(
+                context,
+                request,
+                instrument_id=instrument_id,
+                provider=provider,
+                price_adjustment_basis=price_adjustment_basis,
+            )
+            verify_times(metadata, result.candles, context.timeframe, request)
+            return result
+
+    retrieval = RegisteredHistory(
         store=SQLiteCandleStore(config.historical_database_path),
         registry=registry,
         provider=CacheOnly(),
@@ -71,9 +97,40 @@ def historical_binding(config):
         if len(symbols) != 1 or len(providers) != 1:
             raise Conflict("Check canonical instrument and provider bindings.")
         symbol, provider = symbols.pop(), providers.pop()
-        registry.resolve_bindings(
-            instrument_id=plan.instrument_id, provider=provider, request=plan.trial_range
+        book, version, _ = release(config.research_database_path)
+        market = history(
+            book,
+            version,
+            symbol,
+            plan.timeframe,
+            plan.trial_range,
+            plan.instrument_id,
+            native=True,
         )
+        actual = book.registry(plan.trial_range.end).resolve_bindings(
+            instrument_id=plan.instrument_id,
+            provider=provider,
+            request=plan.trial_range,
+        )
+        expected = registry.resolve_bindings(
+            instrument_id=plan.instrument_id,
+            provider=provider,
+            request=plan.trial_range,
+        )
+
+        def signature(parts):
+            return [
+                dict(
+                    token=p.binding.provider_instrument_id,
+                    start=p.applied_range.start.isoformat(),
+                    end=p.applied_range.end.isoformat(),
+                )
+                for p in parts
+            ]
+
+        if signature(actual) != signature(expected):
+            raise Conflict("Provider mapping changed. Check the binding history.")
+        market["bindings"] = signature(actual)
         financial = dict(plan.risk_economic_configuration)
         risk = financial.pop("risk_per_trade_pct")
         execution = ExecutionConfig(
@@ -97,6 +154,7 @@ def historical_binding(config):
             enable_exports=False,
         )
         return ClaimedTrialExecutionInputs(
+            market=market,
             strategy=create_registered_research_strategy(plan.strategy_procedure_id, run),
             config=run,
             runtime_context=runtime,

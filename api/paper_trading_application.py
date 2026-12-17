@@ -3,7 +3,7 @@ from contextvars import copy_context
 from core.logging.events import context, emit
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 
 import pytz
@@ -490,27 +490,26 @@ def prepare_paper_trading_request(
         timezone=timezone_name,
     )
 
-    current_time = now_fn()
+    from core.config.historical_source_policy import HistoricalSourcePolicy
+    from core.market_data.admission import PaperAdmission, PaperHistory, record_paper
 
-    session_window = (
-        resolve_live_paper_session_window(
-            current_time=current_time,
-            session_start=(
-                resolved_app_config.paper_session_start
-            ),
-            session_end=(
-                resolved_app_config.paper_session_end
-            ),
+    path = resolved_app_config.research_database_path
+    angelone_config = AngelOneConfig.load_from_env()
+    source = historical_source
+    guard = None
+    if source is None:
+        guard = PaperAdmission(path, dataset_context, (angelone_config.symbol_token_map or {}).get(request.symbol),
+                               request.instrument_id, now_fn)
+        current_time = guard.at
+        session_window = guard.window
+        local = replace(resolved_app_config, historical_source_policy=HistoricalSourcePolicy.LOCAL_ONLY)
+        source = PaperHistory(path, create_historical_source(local), guard.market["execution"])
+    else:
+        current_time = now_fn()
+        session_window = resolve_live_paper_session_window(
+            current_time=current_time, session_start=resolved_app_config.paper_session_start,
+            session_end=resolved_app_config.paper_session_end,
         )
-    )
-
-    source = (
-        historical_source
-        if historical_source is not None
-        else create_historical_source(
-            resolved_app_config
-        )
-    )
 
     history_bars = load_live_paper_warmup(
         app_config=resolved_app_config,
@@ -521,9 +520,6 @@ def prepare_paper_trading_request(
         session_start=session_window.start,
     )
 
-    angelone_config = (
-        AngelOneConfig.load_from_env()
-    )
 
     broker = provider.get_broker(angelone_config, factory=AngelOneBroker, historical=False)
 
@@ -531,32 +527,26 @@ def prepare_paper_trading_request(
         broker.get_live_market_data_session()
     )
 
-    current_time = now_fn()
-
-    session_window = (
-        resolve_live_paper_session_window(
-            current_time=current_time,
-            session_start=(
-                resolved_app_config.paper_session_start
-            ),
-            session_end=(
-                resolved_app_config.paper_session_end
-            ),
+    guards = {}
+    if guard:
+        guard.check()
+        guards = {"check_session": guard.check, "eligible_update": guard.eligible}
+    else:
+        session_window = resolve_live_paper_session_window(
+            current_time=now_fn(), session_start=resolved_app_config.paper_session_start,
+            session_end=resolved_app_config.paper_session_end,
         )
-    )
-
     feed = AngelOneLiveCandleFeed(
+        **guards,
         config=angelone_config,
         auth_token=auth_token,
         feed_token=feed_token,
         symbol=request.symbol,
         timeframe=effective_config.timeframe,
-        session_start=(
-            resolved_app_config.paper_session_start
-        ),
+        session_start=session_window.start.time(),
     )
 
-    return prepare_live_paper_trading(
+    prepared = prepare_live_paper_trading(
         feed=feed,
         strategy=strategy,
         runtime_context=runtime_context,
@@ -578,6 +568,9 @@ def prepare_paper_trading_request(
         history_bars=history_bars,
         historical_source=source,
     )
+    if guard:
+        record_paper(path, prepared.session.session_id, guard.market)
+    return prepared
 
 
 paper_trading_application = (

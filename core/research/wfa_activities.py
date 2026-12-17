@@ -39,6 +39,7 @@ class WfaActivities:
                     instrument=plan.instrument_id,
                     provider=inputs.provider,
                     symbol=inputs.config.symbol,
+                    **({"market": inputs.market} if getattr(inputs, "market", None) else {}),
                 )
             )
         return dict(

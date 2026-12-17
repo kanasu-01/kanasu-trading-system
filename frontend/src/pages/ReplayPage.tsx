@@ -1,3 +1,4 @@
+import { Evidence } from "@/components/MarketEvidence";
 import { marketTime, money } from "@/lib/display";
 import { useState } from "react";
 import { logs } from "@/diagnostics/system";
@@ -19,6 +20,7 @@ export function ReplayPage() {
       <main className="space-y-5 p-4">
         <h1 className="text-xl font-semibold">Historical Replay</h1>
         <SavedBacktests onOpen={(id) => setParams({ evidence: id })} />
+        {evidence && <Evidence id={evidence} />}
         {evidence === "" && (
           <p role="alert">Invalid evidence address. Choose a saved result.</p>
         )}

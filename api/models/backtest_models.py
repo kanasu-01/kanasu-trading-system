@@ -76,6 +76,7 @@ class SMACrossoverParams(StrictApiModel):
 
 class BacktestRunRequest(StrictApiModel):
     symbol: str
+    instrument_id: str | None = Field(default=None, min_length=1, max_length=180, exclude_if=lambda v: v is None)
     timeframe: str
     strategy_id: str
 

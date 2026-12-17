@@ -14,6 +14,7 @@ export interface PaperTradingConfigResponse {
 }
 
 export interface PaperTradingStartRequest {
+  instrument_id?: string;
   symbol: string;
   strategy_id: string;
 }

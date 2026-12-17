@@ -1,5 +1,6 @@
 import { createContext, useEffect, useState } from "react";
 import {
+  Database,
   ChartCandlestick,
   Activity,
   LayoutDashboard,
@@ -20,6 +21,10 @@ export const destinations: {
   {
     group: "Home",
     items: [{ path: "/", name: "Dashboard", icon: LayoutDashboard }],
+  },
+  {
+    group: "Preparation",
+    items: [{ path: "/market", name: "Market Data", icon: Database }],
   },
   {
     group: "Primary activities",
