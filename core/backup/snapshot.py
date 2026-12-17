@@ -100,6 +100,12 @@ def verify_dependencies(research, history):
 
     with closing(reader(research)) as db:
         tables = {x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "live_records" in tables:
+            for raw, digest in db.execute("SELECT body,digest FROM live_records"):
+                require(fingerprint(raw) == digest)
+        if "collection_settings" in tables:
+            from core.market_data.collection import verify
+            verify(db)
         if "acquisitions" in tables:
             for key, raw, checksum in db.execute("SELECT * FROM acquisitions"):
                 require(fingerprint(raw) == checksum)

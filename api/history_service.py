@@ -115,6 +115,10 @@ class HistoryService:
                 "CREATE TABLE IF NOT EXISTS acquisitions(id TEXT PRIMARY KEY,payload TEXT,digest TEXT)"
             )
 
+        from api.collection_service import Collector
+
+        self.collector = Collector(self)
+
     def recover(self):
         with self.store.connection(True) as db:
             for job in list(jobs(db)):
@@ -126,7 +130,7 @@ class HistoryService:
                         "Review verified progress and retry remaining periods.",
                     )
 
-    def preview(self, request, version=None):
+    def preview(self, request, version=None, *, daily=False):
         return plan(
             self.market,
             self.archive,
@@ -134,6 +138,7 @@ class HistoryService:
             self.service.config.historical_source_policy.value,
             connected(),
             version,
+            daily=daily,
         )
 
     def start(self, request, identity, token):
@@ -175,6 +180,17 @@ class HistoryService:
         with self.store.connection(True) as db:
             job = get(db, key)
             state = job["state"]
+            if job.get("automatic") and action in ("resume", "retry"):
+                from core.market_data.collection import load
+
+                settings = load(db)
+                if (
+                    settings["version"] != job["automatic"]
+                    or settings["state"] != "enabled"
+                ):
+                    raise Conflict(
+                        "Schedule changed. Use Collect now for a manual request."
+                    )
             if action == "pause" and state in ("running", "queued"):
                 update(db, job, "paused")
             elif action == "cancel" and state in ("running", "queued", "paused"):
@@ -184,9 +200,8 @@ class HistoryService:
                 and state in ("cancelled", "failed", "partial", "interrupted")
             ):
                 if action == "retry":
-                    if (
-                        job["selection"]["refresh"]
-                        or job["policy"] == "PROVIDER_BACKED"
+                    if job["selection"]["refresh"] or (
+                        job["policy"] == "PROVIDER_BACKED" and not job.get("collection")
                     ):
                         remaining = job["tasks"][job["index"] :] + job.get(
                             "missing_refresh", []
@@ -205,6 +220,18 @@ class HistoryService:
 
     def loop(self):
         while not self.service.stop.wait(0.5):
+            try:
+                self.collector.tick()
+            except Exception:  # noqa: BLE001 - isolate a failed schedule check from manual work
+                self.collector.notice = (
+                    "Check collection settings, reference records and storage."
+                )
+                emit(
+                    "history_error",
+                    "ERROR",
+                    service="Historical Data",
+                    transition="Action Required",
+                )
             try:
                 self.step()
             except (sqlite3.Error, OSError, ValueError):
@@ -231,6 +258,16 @@ class HistoryService:
             return
         with self.store.connection(True) as db:
             job = get(db, job["id"])
+            if job.get("automatic"):
+                from core.market_data.collection import load
+
+                settings = load(db)
+                if (
+                    settings["version"] != job["automatic"]
+                    or settings["state"] != "enabled"
+                ):
+                    update(db, job, "cancelled", "Schedule disabled or superseded.")
+                    return
             if job["state"] == "queued":
                 update(db, job, "running")
             elif job["state"] != "running":
@@ -288,6 +325,11 @@ class HistoryService:
                 if any(c.get("accepted") or c.get("conflicts") for c in job["checked"])
                 else ""
             )
+            if job.get("collection") and status == "partial":
+                note = (
+                    "Incomplete coverage. Check pending publication, access and remaining gaps. "
+                    + note
+                )
             with self.store.connection(True) as db:
                 current = get(db, job["id"])
                 current["results"] = json.loads(
@@ -303,10 +345,19 @@ class HistoryService:
         policy = self.service.config.historical_source_policy.value
         if policy == "LOCAL_ONLY" or job["policy"] != policy:
             raise Conflict("Historical source policy changed. Check the selection.")
-        refresh = request.refresh or policy == "PROVIDER_BACKED"
+        refresh = request.refresh or (
+            policy == "PROVIDER_BACKED" and not job.get("collection")
+        )
         with self.archive.connection() as db:
             result = inspect(self.archive, db, book, dataset, period)
-        work = [period] if refresh else [Period(**p) for p in result["requests"]]
+        work = (
+            [period]
+            if refresh
+            else [
+                Period(**p)
+                for p in result["gaps" if job.get("collection") else "requests"]
+            ]
+        )
         # A concurrent import may split a queued range. Persist each remaining gap
         # before sending a request so rate limiting cannot replay a partial reply.
         if len(work) > 1:

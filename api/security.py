@@ -182,14 +182,22 @@ def login(request: Request, credentials: Credentials, response: Response):
         samesite="strict",
         path="/",
     )
+    opening(request)
     return overview
+
+
+def opening(request):
+    service = getattr(request.app.state, "activities", None)
+    if service:
+        service.history.collector.opening()
 
 
 @router.get("/session")
 def session(request: Request):
-    return security_store().check(request.cookies.get(COOKIE, ""), required=False) or {
-        "authenticated": False
-    }
+    owner = security_store().check(request.cookies.get(COOKIE, ""), required=False)
+    if owner:
+        opening(request)
+    return owner or {"authenticated": False}
 
 
 @router.post("/interaction")

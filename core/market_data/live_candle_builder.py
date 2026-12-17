@@ -31,6 +31,7 @@ class LiveCandleBuilder:
         timeframe: str,
         session_start: time,
         allow_first_boundary_candle: bool = True,
+        session_end: datetime | None = None,
     ) -> None:
         if timeframe not in _TIMEFRAME_MINUTES:
             raise ValueError(f"unsupported live timeframe: {timeframe}")
@@ -38,6 +39,7 @@ class LiveCandleBuilder:
         if session_start.tzinfo is not None:
             raise ValueError("session_start must be a timezone-naive wall time")
 
+        self.session_end = session_end
         self.timeframe = timeframe
         self.session_start = session_start
         self._allow_first_boundary_candle = allow_first_boundary_candle
@@ -239,6 +241,10 @@ class LiveCandleBuilder:
 
         start = session_anchor + (self._interval * bucket_index)
         end = start + self._interval
+        if self.session_end is not None:
+            if timestamp >= self.session_end:
+                raise ValueError("Observation outside session")
+            end = min(end, self.session_end)
         return start, end, session_anchor
 
     def _start_active(

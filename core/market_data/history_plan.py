@@ -241,7 +241,7 @@ def chunks(book, dataset, requests, grant):
                 yield previous
 
 
-def plan(market, archive, request, policy, authenticated, version=None):
+def plan(market, archive, request, policy, authenticated, version=None, *, daily=False):
     book, number = market.current(version)
     if not book:
         raise Conflict("Load verified market records first.")
@@ -269,13 +269,15 @@ def plan(market, archive, request, policy, authenticated, version=None):
                 try:
                     result.update(inspect(archive, db, book, d, period))
                     result["bars"] = result["bars"][:400]
-                    refresh = request.refresh or policy == "PROVIDER_BACKED"
+                    refresh = request.refresh or (
+                        policy == "PROVIDER_BACKED" and not daily
+                    )
                     download = (
                         d
-                        if refresh or interval in ("1d", "1m")
+                        if daily or refresh or interval in ("1d", "1m")
                         else d.model_copy(update={"interval": "1m"})
                     )
-                    ranges = result["requests"]
+                    ranges = result["gaps" if daily else "requests"]
                     if refresh:
                         ranges = [
                             {"start": a, "end": b}

@@ -356,10 +356,22 @@ def status(request: Request = None):
             if connected
             else ("Unavailable" if paper_active else "Inactive")
         )
+        live = getattr(provider, "live", None)
+        detail = ""
+        if live and connected:
+            watched = live.status()["rows"]
+            impaired = [r for r in watched if r["state"] not in
+                        ("Receiving", "Closed", "Holiday", "Break", "Post-market", "Pre-open")]
+            if impaired:
+                state = "Degraded"
+                detail = f" · {len(impaired)} subscriptions need attention in Live Data"
+            elif watched and all(r["state"] != "Receiving" for r in watched):
+                state = "Inactive"
+                detail = " · Outside continuous trading"
         add(
             LIVE,
             state,
-            ("Connected" if connected else "Disconnected")
+            ("Connected" if connected else "Disconnected") + detail
             + " · "
             + (
                 "last update unknown"

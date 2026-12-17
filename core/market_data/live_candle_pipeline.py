@@ -21,7 +21,9 @@ class LiveCandlePipeline:
         self,
         timeframe: str,
         session_start: time,
+        session_end: datetime | None = None,
     ) -> None:
+        self.session_end = session_end
         self.timeframe = timeframe
         self.session_start = session_start
 
@@ -56,6 +58,7 @@ class LiveCandlePipeline:
         self._builder = LiveCandleBuilder(
             timeframe=self.timeframe,
             session_start=self.session_start,
+            session_end=self.session_end,
             allow_first_boundary_candle=not self._ever_connected,
         )
 
@@ -168,10 +171,14 @@ class LiveCandlePipeline:
 
         Exchange-event timestamps are the only authority for intraday candle
         completion and the source watermark. The caller clock owns session
-        lifecycle only; transport latency must not make a legitimate source
-        update stale or prematurely finalize a candle.
+        lifecycle only, including final delivery at a verified session close.
+        Transport latency must not prematurely finalize an intraday candle.
         """
         self._validate_clock_timestamp(timestamp)
+        # Only a verified close can finish the last, possibly shortened, bar.
+        if (self.session_end is not None and timestamp >= self.session_end
+                and self._builder is not None and self._connected):
+            return self._accept_completed(self._builder.advance_time(self.session_end))
         return None
 
     def _validate_clock_timestamp(

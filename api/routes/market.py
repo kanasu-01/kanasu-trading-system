@@ -8,6 +8,8 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 from pydantic import AwareDatetime
 
+from api.live_service import Watch
+from core.market_data.collection import Change
 from api.history_service import backup, jobs
 from api.routes.activities import workers
 from core.market_data.archive import Dataset, audit_event, capacity, combine, permit
@@ -377,3 +379,18 @@ def remove_history(request: Request, body: Removal):
 def clear_calculated():
     combine.cache_clear()
     return {"cleared": True}
+
+
+@router.get("/collection")
+def collection(request: Request):
+    return workers(request).history.collector.status()
+
+
+@router.post("/collection")
+def change_collection(request: Request, body: Change):
+    return workers(request).history.collector.change(body)
+
+
+@router.post("/live")
+def live(request: Request, body: Watch):
+    return workers(request).live.watch(body)

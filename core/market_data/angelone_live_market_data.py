@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from typing import Any
@@ -84,6 +85,7 @@ class AngelOneLiveMarketDataAdapter:
         self.logger = get_logger(__name__)
         self.connected = False
         self._managed = provider.bind(self)
+        self._shared = None
 
     def connect(self) -> None:
         """
@@ -102,6 +104,9 @@ class AngelOneLiveMarketDataAdapter:
 
         if self._managed:
             self.auth_token, self.feed_token = provider.tokens()
+            shared = getattr(provider, "live", None)
+            if shared is not None and self._websocket_factory is VerifiedSmartWebSocketV2:
+                return shared.paper(self)
         socket = self._websocket_factory(
             self.auth_token,
             self.config.api_key,
@@ -140,6 +145,10 @@ class AngelOneLiveMarketDataAdapter:
 
     def close(self) -> None:
         """Close the currently active provider socket."""
+        shared = self._shared
+        if shared is not None:
+            shared.release(self)
+            return
         if self._socket is None:
             return
 
@@ -152,6 +161,11 @@ class AngelOneLiveMarketDataAdapter:
         self._disconnect_notified = True
 
         socket.close_connection()
+
+    def shared_update(self, update: LiveMarketUpdate) -> None:
+        # The existing Paper Trading clock uses pytz. Keep the same timezone
+        # representation as direct Angel One observations at this boundary.
+        self.on_update(replace(update, timestamp=update.timestamp.astimezone(_IST)))
 
     def normalize_message(
         self,

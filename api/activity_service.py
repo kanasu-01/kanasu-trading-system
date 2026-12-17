@@ -58,6 +58,8 @@ class ActivityService:
         self.store = Activities(self.catalog)
         self.market = MarketStore(self.store)
         self.history = HistoryService(self)
+        from api.live_service import LiveService
+        self.live = LiveService(self)
         self.queue = ResearchJobQueueService(catalog_store=self.catalog, app_config=config)
         self.executor, wfa = registered_workers(config, self.catalog, binding)
         self.wfa = WfaActivities(self.store, wfa) if wfa else None
@@ -410,6 +412,9 @@ class ActivityService:
 
     def start(self):
         self.pool = self.queue.worker_pool()
+        from core.app.session_manager import provider
+        provider.live = self.live
+        self.live.worker.start()
         self.history.worker.start()
         for i in range(self.queue.research_max_workers):
             self.pool.submit(self.worker, i)
@@ -422,5 +427,9 @@ class ActivityService:
         self.wake.set()
         self.pool.shutdown(wait=True)
         self.history.worker.join()
+        self.live.worker.join()
+        from core.app.session_manager import provider
+        if provider.live is self.live:
+            provider.live = None
         if self.schedules.handlers:
             self.scheduler.join()

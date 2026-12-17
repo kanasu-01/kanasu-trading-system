@@ -1,3 +1,4 @@
+import { CollectionPanel, type PlanHandle } from "@/components/CollectionPanel";
 import { HistoryPanel } from "@/components/HistoryPanel";
 import { SessionContext } from "@/auth/session";
 import { Dialog } from "@/auth/Dialogs";
@@ -109,7 +110,10 @@ export function MarketPage() {
   const [archives, archivesOpen] = useState(false);
   const session = useContext(SessionContext);
   const [leaving, exit] = useState(false);
-  const blocker = useBlocker(dirty);
+  const [planDirty, planMark] = useState(false);
+  const plan = useRef<PlanHandle>(null);
+  const edited = dirty || planDirty;
+  const blocker = useBlocker(edited);
   const { data, status } = useMarket<Book>(
     "/market?" +
       new URLSearchParams({
@@ -129,11 +133,11 @@ export function MarketPage() {
   const r = s?.rule;
   const seq = useRef(0);
   useEffect(() => {
-    if (!dirty) return;
+    if (!edited) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [edited]);
   function change(next: Draft, edited = true) {
     seq.current++;
     set(next);
@@ -239,7 +243,13 @@ export function MarketPage() {
     }
   }
   async function leave(keep: boolean) {
-    if (keep && !(await save())) return;
+    if (keep && planDirty && !(await plan.current?.save())) {
+      stay();
+      notify("Review collection settings before leaving.");
+      return;
+    }
+    if (!keep && planDirty) plan.current?.discard();
+    if (keep && dirty && !(await save())) return;
     if (leaving) {
       exit(false);
       session?.logout();
@@ -257,7 +267,7 @@ export function MarketPage() {
   return (
     <SessionContext.Provider
       value={
-        session && dirty ? { ...session, logout: () => exit(true) } : session
+        session && edited ? { ...session, logout: () => exit(true) } : session
       }
     >
       <AppLayout>
@@ -268,6 +278,7 @@ export function MarketPage() {
             Find a listing, check prices and prepare historical data. Research
             starts separately.
           </p>
+          <CollectionPanel book={data} groups={groups} mark={planMark} ref={plan} />
           <HistoryPanel refreshBook={() => refresh((n) => n + 1)} />
           <fieldset disabled={busy} inert={guard}>
             <div className="split">
