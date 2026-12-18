@@ -293,6 +293,30 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
 
         if (!current) return;
         setConfig(data);
+        const missing = [
+          saved.selectedStrategy &&
+          !data.strategies.some((x) => x.id === saved.selectedStrategy)
+            ? saved.selectedStrategy
+            : "",
+          saved.selectedTimeframe &&
+          !data.timeframes.some((x) => x.id === saved.selectedTimeframe)
+            ? saved.selectedTimeframe
+            : "",
+          saved.selectedTimezone &&
+          !data.timezones.includes(saved.selectedTimezone)
+            ? saved.selectedTimezone
+            : "",
+          saved.selectedSymbol &&
+          !data.symbols.some((x) => x.symbol === saved.selectedSymbol)
+            ? saved.selectedSymbol
+            : "",
+        ].filter(Boolean);
+        if (missing.length)
+          setRunError(
+            "Unavailable saved choices: " +
+              missing.join(", ") +
+              ". Review the selection.",
+          );
 
         setSelectedSymbol(
           data.symbols.some((item) => item.symbol === saved.selectedSymbol)
@@ -305,19 +329,25 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
         setSelectedTimeframe(
           data.timeframes.some((item) => item.id === saved.selectedTimeframe)
             ? saved.selectedTimeframe
-            : (data.timeframes[0]?.id ?? ""),
+            : saved.selectedTimeframe === undefined
+              ? (data.timeframes[0]?.id ?? "")
+              : "",
         );
 
         setSelectedStrategy(
           data.strategies.some((item) => item.id === saved.selectedStrategy)
             ? saved.selectedStrategy
-            : (data.strategies[0]?.id ?? ""),
+            : saved.selectedStrategy === undefined
+              ? (data.strategies[0]?.id ?? "")
+              : "",
         );
 
         setSelectedTimezone(
           data.timezones.some((item) => item === saved.selectedTimezone)
             ? saved.selectedTimezone
-            : (data.timezones[0] ?? ""),
+            : saved.selectedTimezone === undefined
+              ? (data.timezones[0] ?? "")
+              : "",
         );
       } catch (error) {
         if (!current) return;
@@ -723,9 +753,8 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                       required
                       id="initial-capital"
                       aria-label="Initial capital"
-                      type="number"
-                      min="0"
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
                       className={inputClassName}
                       aria-invalid={Boolean(!capitalValid)}
                       value={initialCapital}

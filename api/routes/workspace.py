@@ -1,36 +1,22 @@
-"""Explicit Save on logout. Only the two existing, non-secret input forms."""
+"""Explicit Save on logout. Preserve original saved inputs separately from unfinished drafts."""
 
 import json
-from typing import Annotated, Literal
+from typing import Literal
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
-from core.security.store import security_store
 from core.market_data.indicators import Preferences
+from core.security.store import security_store
+from core.security.workspace import BacktestValues, Inputs
 
 router = APIRouter(prefix="/api/inputs")
 Workspace = Literal["backtest", "paper", "charts"]
-Text = Annotated[str, Field(max_length=96, pattern=r"^[a-zA-Z0-9_+./: -]*$")]
 
 
-class Inputs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class BacktestInputs(BacktestValues):
     version: int = Field(ge=0)
-    selectedStrategy: Text
-    selectedSymbol: Text
-    selectedInstrument: str | None = Field(None, max_length=180)
-
-
-class BacktestInputs(Inputs):
-    selectedTimeframe: Text
-    selectedTimezone: Text
-    startValue: Text
-    endValue: Text
-    initialCapital: Text
-    fastPeriod: Text
-    slowPeriod: Text
 
 
 @router.get("/{workspace}")
@@ -46,6 +32,15 @@ def saved(workspace: Workspace):
 
 def save(workspace, inputs):
     with security_store().transaction() as (db, _):
+        if workspace == "backtest":
+            from core.research.activities import Conflict
+            from core.security.workspace import read
+
+            _, draft = read(db, "workspace/backtest")
+            if draft and draft.values is not None:
+                raise Conflict(
+                    "Review the current draft before replacing saved inputs."
+                )
         current = db.execute(
             "SELECT version FROM inputs WHERE workspace=?", (workspace,)
         ).fetchone()
@@ -62,7 +57,7 @@ def save(workspace, inputs):
             (
                 workspace,
                 inputs.version + 1,
-                inputs.model_dump_json(exclude={"version"},exclude_none=True),
+                inputs.model_dump_json(exclude={"version"}, exclude_none=True),
             ),
         )
         return {"version": inputs.version + 1}

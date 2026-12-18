@@ -54,7 +54,7 @@ export const destinations: {
   },
   {
     group: "System",
-    items: [{ path: system, name: "Settings", icon: Settings }],
+    items: [{ path: "/settings", name: "Settings", icon: Settings }],
   },
 ];
 export const titles: Record<string, string> = {

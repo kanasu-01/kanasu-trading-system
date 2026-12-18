@@ -76,6 +76,7 @@ def run(tmp):
                 "/backtest",
                 "/replay",
                 "/wfa",
+                "/settings",
                 "/settings/system",
                 "/settings/system/logs",
             ):
@@ -148,7 +149,7 @@ def run(tmp):
     try:
         with sync_playwright() as pw:
             for width, height, mobile in [(1366, 900, False), (390, 844, True)]:
-                initial = "238000" if mobile else "100000"
+                initial = "455000" if mobile else "100000"
                 saved = "267000" if mobile else "238000"
 
                 def launch(width=width, height=height, mobile=mobile):
@@ -394,6 +395,8 @@ def run(tmp):
                 assert report.status == 200 and report.json()["available"] is False
                 assert report.headers["cache-control"] == "private, no-store"
                 page.get_by_role("link", name="Service status", exact=False).click()
+                expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
+                page.get_by_role("link", name="System & Services", exact=True).click()
                 expect(page.get_by_role("heading", name="Backup")).to_be_visible()
                 expect(page.get_by_text("Independent storage unconfigured")).to_be_visible()
                 page.goto(url + "/backtest")
@@ -404,17 +407,20 @@ def run(tmp):
                 peer.goto(url + "/backtest")
                 other_capital = peer.get_by_label("Initial Capital")
                 expect(other_capital).to_have_value(initial)
+                # Hold the second tab offline for drafts until the first saves.
+                peer.route("**/api/workspace/backtest", lambda route: route.abort())
                 other_capital.fill("125000")
                 capital.fill("110000")
-                page.route("**/api/inputs/backtest", lambda route: route.abort())
+                page.route("**/api/workspace/backtest", lambda route: route.abort())
                 page.get_by_text("Log out", exact=True).click()
                 page.get_by_text("Save and log out", exact=True).click()
                 expect(page.get_by_role("dialog").get_by_role("alert")).to_be_visible()
                 page.get_by_role("dialog").get_by_text("Stay", exact=True).click()
                 expect(capital).to_have_value("110000")
-                page.unroute("**/api/inputs/backtest")
+                page.unroute("**/api/workspace/backtest")
                 page.get_by_text("Save inputs", exact=True).click()
                 expect(page.get_by_text("Inputs saved.", exact=False)).to_be_visible()
+                peer.unroute("**/api/workspace/backtest")
                 peer.get_by_text("Save inputs", exact=True).click()
                 expect(peer.get_by_text("Keep editing", exact=True)).to_be_visible()
                 expect(other_capital).to_have_value("125000")
@@ -430,6 +436,22 @@ def run(tmp):
                 assert not executions
                 assert page.evaluate("document.querySelector('nav').scrollWidth <= document.querySelector('nav').clientWidth")
                 capital.fill(saved)
+                expect(page.get_by_text("Backtesting · Draft saved",exact=False)).to_be_visible()
+                page.goto(url + "/settings")
+                expect(page.get_by_role("heading",name="Settings",exact=True)).to_be_visible()
+                page.get_by_label("Startup Page").select_option("custom")
+                page.get_by_role("combobox",name="Destination").select_option("/backtest")
+                page.get_by_role("button",name="Save startup page").click()
+                expect(page.get_by_text("Saved for the next startup",exact=False)).to_be_visible()
+                page.goto(url + "/")
+                expect(page).to_have_url(url + "/backtest")
+                expect(capital).to_have_value(saved)
+                page.goto(url + "/settings")
+                page.once("dialog",lambda d:d.accept())
+                page.get_by_role("button",name="Reset General").click()
+                expect(page.get_by_text("Saved for the next startup",exact=False)).to_be_visible()
+                page.goto(url + "/backtest")
+                expect(capital).to_have_value(saved)
                 page.set_viewport_size({"width": height, "height": width})
                 expect(capital).to_have_value(saved)
                 page.set_viewport_size({"width": 320, "height": 640})
@@ -460,7 +482,7 @@ def run(tmp):
                 page.get_by_text("Stay", exact=True).click()
                 expect(capital).to_have_value(saved)
                 page.get_by_text("Log out", exact=True).click()
-                page.get_by_text("Save and log out", exact=True).click()
+                page.get_by_text("Confirm logout", exact=True).click()
                 expect(page).to_have_url(url + "/")
                 expect(
                     page.get_by_role("alert")
@@ -605,6 +627,7 @@ def run(tmp):
                 capital = page.get_by_label("Initial Capital")
                 expect(capital).to_have_value(saved)
                 capital.fill("455000")
+                expect(page.get_by_text("Backtesting · Draft saved",exact=False)).to_be_visible()
                 with store.transaction() as (db, now):
                     db.execute("UPDATE sessions SET created=?", (now - ABSOLUTE + 3,))
                 page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -616,7 +639,7 @@ def run(tmp):
                 login(page, password)
                 expect(capital).to_have_value("455000")
                 page.get_by_text("Log out", exact=True).click()
-                page.get_by_text("Discard and log out", exact=True).click()
+                page.get_by_text("Confirm logout", exact=True).click()
                 expect(page).to_have_url(url + "/")
                 expect(
                     page.get_by_role("alert")

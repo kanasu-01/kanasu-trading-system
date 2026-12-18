@@ -17,7 +17,9 @@ import {
 import { Navigation, useNavigationMode, titles } from "./app/navigation";
 import { AppLayout } from "./app/AppLayout";
 import { WfaPage } from "./pages/WfaPage";
-import { BacktestPage } from "./pages/BacktestPage";
+const BacktestPage = lazy(() =>
+  import("./pages/BacktestPage").then((m) => ({ default: m.BacktestPage })),
+);
 import { PaperTradingPage } from "./pages/PaperTradingPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { HomePage } from "./pages/HomePage";
@@ -30,7 +32,11 @@ import {
   type Inputs,
 } from "./auth/session";
 import { useSession } from "./auth/useSession";
-import { apiRequest } from "./api/apiClient";
+import { readInputs, saveInputs, savedAt } from "./app/workspace";
+import { useStartup } from "./app/useStartup";
+const SettingsPage = lazy(() =>
+  import("./app/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
 
 const MarketPage = lazy(() =>
   import("./pages/MarketPage").then((m) => ({ default: m.MarketPage })),
@@ -47,6 +53,11 @@ import { Monitor } from "./diagnostics/Monitor";
 import { system, logs } from "./diagnostics/system";
 
 const privatePages = {
+  "/settings": (
+    <Suspense fallback={<AppLayout>Loading Settings…</AppLayout>}>
+      <SettingsPage />
+    </Suspense>
+  ),
   "/market": (
     <Suspense fallback={<AppLayout>Loading Market Data…</AppLayout>}>
       <MarketPage />
@@ -54,7 +65,11 @@ const privatePages = {
   ),
   [system]: <SystemPage />,
   [logs]: <SystemPage showLogs />,
-  "/backtest": <BacktestPage />,
+  "/backtest": (
+    <Suspense fallback={<AppLayout>Loading Backtesting…</AppLayout>}>
+      <BacktestPage />
+    </Suspense>
+  ),
   "/replay": (
     <Suspense
       fallback={
@@ -100,6 +115,8 @@ export default function App() {
   const reset = useCallback(() => {
     epoch.current++;
     unavailable(undefined);
+    problem(undefined);
+    inspect(undefined);
     notify("");
     setForms({});
     load("");
@@ -110,6 +127,9 @@ export default function App() {
   }, [navigate]);
   const session = useSession(reset);
   const authenticated = !!session.owner;
+  const startup = useStartup(authenticated);
+  const [failed, problem] = useState<FormName>();
+  const [remote, inspect] = useState<Inputs>();
   const protectedRoute = Object.hasOwn(privatePages, pathname);
   const key =
     pathname === "/backtest"
@@ -133,20 +153,24 @@ export default function App() {
 
   const receiveInputs = useEffectEvent((name: FormName, saved: Inputs) => {
     const local = forms[name];
-    if (local?.dirty && local.version !== saved.version) setConflict(name);
+    if (
+      local?.dirty &&
+      (local.version !== saved.version || local.base !== saved.base)
+    ) {
+      setConflict(name);
+      inspect(saved);
+    }
     if (!local?.dirty) setForms((prev) => ({ ...prev, [name]: saved }));
-    unavailable(undefined);
-    load(name);
+    if (name !== "wfa") {
+      unavailable(undefined);
+      load(name);
+    }
   });
 
   useEffect(() => {
     if (!authenticated || !key) return;
     let current = true;
-    apiRequest<Inputs>(
-      "/inputs/" + key,
-      undefined,
-      "Unable to load saved inputs.",
-    ).then(
+    readInputs(key).then(
       (saved) => {
         if (!current) return;
         receiveInputs(key, saved);
@@ -161,17 +185,35 @@ export default function App() {
     };
   }, [key, authenticated, revision]);
 
+  const research = pathname === "/wfa" || pathname === "/backtest";
+  const [missingWfa, setMissingWfa] = useState(false);
+  useEffect(() => {
+    if (!authenticated || !research) return;
+    let active = true;
+    readInputs("wfa").then(
+      (r) => {
+        if (active) {
+          receiveInputs("wfa", r);
+          setMissingWfa(false);
+        }
+      },
+      () => {
+        if (active) setMissingWfa(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [authenticated, research, revision]);
   async function latest(name: FormName) {
     const stamp = epoch.current;
     const local = forms[name];
     report("");
     wait(true);
     try {
-      const current = await apiRequest<Inputs>(
-        "/inputs/" + name,
-        undefined,
-        "Could not load latest inputs. Keep editing or try again.",
-      );
+      const current = await readInputs(name);
+      problem(undefined);
+      inspect(undefined);
       if (stamp !== epoch.current) return;
       setForms((prev) =>
         prev[name] === local ? { ...prev, [name]: current } : prev,
@@ -191,7 +233,51 @@ export default function App() {
     }
   }
 
-  async function end(save: boolean, logout = true) {
+  async function discard(name: FormName) {
+    const local = forms[name];
+    if (
+      !local ||
+      saving ||
+      !window.confirm(
+        "Remove this saved " +
+          name +
+          " draft and its unsaved edits? Other work and finalized records stay intact.",
+      )
+    )
+      return;
+    const stamp = epoch.current;
+    wait(true);
+    try {
+      await saveInputs(name, { ...local, request: crypto.randomUUID() }, true);
+      if (stamp !== epoch.current) return;
+      setForms((prev) => ({ ...prev, [name]: undefined }));
+      if (key === name) load("");
+      setConflict(undefined);
+      problem(undefined);
+      report("");
+      reload((n) => n + 1);
+    } catch {
+      report("Could not discard. Check the latest saved version first.");
+    } finally {
+      wait(false);
+    }
+  }
+
+  const autosave = useEffectEvent(() => void end(true, false, true));
+  useEffect(() => {
+    if (
+      !authenticated ||
+      saving ||
+      confirm ||
+      conflict ||
+      failed ||
+      !(forms.backtest?.dirty || forms.wfa?.dirty)
+    )
+      return;
+    const timer = setTimeout(autosave, 1200);
+    return () => clearTimeout(timer);
+  }, [authenticated, saving, confirm, conflict, failed, forms]);
+  async function end(save: boolean, logout = true, automatic = false) {
     if (saving) return;
     const stamp = epoch.current;
     let target: FormName | undefined;
@@ -201,39 +287,56 @@ export default function App() {
     try {
       if (save)
         for (const name of dirty) {
+          if (automatic && name === "paper") continue;
           target = name;
-          const { values, version } = forms[name]!;
-          const saved = await apiRequest<{ version: number }>(
-            "/inputs/" + name,
-            {
-              method: "PUT",
-              signal: AbortSignal.timeout(15000),
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...values, version }),
-            },
-            "Save failed. Your inputs are still here.",
-          );
+          const form = forms[name]!;
+          const { values } = form;
+          const saved = await saveInputs(name, form);
           if (stamp !== epoch.current) return;
           setConflict((c) => (c === name ? undefined : c));
           setForms((prev) => ({
             ...prev,
             [name]:
               prev[name]?.values === values
-                ? { values, version: saved.version }
-                : { ...prev[name]!, version: saved.version },
+                ? {
+                    values,
+                    base: form.base,
+                    version: saved.version,
+                    saved: saved.saved,
+                  }
+                : {
+                    ...prev[name]!,
+                    version: saved.version,
+                    saved: saved.saved,
+                  },
           }));
         }
+      problem(undefined);
+      inspect(undefined);
+      if (stamp !== epoch.current) return;
       if (logout) await session.logout();
-      else notify("Inputs saved. Any further edits are kept in this tab.");
+      else if (!automatic)
+        notify("Inputs saved. Drafts do not start activities.");
     } catch (err) {
       if (stamp !== epoch.current) return;
       if ((err as { status?: number }).status === 409) {
         setConflict(target);
+        if (target)
+          try {
+            const current = await readInputs(target);
+            if (stamp === epoch.current) inspect(current);
+          } catch {
+            /* local edits remain */
+          }
         ask(false);
         report("");
         return;
       }
-      report((err as Error).message);
+      problem(target);
+      report(
+        (target === "paper" ? "" : "Draft not saved. ") +
+          (err as Error).message,
+      );
     } finally {
       wait(false);
     }
@@ -259,7 +362,13 @@ export default function App() {
           notify("");
           setForms((prev) => ({
             ...prev,
-            [name]: { version: prev[name]?.version ?? 0, values, dirty: true },
+            [name]: {
+              ...prev[name],
+              version: prev[name]?.version ?? 0,
+              values,
+              dirty: true,
+              request: crypto.randomUUID(),
+            },
           }));
         },
         reload: latest,
@@ -278,6 +387,55 @@ export default function App() {
           )}
         </div>
       )}
+      {authenticated && startup.warning && (
+        <div className="notice" role="status">
+          {startup.warning}
+          <button onClick={startup.dismiss}>Dismiss</button>
+        </div>
+      )}
+      {authenticated && research && missingWfa && (
+        <div className="notice" role="alert">
+          WFA draft unavailable. Selection locked.
+          <button onClick={() => reload((n) => n + 1)}>Retry WFA draft</button>
+        </div>
+      )}
+      {authenticated &&
+        research &&
+        (["backtest", "wfa"] as const).map((name) => {
+          const form = forms[name];
+          if (
+            !form ||
+            (!form.saved && !form.dirty) ||
+            (name === "backtest" && key !== name)
+          )
+            return null;
+          return (
+            <div key={name} className="notice" role="status">
+              {name === "wfa" ? "WFA" : "Backtesting"} ·{" "}
+              {form.dirty
+                ? saving
+                  ? "Saving draft…"
+                  : failed === name || conflict === name
+                    ? "Draft not saved"
+                    : "Unsaved changes"
+                : "Draft saved"}
+              {form.saved ? " · " + savedAt(form.saved) : ""}
+              {form.dirty && (
+                <button
+                  disabled={saving}
+                  onClick={() => void end(true, false, true)}
+                >
+                  Save Draft
+                </button>
+              )}
+              {!!form.saved && (
+                <button disabled={saving} onClick={() => discard(name)}>
+                  Discard {name} draft
+                </button>
+              )}
+            </div>
+          );
+        })}
       {authenticated && savedMessage && (
         <div className="notice" role="status">
           {savedMessage}
@@ -287,7 +445,29 @@ export default function App() {
       {authenticated && conflict && (
         <div className="notice" role="alert">
           Saved {conflict} inputs changed elsewhere. Your edits are still here.
-          <button onClick={() => setConflict(undefined)}>Keep editing</button>
+          {remote && (
+            <details>
+              <summary>
+                Review changes {remote.saved ? savedAt(remote.saved) : ""}
+              </summary>
+              {Object.keys({ ...remote.values, ...forms[conflict]?.values })
+                .filter((k) => remote.values[k] !== forms[conflict]?.values[k])
+                .map((k) => (
+                  <p key={k} className="wrap-anywhere">
+                    {k} · Here {forms[conflict]?.values[k] || "empty"} · Saved{" "}
+                    {remote.values[k] || "empty"}
+                  </p>
+                ))}
+            </details>
+          )}
+          <button
+            onClick={() => {
+              problem(conflict);
+              setConflict(undefined);
+            }}
+          >
+            Keep editing
+          </button>
           <button
             disabled={saving}
             onClick={() => {
@@ -337,7 +517,11 @@ export default function App() {
                   ) : key && ready !== key ? (
                     missing === key ? (
                       key === "backtest" ? (
-                        <BacktestPage key="locked" locked />
+                        <Suspense
+                          fallback={<AppLayout>Loading Backtesting…</AppLayout>}
+                        >
+                          <BacktestPage key="locked" locked />
+                        </Suspense>
                       ) : (
                         <PaperTradingPage key="locked" locked />
                       )
@@ -396,8 +580,9 @@ export default function App() {
           </p>
           {!!dirty.length && (
             <p>
-              Unsaved inputs in {dirty.join(", ")}. Save them for your next
-              login or discard your edits.
+              Unsaved inputs in {dirty.join(", ")}. Save unfinished work for
+              your next login or discard only unsaved edits. Confirmed drafts
+              remain saved.
             </p>
           )}
           {error && <p role="alert">{error}</p>}

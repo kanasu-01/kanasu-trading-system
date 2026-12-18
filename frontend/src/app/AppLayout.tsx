@@ -28,7 +28,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           )}
           {auth?.owner && !!dirty.length && (
             <div className="notice">
-              Unsaved inputs · Kept in this tab until logout
+              Unsaved inputs · Stored in this tab until saved
               <button disabled={auth.saving} onClick={auth.save}>
                 {auth.saving ? "Saving…" : "Save inputs"}
               </button>

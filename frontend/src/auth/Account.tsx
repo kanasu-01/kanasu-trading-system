@@ -125,6 +125,10 @@ export function Account() {
     <AppLayout>
       <main className="account">
         <h1>Account overview</h1>
+        <Link className="diagnostic-link" to="/settings">
+          Settings
+        </Link>{" "}
+        ·{" "}
         <Link className="diagnostic-link" to={system}>
           Settings · System &amp; Services
         </Link>

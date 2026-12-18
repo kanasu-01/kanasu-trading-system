@@ -46,12 +46,26 @@ beforeEach(() => {
     this.open = false;
   };
   client.mockReset();
-  vi.stubGlobal("fetch", client);
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    // Track navigation preferences independently of login and business requests.
+    if (url === "/api/workspace/location") {
+      if (init?.method === "PUT") {
+        expect(JSON.parse(init.body as string).values).toEqual({
+          page: "/portfolio",
+        });
+      }
+      return Promise.resolve(
+        response({ version: 0, base: 0, values: {}, saved: null }),
+      );
+    }
+    return client(url, init);
+  });
 });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Owner access", () => {
   it.each([
+    "/settings",
     "/account",
     "/wfa?attempt=private",
     "/backtest?evidence=private",

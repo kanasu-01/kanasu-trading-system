@@ -26,9 +26,16 @@ export function authRequest(action: string, data?: object) {
   );
 }
 
-export type FormName = "backtest" | "paper";
+export type FormName = "backtest" | "paper" | "wfa";
 export type Values = Record<string, string>;
-export type Inputs = { values: Values; version: number; dirty?: boolean };
+export type Inputs = {
+  values: Values;
+  version: number;
+  dirty?: boolean;
+  base?: number;
+  saved?: number | null;
+  request?: ReturnType<typeof crypto.randomUUID>;
+};
 export type Forms = Partial<Record<FormName, Inputs>>;
 
 export const SessionContext = createContext<{

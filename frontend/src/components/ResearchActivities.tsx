@@ -1,3 +1,4 @@
+import { SessionContext } from "@/auth/session";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Facts } from "./MarketEvidence";
 import { Link, useSearchParams } from "react-router-dom";
@@ -81,7 +82,38 @@ export function ResearchActivities({
   const [local, expand] = useState("");
   const requested = wfa ? params.get("attempt") : null;
   const expanded = requested ?? local;
-  const [query, search] = useState("");
+  const auth = useContext(SessionContext);
+  const draft = auth?.forms.wfa;
+  const [localQuery, localSearch] = useState("");
+  const [localPicks, setPicks] = useState<Record<string, string[]>>({});
+  const query = draft?.values.query ?? localQuery;
+  const picks: Record<string, string[]> = draft
+    ? JSON.parse(draft.values.selections || "{}")
+    : localPicks;
+  const chosen = Object.values(picks).flat();
+  const blocked = !!auth && !draft;
+  function change(selections: Record<string, string[]>, filter = query) {
+    if (auth) {
+      if (draft)
+        auth.edit("wfa", {
+          selections: JSON.stringify(selections),
+          query: filter,
+        });
+    } else {
+      setPicks(selections);
+      localSearch(filter);
+    }
+  }
+  function select(items: string[]) {
+    const next: Record<string, string[]> = {};
+    for (const trial of items) {
+      const study =
+        Object.keys(picks).find((k) => picks[k].includes(trial)) ??
+        data?.jobs.find((j) => j.trial === trial)?.revision;
+      if (study) (next[study] ??= []).push(trial);
+    }
+    change(next);
+  }
   const { stale: offline, status } = useContext(System);
   const unavailable =
     offline ||
@@ -121,7 +153,7 @@ export function ResearchActivities({
       clearTimeout(timer);
     };
   }, [expanded, requested, wfa, sequence]);
-  const [chosen, select] = useState<string[]>([]);
+
   const pending = useRef(new Map<string, string>());
   const loaded = useRef("");
   const onUpdate = useEffectEvent((view: Overview) => {
@@ -197,8 +229,7 @@ export function ResearchActivities({
         "Check activity status before trying again.",
       );
       pending.current.delete(signature);
-      if (input)
-        select((items) => items.filter((t) => !input.trials.includes(t)));
+      if (input) select(chosen.filter((t) => !input.trials.includes(t)));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Refresh activity status.");
     } finally {
@@ -225,9 +256,22 @@ export function ResearchActivities({
     ),
   );
   const eligible = new Set(data.eligible);
-  const selection = chosen.filter((t) => eligible.has(t));
+  const invalid = Object.entries(picks).flatMap(([rev, ids]) =>
+    ids.filter(
+      (id) =>
+        !eligible.has(id) ||
+        !data.jobs.some((j) => j.revision === rev && j.trial === id),
+    ),
+  );
+  const selection = chosen.filter((t) => !invalid.includes(t));
   const locked = busy || offline || stale;
-  if (!wfa && !activities.length && !data.jobs.length && !stale)
+  if (
+    !chosen.length &&
+    !wfa &&
+    !activities.length &&
+    !data.jobs.length &&
+    !stale
+  )
     return (
       <p className="my-4 text-sm text-slate-400">
         No recent research activities.
@@ -251,6 +295,15 @@ export function ResearchActivities({
         Up to {data.capacity} at once. You can leave this page while research
         runs.
       </p>
+      {!!invalid.length && (
+        <p role="alert" className="wrap-anywhere">
+          WFA selection needs review. Missing or no longer eligible:{" "}
+          {invalid.join(", ")}. No subset will start automatically.{" "}
+          <button disabled={busy} onClick={() => select(selection)}>
+            Remove unavailable choices
+          </button>
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {lost}
       {(offline || stale) && (
@@ -433,11 +486,16 @@ export function ResearchActivities({
             <input
               type="search"
               value={query}
-              onChange={(e) => search(e.target.value)}
+              maxLength={128}
+              disabled={blocked || busy}
+              onChange={(e) => change(picks, e.target.value)}
             />
           </label>
           {matches.length} of {data.jobs.length} · {selection.length} selected
-          <button disabled={!selection.length} onClick={() => select([])}>
+          <button
+            disabled={busy || blocked || !chosen.length}
+            onClick={() => select([])}
+          >
             Clear selection
           </button>
           {!matches.length && (
@@ -476,7 +534,8 @@ export function ResearchActivities({
                     <input
                       type="checkbox"
                       aria-label={"Select for WFA " + j.trial}
-                      checked={chosen.includes(j.trial)}
+                      disabled={blocked || busy || invalid.includes(j.trial)}
+                      checked={selection.includes(j.trial)}
                       onChange={(e) =>
                         select(
                           e.target.checked
@@ -542,7 +601,9 @@ export function ResearchActivities({
             )}
             {!!trials.length && (
               <Button
-                disabled={locked || unavailable}
+                disabled={
+                  locked || unavailable || blocked || invalid.length > 0
+                }
                 onClick={() => act("/activities/wfa", { revision, trials })}
               >
                 Start WFA ({trials.length})

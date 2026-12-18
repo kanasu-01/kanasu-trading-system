@@ -9,7 +9,7 @@ import {
   PanelLeftOpen,
   X,
 } from "lucide-react";
-import { System, system } from "@/diagnostics/system";
+import { System } from "@/diagnostics/system";
 import { SessionContext } from "@/auth/session";
 import { destinations, Navigation } from "./navigation";
 
@@ -34,6 +34,16 @@ export function AppNavbar() {
     media?.addEventListener("change", apply);
     return () => media?.removeEventListener("change", apply);
   }, [theme]);
+  useLayoutEffect(() => {
+    const refresh = () =>
+      setTheme(localStorage.getItem("kanasu.theme") || "system");
+    window.addEventListener("kanasu:theme", refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener("kanasu:theme", refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
   const hidden = mode === "hidden";
   return (
     <header className="topbar">
@@ -64,14 +74,17 @@ export function AppNavbar() {
         <select
           aria-label="Theme"
           value={theme}
-          onChange={(e) => setTheme(e.target.value)}
+          onChange={(e) => {
+            localStorage.setItem("kanasu.theme", e.target.value);
+            window.dispatchEvent(new Event("kanasu:theme"));
+          }}
         >
           <option value="system">System</option>
           <option value="light">Light</option>
           <option value="dark">Dark</option>
         </select>
         <NavLink
-          to={system}
+          to="/settings"
           onClick={closeMenu}
           title="Settings · System & Services"
           aria-label={

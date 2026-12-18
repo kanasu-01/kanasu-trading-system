@@ -51,6 +51,18 @@ def check_owner(db):
     db.execute("SELECT at,event,account,outcome,reason,total,bucket FROM events LIMIT 1")
     db.execute("SELECT fingerprint,mac_key FROM provider_config LIMIT 1")
     for name, version, payload in db.execute("SELECT * FROM inputs"):
+        if name.startswith("workspace/"):
+            from core.security.workspace import BacktestValues
+            from core.security.workspace import Snapshot, ResearchChoices, Startup, Location
+            validators = {"workspace/backtest": BacktestValues,"workspace/wfa": ResearchChoices,
+                          "workspace/startup": Startup, "workspace/location": Location}
+            require(version > 0 and name in validators)
+            draft = Snapshot.model_validate_json(payload)
+            if draft.values is not None:
+                validators[name].model_validate(draft.values)
+            else:
+                require(name in ("workspace/backtest","workspace/wfa"))
+            continue
         require(
             name in ("backtest", "paper", "charts") and version > 0 and isinstance(json.loads(payload), dict)
         )
