@@ -69,6 +69,7 @@
 | 63 | M9.8.19 | Notifications and alerts | Not implemented |
 | 64 | M9.8.20 | Settings, backup, restoration and draft management | Being implemented |
 | 65 | M9.8.20A | Independent backup and verified restoration | Being implemented |
+| 65a | M9.8.20B | Versioned non-secret drafts and common settings controls | Being implemented |
 | 66 | M9.8.21 | Unified Dashboard and complete MVP v1 verification | Not implemented |
 
 ## M9.8 implementation roadmap
