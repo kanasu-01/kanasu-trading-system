@@ -1,9 +1,10 @@
+import { CandleChart } from "@/components/CandleChart";
 import { CollectionPanel, type PlanHandle } from "@/components/CollectionPanel";
 import { HistoryPanel } from "@/components/HistoryPanel";
 import { SessionContext } from "@/auth/session";
 import { Dialog } from "@/auth/Dialogs";
 import { useEffect, useState, useRef, useContext } from "react";
-import { useBlocker } from "react-router-dom";
+import { useBlocker, useLocation } from "react-router-dom";
 import { AppLayout } from "@/app/AppLayout";
 import { apiRequest } from "@/api/apiClient";
 import { marketTime } from "@/lib/display";
@@ -98,6 +99,8 @@ function input(method: string, body: unknown) {
   };
 }
 export function MarketPage() {
+  const location = useLocation();
+  const [chart, showChart] = useState(false);
   const [draft, set] = useState(() => fresh());
   const [dirty, mark] = useState(false);
   const [historical, history] = useState(false);
@@ -278,7 +281,19 @@ export function MarketPage() {
             Find a listing, check prices and prepare historical data. Research
             starts separately.
           </p>
-          <CollectionPanel book={data} groups={groups} mark={planMark} ref={plan} />
+          <section id="instrument-chart">
+            <details onToggle={(e) => showChart(e.currentTarget.open)}>
+              <summary>Instrument chart and indicators</summary>
+              {chart && <CandleChart mode="Market" />}
+            </details>
+          </section>
+          <CollectionPanel
+            indianMarkets={!!location.state?.indianMarkets}
+            book={data}
+            groups={groups}
+            mark={planMark}
+            ref={plan}
+          />
           <HistoryPanel refreshBook={() => refresh((n) => n + 1)} />
           <fieldset disabled={busy} inert={guard}>
             <div className="split">

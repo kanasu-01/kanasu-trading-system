@@ -1,25 +1,13 @@
 // src/chart/core/createChart.ts
 
-import {
-  createChart,
-  TickMarkType,
-  CandlestickSeries,
-  LineSeries,
-} from "lightweight-charts";
+import { createChart, TickMarkType } from "lightweight-charts";
 
-import type { IChartApi, Time, ISeriesApi } from "lightweight-charts";
-
-type ChartResult = {
-  chart: IChartApi;
-  candleSeries: ISeriesApi<"Candlestick">;
-  fastSMA: ISeriesApi<"Line">;
-  slowSMA: ISeriesApi<"Line">;
-};
+import type { IChartApi, Time } from "lightweight-charts";
 
 export function createKanasuChart(
   container: HTMLDivElement,
   timeZone = "Asia/Kolkata",
-): ChartResult {
+): IChartApi {
   const clock = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     hour: "2-digit",
@@ -64,28 +52,5 @@ export function createKanasuChart(
     },
   });
 
-  const candleSeries = chart.addSeries(CandlestickSeries, {
-    upColor: "#22c55e",
-    downColor: "#ef4444",
-    borderVisible: false,
-    wickUpColor: "#22c55e",
-    wickDownColor: "#ef4444",
-  });
-
-  const fastSMA = chart.addSeries(LineSeries, {
-    color: "#5dfa15",
-    lineWidth: 2,
-  });
-
-  const slowSMA = chart.addSeries(LineSeries, {
-    color: "#7a4ae0",
-    lineWidth: 2,
-  });
-
-  return {
-    chart,
-    candleSeries,
-    fastSMA,
-    slowSMA,
-  };
+  return chart;
 }

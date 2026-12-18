@@ -280,6 +280,7 @@ function LiveView({ book }: { book?: Book }) {
 }
 export type PlanHandle = { save: () => Promise<boolean>; discard: () => void };
 export function CollectionPanel({
+  indianMarkets=false,
   book,
   groups,
   mark,
@@ -287,6 +288,7 @@ export function CollectionPanel({
 }: {
   book?: Book;
   groups: Saved[];
+  indianMarkets?:boolean;
   mark: (v: boolean) => void;
   ref: Ref<PlanHandle>;
 }) {
@@ -299,7 +301,7 @@ export function CollectionPanel({
   const [preview, show] = useState<Preview>();
   const [busy, wait] = useState(false);
   const [note, notify] = useState("");
-  const [opened, open] = useState(false);
+  const [opened, open] = useState(indianMarkets);
   function change(p: Partial<Plan>) {
     if (!draft) setVersion(data?.version);
     edit({ ...plan, ...p });
@@ -763,7 +765,7 @@ export function CollectionPanel({
           )}
         </section>
       </details>
-      <details onToggle={(e) => open(e.currentTarget.open)}>
+      <details open={opened} onToggle={(e) => open(e.currentTarget.open)}>
         <summary>Live Data · Indian Markets</summary>
         {opened && <LiveView book={book} />}
       </details>

@@ -66,7 +66,7 @@ def periods(points):
     return result
 
 
-def inspect(archive, db, book, dataset, period, *, revision=None, preview=None):
+def inspect(archive, db, book, dataset, period, *, revision=None, preview=None, provenance=False):
     permit(dataset, "use")
     expected = []
     skipped = []
@@ -154,6 +154,12 @@ def inspect(archive, db, book, dataset, period, *, revision=None, preview=None):
         if bars and abs(bar.open - bars[-1]["bar"].close) > bars[-1]["bar"].close / 4:
             problems.append(f"{a} price move over 25%. Verify adjustments.")
         bars.append({"bar": bar, "kind": kind, "revision": rev})
+        if provenance:
+            origins = [p["origin"] for p in pieces] if finer and calculated else [row["origin"]]
+            bars[-1]["acquisition"] = sorted({
+                "CSV" if "file" in o else "Historical API" if "job" in o
+                else "Verified legacy" if "legacy" in o else "Unknown" for o in origins
+            })
     state = (
         "Not assessed"
         if not expected

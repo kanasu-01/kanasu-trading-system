@@ -156,6 +156,8 @@ function Playback({
       </div>
       <div>
         <CandleChart
+          result={evidence}
+          symbol={symbol}
           timeframe={timeframe}
           records={records}
           cursor={cursor}

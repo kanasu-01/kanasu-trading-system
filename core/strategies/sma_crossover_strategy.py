@@ -1,4 +1,5 @@
 from typing import Optional
+from core.market_data.indicators import sma, VERSION
 
 from core.entities.candle_series import CandleSeries
 from core.strategies.base_strategy import BaseStrategy
@@ -14,6 +15,8 @@ class SMACrossOverStrategy(BaseStrategy):
     Simple Moving Average Crossover Strategy.
     First-class strategy used to validate the entire trading system.
     """
+
+    record_position_levels = True
 
     def __init__(self, params=None):
         super().__init__(name="SMACrossOver", params=params)
@@ -67,8 +70,8 @@ class SMACrossOverStrategy(BaseStrategy):
 
         closes = [c.close for c in series]
 
-        self.fast_sma = sum(closes[-self.fast_period :]) / self.fast_period
-        self.slow_sma = sum(closes[-self.slow_period :]) / self.slow_period
+        self.fast_sma = sma(closes, self.fast_period)
+        self.slow_sma = sma(closes, self.slow_period)
 
         signal: Optional[SignalType] = None
 
@@ -105,6 +108,7 @@ class SMACrossOverStrategy(BaseStrategy):
         Used by backtest recorder and future visualization.
         """
         return {
+            "indicator_version": VERSION,
             "fast_sma": self.fast_sma,
             "slow_sma": self.slow_sma,
             "fast_gt_slow": (

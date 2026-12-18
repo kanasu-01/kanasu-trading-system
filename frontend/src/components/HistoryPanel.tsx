@@ -68,6 +68,8 @@ type Review = {
   backup?: string;
 };
 type Linked = {
+  source?: string;
+  basis?: string;
   instrument: string;
   symbol: string;
   interval: string;
@@ -155,10 +157,33 @@ function Coverage({ row }: { row: Result }) {
 export function HistoryPanel({ refreshBook }: { refreshBook?: () => void }) {
   const location = useLocation();
   const linked = location.state?.historyRequest as Linked | undefined;
+  return (
+    <HistorySelection
+      key={location.key}
+      linked={linked}
+      refreshBook={refreshBook}
+    />
+  );
+}
+function HistorySelection({
+  linked,
+  refreshBook,
+}: {
+  linked?: Linked;
+  refreshBook?: () => void;
+}) {
   const [open, toggle] = useState(Boolean(linked));
+  useEffect(() => {
+    if (linked?.source)
+      document.getElementById("chart-history")?.scrollIntoView?.();
+  }, [linked]);
   return (
     <section>
-      <details open={open} onToggle={(e) => toggle(e.currentTarget.open)}>
+      <details
+        id="chart-history"
+        open={open}
+        onToggle={(e) => toggle(e.currentTarget.open)}
+      >
         <summary>Historical Data · Acquisition · Storage</summary>
         {open && <Workspace linked={linked} refreshBook={refreshBook} />}
       </details>
@@ -192,8 +217,8 @@ function Workspace({
   );
   const { data, status: pending } = useMarket<Inventory>(base, version);
   const backup = useMarket<unknown>("/system/backup", version);
-  const [source, from] = useState("angelone"),
-    [basis, treatment] = useState("raw");
+  const [source, from] = useState(linked?.source || "angelone"),
+    [basis, treatment] = useState(linked?.basis || "raw");
   const [selected, select] = useState<string[]>(
     linked?.instrument ? [linked.instrument] : [],
   );
@@ -345,8 +370,15 @@ function Workspace({
       {pending}
       {linked && (
         <p>
-          Backtest signal and execution history · {linked.symbol} ·{" "}
-          <Link to="/backtest">Return to Backtesting</Link>
+          {linked.source
+            ? "Chart history"
+            : "Backtest signal and execution history"}{" "}
+          · {linked.symbol} ·{" "}
+          {linked.source ? (
+            <a href="#instrument-chart">Return to chart</a>
+          ) : (
+            <Link to="/backtest">Return to Backtesting</Link>
+          )}
         </p>
       )}
       <fieldset disabled={busy}>

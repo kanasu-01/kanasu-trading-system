@@ -1,3 +1,4 @@
+import { CandleChart } from "@/components/ChartViews";
 import { local } from "@/components/useMarket";
 import { Evidence } from "@/components/MarketEvidence";
 import { useActivity } from "@/auth/useActivity";
@@ -904,6 +905,17 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
               {backtestResult.evidence_id && (
                 <div className="space-y-2 break-all text-sm">
                   <Evidence id={backtestResult.evidence_id} />
+                  {auth?.owner && !!backtestResult.bar_records?.length && (
+                    <CandleChart
+                      mode="Backtest"
+                      trades={backtestResult.trades}
+                      symbol={backtestResult.symbol}
+                      timeframe={backtestResult.timeframe}
+                      records={backtestResult.bar_records}
+                      result={backtestResult.evidence_id}
+                      cursor={backtestResult.bar_records.length - 1}
+                    />
+                  )}
                   {backtestResult.attempt_id && (
                     <Link
                       className="diagnostic-link"

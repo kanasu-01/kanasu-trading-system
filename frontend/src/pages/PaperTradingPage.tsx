@@ -1,3 +1,4 @@
+import { PaperChart } from "@/components/ChartViews";
 import { Evidence } from "@/components/MarketEvidence";
 import { useContext } from "react";
 import { SessionContext } from "@/auth/session";
@@ -652,6 +653,9 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
 
         {snapshot ? (
           <>
+            {snapshot.status === "RUNNING" && (
+              <PaperChart key={snapshot.session_id} paper={snapshot} />
+            )}
             <DashboardSection title="Account State">
               <AccountMetrics snapshot={snapshot} />
             </DashboardSection>

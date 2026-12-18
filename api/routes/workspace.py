@@ -8,9 +8,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.security.store import security_store
+from core.market_data.indicators import Preferences
 
 router = APIRouter(prefix="/api/inputs")
-Workspace = Literal["backtest", "paper"]
+Workspace = Literal["backtest", "paper", "charts"]
 Text = Annotated[str, Field(max_length=96, pattern=r"^[a-zA-Z0-9_+./: -]*$")]
 
 
@@ -75,3 +76,8 @@ def save_backtest(inputs: BacktestInputs):
 @router.put("/paper")
 def save_paper(inputs: Inputs):
     return save("paper", inputs)
+
+
+@router.put("/charts")
+def save_charts(inputs: Preferences):
+    return save("charts", inputs)

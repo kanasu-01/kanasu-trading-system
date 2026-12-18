@@ -1,5 +1,6 @@
 """A single authenticated stream with independent interests and quote clocks."""
 
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -118,8 +119,58 @@ class Stream:
     tick: Decimal | None = None
     last_interest: int | None = None
     new_epoch: bool = False
+    # A bounded display window only. These observations never drive execution.
+    recent: deque = field(default_factory=lambda: deque(maxlen=420))
+    preview: dict | None = None
+
+    def observe(self, quote, session):
+        stamp = quote["exchange_time"]
+        start = stamp.replace(second=0, microsecond=0)
+        price = quote["price"]
+        row = self.preview
+        if row is None or start != row["start"]:
+            if row and not row["has_volume"] and row["end"] <= start:
+                self.recent.append(row)
+            row = {
+                "start": start,
+                "end": min(start + timedelta(minutes=1), session.end),
+                "open": price,
+                "high": price,
+                "low": price,
+                "volume": None,
+                "partial": self.new_epoch
+                or (
+                    stamp != start
+                    and (
+                        not self.latest
+                        or self.latest["exchange_time"] < start - timedelta(minutes=1)
+                    )
+                ),
+                "has_volume": quote["volume"] is not None,
+            }
+            self.preview = row
+        row.update(
+            high=max(row["high"], price),
+            low=min(row["low"], price),
+            close=price,
+            interest=quote["interest"],
+        )
+        if quote["volume"] is not None and not row["partial"]:
+            prev = self.latest
+            if (
+                prev
+                and prev["volume"] is not None
+                and prev["exchange_time"].date() == stamp.date()
+            ):
+                if row["volume"] is not None or prev["exchange_time"] < start:
+                    row["volume"] = (
+                        (row["volume"] or 0) + quote["volume"] - prev["volume"]
+                    )
+            elif stamp == session.start:
+                row["volume"] = quote["volume"]
 
     def interrupt(self, reason):
+        self.preview = None
         self.problem = reason
         self.new_epoch = True
         self.confirmed = False
@@ -152,6 +203,7 @@ class Stream:
                 "interest": self.last_interest,
                 "source": "Angel One live",
             }
+            self.recent.append(self.completed)
 
     def accept(self, msg, receipt, session=None):
         q = quote(msg, self.channel, receipt)
@@ -203,6 +255,8 @@ class Stream:
         elif any(i.queue for i in self.interests.values()):
             self.interrupt("Volume unavailable")
             return False
+        if session:
+            self.observe(q, session)
         self.new_epoch = False
         self.confirmed = True
         self.problem = ""

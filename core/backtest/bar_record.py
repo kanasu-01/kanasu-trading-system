@@ -5,6 +5,7 @@ from decimal import Decimal
 from datetime import datetime
 
 from core.entities.candle import Candle
+from core.entities.position import Position
 from core.logging.logger import get_logger
 from core.execution.execution_feedback import ConfirmedExecution
 from core.portfolio.portfolio_manager import PortfolioState
@@ -129,6 +130,7 @@ class BarRecorder:
         state: PortfolioState,
         initial_capital: float,
         open_charges: float,
+        position: Position | None = None,
     ) -> None:
         """
         Record a single bar evaluation.
@@ -144,6 +146,11 @@ class BarRecorder:
                 self.logger.exception("Failed to fetch strategy debug snapshot")
 
                 snapshot = {}
+
+        # Capture only levels already known at this observation. Reopening an
+        # older run never requires inferring a stop from a later exit.
+        if position and getattr(strategy, "record_position_levels", False):
+            snapshot.update(entry_price=position.entry_price, stop_price=position.stop_price)
 
         # Extract state safely (PivotBoss has state enum, SMA may not)
         state_value: Optional[str] = None

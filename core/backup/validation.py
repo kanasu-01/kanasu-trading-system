@@ -52,8 +52,12 @@ def check_owner(db):
     db.execute("SELECT fingerprint,mac_key FROM provider_config LIMIT 1")
     for name, version, payload in db.execute("SELECT * FROM inputs"):
         require(
-            name in ("backtest", "paper") and version > 0 and isinstance(json.loads(payload), dict)
+            name in ("backtest", "paper", "charts") and version > 0 and isinstance(json.loads(payload), dict)
         )
+        if name == "charts":
+            from core.market_data.indicators import Preferences
+
+            Preferences(version=version, **json.loads(payload))
 
 
 def check_paper(db):

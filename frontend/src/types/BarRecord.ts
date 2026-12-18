@@ -26,6 +26,8 @@ export interface BarRecord {
 }
 
 export interface ConfirmedExecution {
+  action?: "Long entry" | "Short entry" | "Exit" | "Stop exit" | "Target exit";
+  reason?: string;
   event: "BUY" | "SELL" | "STOP_EXIT";
   symbol: string;
   timestamp: string;

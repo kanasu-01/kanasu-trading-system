@@ -1,0 +1,43 @@
+.price-view {
+  contain: inline-size;
+  max-width: 100%;
+  min-width: 0;
+}
+.price-view.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  overflow: auto;
+  background: var(--surface);
+  padding: 1rem;
+}
+.price-view.expanded > .tools:first-child {
+  position: sticky;
+  top: -1rem;
+  z-index: 4;
+  background: var(--surface);
+  padding: 0.6rem;
+}
+.price-view table {
+  white-space: nowrap;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.price-view :is(td, th) {
+  padding: 0.4rem 0.8rem;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+.price-view summary {
+  font-weight: 600;
+}
+.price-view .tools label {
+  padding-block: 0.4rem;
+}
+.price-view input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.price-view [role="img"] {
+  margin-bottom: 1rem;
+  overflow: hidden;
+}

@@ -135,6 +135,7 @@ class BacktestEngine:
                     executions=self.execution_engine.executions,
                     state=state,
                     initial_capital=self.initial_capital,
+                    position=position,
                     open_charges=position.entry_transaction_cost if position else 0.0,
                 )
 
