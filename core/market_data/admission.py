@@ -457,7 +457,12 @@ class PaperHistory:
             data = history(
                 book, version, context.symbol, context.timeframe, period, self.key
             )
-        return CheckedHistory(self.source, data).retrieve(context, period)
+        bars = CheckedHistory(self.source, data).retrieve(context, period)
+        if self.evidence is not None:
+            if data["version"] != self.evidence["version"]:
+                raise Conflict("Market records changed during indicator preparation.")
+            self.evidence.setdefault("preparation", []).append(data)
+        return bars
 
 
 def eligible_update(window, instant, now, interval):

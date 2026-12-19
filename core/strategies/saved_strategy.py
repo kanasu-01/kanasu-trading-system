@@ -1,0 +1,564 @@
+"""Pinned long-cash strategies for the existing simulator and its ordered feedback."""
+
+import json
+from datetime import timedelta
+from decimal import ROUND_CEILING, Decimal
+
+from pydantic_core import to_jsonable_python
+
+from core.execution.execution_feedback import ExecutionFeedbackType as Event
+from core.market_data.reference import Listing, Session
+from core.market_data.selection import MINUTES
+from core.portfolio.financial_records import Allocation, matches
+from core.portfolio.paper_records import PaperChange
+from core.strategies.base_strategy import BaseStrategy
+from core.strategies.conditions import Evaluation
+from core.strategies.library import Binding
+from core.strategies.policies import Blocked, choose, restrictions, tighten
+from core.strategies.signal import SignalType
+
+
+def money(n):
+    return Decimal(str(n))
+
+
+PROCEDURE = "saved-strategy-v1"
+
+
+def registered_parameters(binding, market):
+    # Registered variants use canonical scalar values. Never consult mutable
+    # library defaults during a replay, validation window or running session.
+    fields = ("signal", "execution", "interval", "specifications", "calendar")
+    return {
+        "configuration": json.dumps(
+            {
+                "binding": binding.model_dump(mode="json"),
+                "market": to_jsonable_python({k: market[k] for k in fields}),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+    }
+
+
+class SavedStrategy(BaseStrategy):
+    record_position_levels = True
+
+    def __init__(self, binding=None, market=None, *, params=None):
+        if params is not None:
+            try:
+                snapshot = json.loads(params["configuration"])
+                binding = Binding.model_validate(snapshot["binding"])
+                market = snapshot["market"]
+                if params != registered_parameters(binding, market):
+                    raise Blocked("Use canonical saved strategy parameters.")
+            except (KeyError, TypeError, ValueError) as exc:
+                raise Blocked("Invalid saved strategy parameters.") from exc
+        self.ledger = self.opening = None
+        self.binding = binding
+        self.rules, _ = binding.definition.resolve(binding.values)
+        r = self.rules
+        if (
+            r.short
+            or r.rule
+            or r.signal != r.execution
+            or not r.long
+            or any(not p.stop for p in r.long.protections)
+        ):
+            raise Blocked(
+                "This simulator requires long cash trades in the signal stock with an initial stop."
+            )
+        if (
+            market["signal"] != r.signal
+            or market["execution"] != r.execution
+            or market["interval"] != r.interval
+        ):
+            raise Blocked(
+                "The selected market or interval differs from the saved strategy."
+            )
+        self.step = timedelta(minutes=MINUTES[r.interval])
+        self.listings = [Listing.model_validate(i) for i in market["specifications"]]
+        if not self.listings or any(
+            i.kind != "Equity"
+            or i.id != r.signal
+            or i.lot != 1
+            or i.multiplier not in (1, None)
+            or not i.tick
+            for i in self.listings
+        ):
+            raise Blocked("Verify supported cash terms.")
+        self.sessions = [
+            Session(
+                start=s["opening"],
+                end=s["close"],
+                known=s["known"],
+                phase=s["phase"],
+                source=s["source"],
+                exchange=self.listings[0].exchange,
+                segment=self.listings[0].segment,
+            )
+            for s in market["calendar"]
+        ]
+        if not self.sessions:
+            raise Blocked("Verify the trading calendar.")
+        for session in self.sessions:
+            if r.leave:
+                end = r.leave.resolve(session)
+                if end >= session.end or (end - session.start) % self.step:
+                    raise Blocked("Choose a session exit at an available observation.")
+                if r.cutoff and r.cutoff.resolve(session) >= end:
+                    raise Blocked("Entry cutoff must precede exit.")
+        super().__init__(
+            str(binding.selection.identity), params or binding.model_dump(mode="json")
+        )
+        self.reset()
+
+    def prepare_paper(self, market):
+        session = Session.model_validate(market["session"])
+        if (
+            self.rules.style != "Intraday"
+            or session.end.isoformat() != market["eligible_until"]
+        ):
+            raise Blocked(
+                "Paper requires supported intraday terms through session exit."
+            )
+        calendar = [
+            {
+                "opening": session.start,
+                "close": session.end,
+                "known": session.known,
+                "source": session.source,
+                "phase": session.phase,
+            }
+        ]
+        for part in market.get("preparation", []):
+            calendar.extend(part["calendar"])
+        current = SavedStrategy(
+            self.binding,
+            dict(market, calendar=calendar, specifications=[market["listing"]]),
+        )
+        self.sessions, self.listings = current.sessions, current.listings
+
+    def connect_account(self, ledger, now):
+        history = ledger.current()
+        if (
+            not history.allows_new_entries
+            or history.holdings
+            or history.entries[-1].reserved
+            or history.available <= 0
+            or history.entries[-1].timestamp > now
+        ):
+            raise Blocked(
+                "Reconcile shared Paper balances, holdings and reservations before starting."
+            )
+        self.ledger, self.opening = ledger, history
+        self.reset()
+        return history.available
+
+    def restore_measures(self):
+        self.allocation = None
+        self.sequence = 0
+        self.account_peak = 0
+        if self.opening is None:
+            return
+        rows = self.opening.entries
+        session = self.sessions[0]
+        self.current_session = session
+        self.session_start = rows[0].equity
+        days = {}
+        for row in rows:
+            self.account_peak = max(self.account_peak, row.equity)
+            if row.timestamp < session.start:
+                self.session_start = row.equity
+                days[row.timestamp.astimezone(session.start.tzinfo).date()] = row.equity
+            else:
+                self.daily_peak = max(self.daily_peak, row.equity - self.session_start)
+            if row.fill and row.allocation and row.allocation.strategy == self.name:
+                if row.fill.event == "BUY":
+                    if row.timestamp >= session.start:
+                        self.trades += 1
+                elif row.fill.net_pnl is not None:
+                    self.losses = self.losses + 1 if row.fill.net_pnl < 0 else 0
+                    delay = max(
+                        self.rules.cooldown,
+                        self.rules.stopCooldown if row.fill.event == "STOP_EXIT" else 0,
+                    )
+                    self.wait_until = row.timestamp + timedelta(minutes=delay)
+        previous = rows[0].equity
+        for amount in days.values():
+            self.losing_days = self.losing_days + 1 if amount < previous else 0
+            previous = amount
+
+    def settle_paper(self, session_id, fills, at, price, account):
+        if not self.ledger:
+            return
+        period = self.opening.account
+
+        def next_id():
+            self.sequence += 1
+            return f"{session_id}/{self.sequence}"
+
+        history = None
+        for fill in fills:
+            key = next_id()
+            if fill.event == "BUY":
+                self.allocation = Allocation(
+                    period,
+                    self.name,
+                    str(self.binding.selection.revision),
+                    fill.symbol,
+                    key,
+                )
+            history = self.ledger.append(
+                PaperChange(
+                    period, key, fill.timestamp, "FILL", self.allocation, key, fill=fill
+                )
+            )
+            if fill.event != "BUY":
+                self.allocation = None
+        if self.allocation:
+            history = self.ledger.append(
+                PaperChange(
+                    period, next_id(), at, "VALUE", self.allocation, amount=price
+                )
+            )
+        if history and (
+            not matches(history.entries[-1].equity, account.equity)
+            or not matches(history.available, account.cash)
+        ):
+            raise Blocked("Paper balances disagree. Reconcile before new entries.")
+
+    def warmup_bars(self):
+        return self.rules.review()["history"]
+
+    def reset(self):
+        self.held_sessions = 0
+        self.entered = self.best = self.protection = self.open_position = None
+        self.last_rejection = None
+        self.uncertain = False
+        self.rows = []
+        self.current_session = self.last_equity = self.session_start = None
+        self.losses = self.losing_days = self.trades = self.daily_peak = self.held = 0
+        self.position = self.suspension = self.target = self.wait_until = None
+        self.armed = True
+        self.pending = self.feedback = self.context = None
+        self.debug = {}
+        self.restore_measures()
+
+    def at(self, instant):
+        for session in self.sessions:
+            if (
+                session.contains(instant)
+                and session.known <= instant
+                and session.continuous
+            ):
+                return session
+        raise Blocked("Observation outside the verified calendar.")
+
+    def prepare_observation(self, at, account, capital, fills, position=None):
+        self.open_position = position
+        session = self.at(at)
+        if self.current_session != session:
+            if self.position and self.entered < session.start:
+                self.held_sessions += 1
+            if self.last_equity is not None:
+                self.losing_days = (
+                    self.losing_days + 1 if self.last_equity < self.session_start else 0
+                )
+            if self.suspension == "Next session":
+                self.suspension = None
+            self.current_session = session
+            self.session_start = (
+                self.last_equity if self.last_equity is not None else capital
+            )
+            self.trades = self.daily_peak = 0
+        for fill in fills:
+            if fill.event == "BUY":
+                self.trades += 1
+            elif fill.net_pnl is not None:
+                self.losses = self.losses + 1 if fill.net_pnl < 0 else 0
+        self.last_equity = account.equity
+        self.account_peak = max(self.account_peak, account.peak_equity)
+        if self.opening:
+            capital = self.opening.entries[0].equity
+        profit = account.equity - self.session_start
+        self.daily_peak = max(self.daily_peak, profit)
+        now = min(session.end, at + self.step)
+        self.held = self.held + 1 if self.position else 0
+        self.context = {
+            "equity": account.equity,
+            "available": account.cash,
+            "initial": capital,
+            "peak": self.account_peak,
+            "dailyProfit": profit,
+            "dailyPeak": self.daily_peak,
+            "sessionStart": self.session_start,
+            "losses": self.losses,
+            "losingDays": self.losing_days,
+            "drawdown": (self.account_peak - account.equity) * 100 / self.account_peak
+            if self.account_peak
+            else None,
+            "trades": self.trades,
+            "entry": self.position,
+            "heldBars": self.held,
+            "minutesOpen": (now - session.start).total_seconds() / 60,
+            "minutesLeft": (session.end - now).total_seconds() / 60,
+        }
+
+    def append(self, candle):
+        at = candle.timestamp
+        session = self.at(at)
+        self.rows.append(
+            {
+                "state": "Complete",
+                "session": session.start.isoformat(),
+                "breakBefore": bool(
+                    self.rows
+                    and self.rows[-1]["session"] == session.start.isoformat()
+                    and at != self.last_bar + self.step
+                ),
+                "open": candle.open,
+                "high": candle.high,
+                "low": candle.low,
+                "close": candle.close,
+                "volume": candle.volume,
+            }
+        )
+        self.last_bar = at
+
+    def on_new_candle(self, series):
+        if self.context is None:
+            raise Blocked("Missing account observation.")
+        for i in range(len(self.rows), len(series)):
+            self.append(series[i])
+        at = series[-1].timestamp
+        now = min(at + self.step, self.current_session.end)
+        r = self.rules
+        side = r.long
+        evaluation = Evaluation(self.rows, self.context)
+        entry = evaluation.read(side.entry)
+        exit_rule = evaluation.read(side.exit)
+        self.debug = {
+            "revision": self.binding.selection.revision,
+            "entry": entry.result,
+            "exit": exit_rule.result,
+            "entry_inputs": list(entry.inputs),
+            "exit_inputs": list(exit_rule.inputs),
+            "account": self.context.copy(),
+            "target": self.target,
+            "feedback": self.feedback,
+            "rejected": self.last_rejection,
+            "ambiguous_stop_first": self.uncertain,
+            "held_sessions": self.held_sessions,
+        }
+        self.feedback = self.last_rejection = None
+        self.uncertain = False
+        fresh = self.armed
+        if entry.result is not None:
+            self.armed = not entry.result
+        forced = False
+        try:
+            _, breaches = restrictions(
+                [
+                    v
+                    for v in r.limits
+                    if v.measure
+                    not in ("Allocation", "Risk per trade", "Minimum reward/risk")
+                ],
+                evaluation,
+            )
+            forced = self.breach(breaches)
+        except Blocked as exc:
+            self.debug["risk"] = str(exc)
+            if self.position is None:
+                return None
+        if self.position is not None:
+            self.adjust(evaluation, series[-1])
+            if (
+                r.maxCandles
+                and self.held >= r.maxCandles
+                or r.maxMinutes
+                and now >= self.entered + timedelta(minutes=r.maxMinutes)
+                or r.maxSessions
+                and self.held_sessions >= r.maxSessions
+                and now + self.step >= self.current_session.end
+                or r.style == "Intraday"
+                and self.entered < self.current_session.start
+            ):
+                self.debug["holding_limit"] = True
+                forced = True
+            if r.leave and now >= r.leave.resolve(self.current_session):
+                self.debug["scheduled"] = r.leave.resolve(
+                    self.current_session
+                ).isoformat()
+                forced = True
+            return SignalType.SELL if forced or exit_rule.result else None
+        if (
+            not entry.result
+            or not (fresh or side.repeat)
+            or self.pending
+            or self.suspension
+        ):
+            self.debug["blocked"] = self.suspension or "No eligible entry"
+            return None
+        try:
+            self.timing(evaluation, now)
+            protection = choose(side.protections, evaluation)
+            stop, target = self.levels(
+                protection, evaluation, money(series[-1].close), at
+            )
+            caps, breaches = restrictions(r.limits, evaluation)
+            self.breach(breaches)
+            if breaches:
+                raise Blocked("Risk restriction")
+            size = choose(side.sizes, evaluation)
+            if size.method == "Skip":
+                raise Blocked("Skip by sizing rule")
+            self.pending = (evaluation, protection, size, caps, now)
+            self.debug.update(
+                size=side.sizes.index(size) + 1,
+                protection=side.protections.index(protection) + 1,
+                estimated_stop=float(stop),
+                estimated_target=float(target) if target else None,
+            )
+            return SignalType.BUY
+        except (ValueError, ArithmeticError) as exc:
+            self.debug["blocked"] = str(exc)
+            return None
+
+    def adjust(self, evaluation, candle):
+        # Only the next observation may act on a level derived from this bar.
+        position = self.open_position
+        if not position or not self.protection:
+            return
+        self.best = max(self.best, money(candle.high))
+        candidates = []
+        item = next((i for i in self.listings if i.executable(candle.timestamp)), None)
+        if item:
+            for rule in self.protection.adjustments:
+                try:
+                    candidates.append(
+                        rule.candidate(
+                            evaluation, money(self.position), self.best, item.tick
+                        )
+                    )
+                except (ValueError, ArithmeticError) as exc:
+                    self.debug.setdefault("unavailable_adjustments", []).append(
+                        str(exc)
+                    )
+        previous = position.stop_price
+        position.stop_price = float(tighten(money(previous), candidates))
+        self.debug.update(previous_stop=previous, active_stop=position.stop_price)
+
+    def timing(self, evaluation, now):
+        session = self.current_session
+        if (
+            self.wait_until
+            and now < self.wait_until
+            or self.rules.cutoff
+            and now >= self.rules.cutoff.resolve(session)
+        ):
+            raise Blocked("Entry cutoff or cooldown")
+        if not choose(self.rules.schedules, evaluation).permits(session, now, None):
+            raise Blocked("Outside entry schedule")
+
+    def breach(self, breaches):
+        self.debug["breaches"] = breaches
+        priority = [
+            None,
+            "Next session",
+            "Manual resume",
+            "Close and suspend",
+            "Terminate",
+        ]
+        for _, action in breaches:
+            if action in priority and priority.index(action) > priority.index(
+                self.suspension
+            ):
+                self.suspension = action
+        return self.suspension in ("Close and suspend", "Terminate")
+
+    def levels(self, protection, evaluation, price, at):
+        item = next((i for i in self.listings if i.executable(at)), None)
+        if not item:
+            raise Blocked("Check trading status.")
+        stop, target = protection.levels(evaluation, price, item.tick)
+        evaluation.context["rewardRisk"] = (
+            float((target - price) / (price - stop)) if target else None
+        )
+        return stop, target
+
+    def slipped_buy(self, at, price):
+        listing = next((i for i in self.listings if i.executable(at)), None)
+        if not listing:
+            raise Blocked("Missing entry tick.")
+        # Adverse slippage on cash buys rounds up to the next executable tick.
+        tick = listing.tick
+        return float(
+            (money(price) / tick).to_integral_value(rounding=ROUND_CEILING) * tick
+        )
+
+    def price_entry(self, at, price, account, charges):
+        if (
+            not self.pending
+            or not self.pending[-1] <= at < self.pending[-1] + self.step
+        ):
+            raise Blocked("Missed entry observation")
+        if self.ledger:
+            current = self.ledger.current()
+            if (
+                current.account != self.opening.account
+                or not current.allows_new_entries
+                or current.holdings
+                or current.entries[-1].reserved
+                or not matches(current.available, account.cash)
+            ):
+                raise Blocked("Shared Paper funds changed. Review account recovery.")
+        evaluation, protection, size, caps, _ = self.pending
+        self.timing(evaluation, at)
+        entry = money(price)
+        stop, target = self.levels(protection, evaluation, entry, at)
+        actual, breaches = restrictions(self.rules.limits, evaluation)
+        if breaches or choose(self.rules.long.sizes, evaluation) != size:
+            raise Blocked("Entry settings invalidated by fill price.")
+        for k, limit in actual.items():
+            caps[k] = min(caps.get(k, limit), limit)
+        qty = size.quantity(
+            entry=entry,
+            stop=stop,
+            equity=money(account.equity),
+            available=money(account.cash),
+            lot=1,
+            multiplier=Decimal(1),
+            unit_funds=entry,
+            costs=lambda n: (
+                money(charges(n * price).total_cost),
+                money(charges(n * float(stop)).total_cost),
+            ),
+            **caps,
+        )
+        self.protection = protection
+        self.target = float(target) if target else None
+        return float(stop), qty, size.method == "Quantity"
+
+    def on_execution_feedback(self, feedback):
+        self.pending = None
+        self.feedback = feedback.event_type.value
+        if feedback.event_type == Event.ENTRY_ACCEPTED:
+            self.position = feedback.fill_price
+            self.entered = feedback.timestamp
+            self.best = money(self.position)
+            self.held_sessions = 1
+            self.held = 0
+        else:
+            self.target = self.position = self.protection = self.entered = None
+            self.held_sessions = self.held = 0
+            if feedback.event_type != Event.ENTRY_REJECTED:
+                delay = self.rules.cooldown
+                if feedback.event_type == Event.PROTECTIVE_EXIT:
+                    delay = max(delay, self.rules.stopCooldown)
+                self.wait_until = feedback.timestamp + timedelta(minutes=delay)
+
+    def get_debug_state(self):
+        return self.debug

@@ -37,6 +37,8 @@ from core.research.sqlite_paper_campaign_store import SQLitePaperCampaignStore
 from core.research.sqlite_qualification_store import SQLiteQualificationStore
 from core.research.sqlite_research_catalog_store import SQLiteResearchCatalogStore
 from core.market_data.admission import PaperAdmission, PaperHistory, record_paper
+from core.strategies.saved_strategy import SavedStrategy
+from core.portfolio.paper_records import PaperFinancialStore
 from core.runtime.live_paper_warmup import load_live_paper_warmup
 from core.runtime.paper_runtime import PreparedLivePaperRun, prepare_live_paper_trading
 
@@ -141,6 +143,10 @@ def prepare_qualified_paper_trading(
         session_start=session_window.start,
     )
 
+    capital = inputs.config.initial_capital
+    if isinstance(inputs.strategy, SavedStrategy):
+        inputs.strategy.prepare_paper(guard.market)
+        capital = inputs.strategy.connect_account(PaperFinancialStore(path,owner_id=1),current_time)
     base_angelone_config = AngelOneConfig.load_from_env()
     angelone_config = replace(
         base_angelone_config,
@@ -173,7 +179,7 @@ def prepare_qualified_paper_trading(
         reconnect_attempts=resolved_app_config.broker_retry_attempts,
         reconnect_delay_seconds=resolved_app_config.broker_retry_delay_sec,
         clock_interval_seconds=resolved_app_config.paper_clock_interval_sec,
-        initial_capital=inputs.config.initial_capital,
+        initial_capital=capital,
         history_bars=history_bars,
         historical_source=source,
     )

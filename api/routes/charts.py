@@ -58,7 +58,7 @@ def sources(request: Request):
     return items
 
 
-def history(service, book, q, at):
+def history(service, book, q, at, *, prepare=False):
     d = Dataset(
         instrument=q.instrument, source=q.source, basis=q.basis, interval=q.interval
     )
@@ -106,10 +106,10 @@ def history(service, book, q, at):
         )
     # Warm-up is anchored to original history, independent of the visible page.
     # Avoid a full scan when no study is requested.
-    since = min(first, start) if q.studies else start
+    since = min(first, start) if q.studies or prepare else start
     if q.start and since > first and not q.studies:
         since = max(first, since - timedelta(days=7))
-    if not q.studies and not q.start and q.interval != "1d":
+    if not prepare and not q.studies and not q.start and q.interval != "1d":
         since = max(start, end - timedelta(days=max(2, q.limit // 100)))
     begin = datetime.combine(since, time(), IST)
     stop = datetime.combine(end + timedelta(days=1), time(), IST)

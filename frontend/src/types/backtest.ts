@@ -15,7 +15,19 @@ export interface TimeframeConfig {
   label: string;
 }
 
+export type SavedSelection = {
+  identity: string;
+  revision: number;
+  selected?: string | null;
+  set_revision?: number | null;
+  overrides?: Record<string, string>;
+};
 export interface StrategyConfig {
+  selection?: SavedSelection;
+  signal?: string;
+  interval?: string;
+  values?: Record<string, string>;
+  configurable?: string[];
   id: string;
   name: string;
 }
@@ -42,7 +54,7 @@ export interface BacktestRunRequest {
   end: string;
   timezone: string;
   initial_capital: number;
-  strategy_params: SMACrossoverParams;
+  strategy_params: SMACrossoverParams | SavedSelection;
 }
 
 export interface BacktestSummary {

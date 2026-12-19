@@ -1,6 +1,7 @@
 import { createContext, useEffect, useState } from "react";
 import {
   Database,
+  Workflow,
   ChartCandlestick,
   Activity,
   LayoutDashboard,
@@ -24,7 +25,10 @@ export const destinations: {
   },
   {
     group: "Preparation",
-    items: [{ path: "/market", name: "Market Data", icon: Database }],
+    items: [
+      { path: "/market", name: "Market Data", icon: Database },
+      { path: "/strategies", name: "Strategies", icon: Workflow },
+    ],
   },
   {
     group: "Primary activities",

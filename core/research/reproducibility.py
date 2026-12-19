@@ -887,7 +887,7 @@ def _reconcile_recorded_financials(result: dict) -> None:
             raise ValueError("Backtest requires ordered executions")
         if len(fills) > 1 and (
             len(fills) != 2 or not all(isinstance(fill, dict) for fill in fills)
-            or [fill.get("event") for fill in fills] != ["BUY", "STOP_EXIT"]
+            or [fill.get("event") for fill in fills] not in (["BUY", "STOP_EXIT"], ["BUY", "TARGET_EXIT"])
         ):
             raise ValueError("Invalid same-candle execution order")
         for fill in fills:
@@ -921,7 +921,7 @@ def _reconcile_recorded_financials(result: dict) -> None:
                 entry = fill
                 continue
 
-            reasons = {"STOP_EXIT": "STOP_LOSS", "SELL": "STRATEGY_EXIT"}
+            reasons = {"TARGET_EXIT": "TAKE_PROFIT", "STOP_EXIT": "STOP_LOSS", "SELL": "STRATEGY_EXIT"}
             if entry is None or count >= len(trades) or fill["event"] not in reasons:
                 raise ValueError("Unmatched Backtest exit")
             trade = trades[count]
@@ -1553,6 +1553,7 @@ def validate_stable_backtest_result_payload(
     exit_events = {
         "SELL",
         "STOP_EXIT",
+        "TARGET_EXIT",
         "PROTECTIVE_EXIT",
     }
 
@@ -2038,7 +2039,7 @@ def validate_stable_backtest_result_payload(
 
                 execution_event not in {
 
-                    "SELL", "STOP_EXIT", "PROTECTIVE_EXIT"
+                    "SELL", "STOP_EXIT", "TARGET_EXIT", "PROTECTIVE_EXIT"
 
                 }
 

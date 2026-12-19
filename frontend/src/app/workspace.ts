@@ -42,6 +42,13 @@ export function savedAt(time: number) {
   );
 }
 export async function readInputs(name: FormName): Promise<Inputs> {
+  if (name.startsWith("strategy/")) {
+    const response = await read<object>(name);
+    return {
+      ...response,
+      values: { definition: JSON.stringify(response.values) },
+    };
+  }
   if (name === "paper")
     return apiRequest(
       "/inputs/paper",
@@ -57,6 +64,8 @@ export async function readInputs(name: FormName): Promise<Inputs> {
         selections: JSON.stringify(response.values.selections ?? {}),
       },
     };
+  if (response.values.overrides)
+    response.values.overrides = JSON.stringify(response.values.overrides);
   return response;
 }
 export async function saveInputs(name: FormName, form: Inputs, clear = false) {
@@ -77,9 +86,13 @@ export async function saveInputs(name: FormName, form: Inputs, clear = false) {
     version,
     clear
       ? null
-      : name === "wfa"
-        ? { query: values.query, selections: JSON.parse(values.selections) }
-        : values,
+      : name.startsWith("strategy/")
+        ? JSON.parse(values.definition)
+        : name === "wfa"
+          ? { query: values.query, selections: JSON.parse(values.selections) }
+          : values.overrides
+            ? { ...values, overrides: JSON.parse(values.overrides) }
+            : values,
     base,
     request,
   );

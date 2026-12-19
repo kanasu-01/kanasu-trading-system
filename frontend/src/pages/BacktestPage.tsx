@@ -14,7 +14,7 @@ import { ResearchActivities } from "@/components/ResearchActivities";
 import { SavedBacktests } from "@/components/SavedBacktests";
 import { PerformancePanel } from "@/PerformancePanel";
 import { logs, System } from "@/diagnostics/system";
-import { ApiRequestError } from "@/api/apiClient";
+import { apiRequest, ApiRequestError } from "@/api/apiClient";
 import {
   getBacktestConfig,
   getSavedBacktest,
@@ -203,6 +203,10 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
 
   const [selectedStrategy, setSelectedStrategy] = useState("");
 
+  const [overrides, adjust] = useState<Record<string, string>>(() =>
+    JSON.parse(saved.overrides || "{}"),
+  );
+  const choice = config?.strategies.find((s) => s.id === selectedStrategy);
   const [selectedTimezone, setSelectedTimezone] = useState("");
 
   const [startValue, setStartValue] = useState(saved.startValue ?? "");
@@ -280,11 +284,63 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
       initialCapital,
       fastPeriod,
       slowPeriod,
+      overrides: JSON.stringify(overrides),
       [name]: value,
     });
     apply(value);
   }
 
+  const [study, setStudy] = useState("");
+  const [studies, setStudies] = useState<{
+    ready: boolean;
+    studies: { study_id: string; display_title: string }[];
+  }>();
+  const [registered, showRegistered] = useState("");
+  const [batch, remember] = useState<{ signature: string; key: string }>();
+  const savedChoice = !!choice?.selection;
+  useEffect(() => {
+    if (!savedChoice) return;
+    let active = true;
+    apiRequest<NonNullable<typeof studies>>(
+      "/strategies/studies",
+      undefined,
+      "Study list unavailable",
+    ).then(
+      (x) => {
+        if (active) setStudies(x);
+      },
+      () => {
+        if (active)
+          setRunError("Study list unavailable. Check research settings.");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [savedChoice]);
+  async function newStudy() {
+    const display_title = window.prompt("Study name")?.trim();
+    if (!display_title || !studies) return;
+    try {
+      const item = await apiRequest<{
+        study_id: string;
+        display_title: string;
+      }>(
+        "/research/studies",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ display_title }),
+        },
+        "Cannot create Study.",
+      );
+      setStudies({ ...studies, studies: [...studies.studies, item] });
+      setStudy(item.study_id);
+    } catch (e) {
+      setRunError((e as Error).message);
+    }
+  }
+  const [shortcut] = useState(() => params.get("strategy"));
   useEffect(() => {
     let current = true;
     async function loadConfig() {
@@ -293,7 +349,17 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
 
         if (!current) return;
         setConfig(data);
+        const selection = shortcut ?? saved.selectedStrategy;
+        const target = data.strategies.find((s) => s.id === selection);
+        if (shortcut) {
+          adjust({});
+          if (!target?.selection)
+            setRunError(
+              "This revision or set is no longer available. Select it again.",
+            );
+        }
         const missing = [
+          !shortcut &&
           saved.selectedStrategy &&
           !data.strategies.some((x) => x.id === saved.selectedStrategy)
             ? saved.selectedStrategy
@@ -335,13 +401,15 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
         );
 
         setSelectedStrategy(
-          data.strategies.some((item) => item.id === saved.selectedStrategy)
-            ? saved.selectedStrategy
-            : saved.selectedStrategy === undefined
+          target?.id ??
+            (selection === undefined && !data.strategies[0]?.selection
               ? (data.strategies[0]?.id ?? "")
-              : "",
+              : ""),
         );
-
+        if (target?.selection) {
+          pin(target.signal ?? "");
+          setSelectedTimeframe(target.interval ?? "");
+        }
         setSelectedTimezone(
           data.timezones.some((item) => item === saved.selectedTimezone)
             ? saved.selectedTimezone
@@ -363,7 +431,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
     return () => {
       current = false;
     };
-  }, [saved, configRevision]);
+  }, [saved, configRevision, shortcut]);
 
   async function handleRunBacktest() {
     setRunError(null);
@@ -394,11 +462,12 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
     }
 
     if (
-      !Number.isInteger(fast) ||
-      !Number.isInteger(slow) ||
-      fast <= 0 ||
-      slow <= 0 ||
-      fast >= slow
+      !choice?.selection &&
+      (!Number.isInteger(fast) ||
+        !Number.isInteger(slow) ||
+        fast <= 0 ||
+        slow <= 0 ||
+        fast >= slow)
     ) {
       setRunError("SMA periods must be positive integers with fast < slow");
       return;
@@ -418,19 +487,43 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
         symbol: selectedSymbol,
         ...(selectedInstrument ? { instrument_id: selectedInstrument } : {}),
         timeframe: selectedTimeframe,
-        strategy_id: selectedStrategy,
+        strategy_id: choice?.selection?.identity ?? selectedStrategy,
         start,
         end,
         timezone: selectedTimezone,
         initial_capital: capital,
-        strategy_params: {
-          fast_period: fast,
-          slow_period: slow,
-        },
+        strategy_params: choice?.selection
+          ? { ...choice.selection, overrides }
+          : {
+              fast_period: fast,
+              slow_period: slow,
+            },
       };
 
       setIsRunning(true);
 
+      showRegistered("");
+      if (choice?.selection && study) {
+        const signature = study + JSON.stringify(payload);
+        const key =
+          batch?.signature === signature ? batch.key : crypto.randomUUID();
+        remember({ signature, key });
+        const result = await apiRequest<{ trial: string }>(
+          "/strategies/studies/" + encodeURIComponent(study) + "/run",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Request-ID": key,
+            },
+            body: JSON.stringify(payload),
+          },
+          "Check registered history before retrying.",
+        );
+        remember(undefined);
+        showRegistered(result.trial);
+        return;
+      }
       const result = await runBacktest(payload);
 
       if ("activity" in result) {
@@ -465,7 +558,11 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
     config?.symbols.filter((item) => item.symbol === selectedSymbol).length ===
       1 &&
     capitalValid &&
-    periodsValid &&
+    (choice?.selection
+      ? selectedTimeframe === choice.interval &&
+        selectedInstrument === choice.signal &&
+        config.timeframes.some((t) => t.id === choice.interval)
+      : periodsValid) &&
     rangeValid &&
     Boolean(
       selectedSymbol &&
@@ -650,9 +747,35 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
 
                     <Select
                       value={selectedStrategy}
-                      onValueChange={(value) =>
-                        edit("selectedStrategy", value, setSelectedStrategy)
-                      }
+                      onValueChange={(value) => {
+                        const target = config.strategies.find(
+                          (s) => s.id === value,
+                        );
+                        if (!target?.selection) {
+                          edit("selectedStrategy", value, setSelectedStrategy);
+                          return;
+                        }
+                        const selectedInstrument = target.signal ?? "";
+                        const selectedTimeframe = target.interval ?? "";
+                        setSelectedStrategy(value);
+                        adjust({});
+                        pin(selectedInstrument);
+                        setSelectedTimeframe(selectedTimeframe);
+                        setRunError(null);
+                        auth?.edit("backtest", {
+                          selectedInstrument,
+                          selectedSymbol,
+                          selectedTimeframe,
+                          selectedStrategy: value,
+                          selectedTimezone,
+                          startValue,
+                          endValue,
+                          initialCapital,
+                          fastPeriod,
+                          slowPeriod,
+                          overrides: "{}",
+                        });
+                      }}
                     >
                       <SelectTrigger aria-label="Strategy" className="w-full">
                         <SelectValue />
@@ -773,59 +896,169 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                     )}
                   </div>
 
-                  <div>
-                    <label
-                      className="mb-2 block text-sm text-slate-400"
-                      htmlFor="fast-period"
-                    >
-                      SMA Fast Period
-                    </label>
-
-                    <input
-                      required
-                      id="fast-period"
-                      aria-label="SMA fast period"
-                      type="number"
-                      min="1"
-                      step="1"
-                      className={inputClassName}
-                      value={fastPeriod}
-                      onChange={(event) =>
-                        edit("fastPeriod", event.target.value, setFastPeriod)
-                      }
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      className="mb-2 block text-sm text-slate-400"
-                      htmlFor="slow-period"
-                    >
-                      SMA Slow Period
-                    </label>
-
-                    <input
-                      required
-                      id="slow-period"
-                      aria-label="SMA slow period"
-                      type="number"
-                      min="1"
-                      step="1"
-                      className={inputClassName}
-                      aria-invalid={Boolean(!periodsValid)}
-                      value={slowPeriod}
-                      onChange={(event) =>
-                        edit("slowPeriod", event.target.value, setSlowPeriod)
-                      }
-                    />
-                    {!periodsValid && (
-                      <p role="alert" className="text-red-400">
-                        Use positive whole periods with fast below slow.
+                  {choice?.selection ? (
+                    <div className="col-span-full">
+                      <p>
+                        {choice.name} · {choice.signal} · {choice.interval}
                       </p>
-                    )}
-                  </div>
+                      {(selectedInstrument !== choice.signal ||
+                        selectedTimeframe !== choice.interval ||
+                        !config.timeframes.some(
+                          (t) => t.id === choice.interval,
+                        )) && (
+                        <p role="alert">
+                          Choose a supported instrument and interval that match
+                          the revision.
+                        </p>
+                      )}
+                      {Object.entries(choice.values ?? {}).map(
+                        ([name, value]) => (
+                          <label className="block" key={name}>
+                            {name} · Source {value}
+                            <input
+                              className={inputClassName}
+                              disabled={!choice.configurable?.includes(name)}
+                              value={overrides[name] ?? value}
+                              onChange={(e) => {
+                                const next = {
+                                  ...overrides,
+                                  [name]: e.target.value,
+                                };
+                                edit("overrides", JSON.stringify(next), (v) =>
+                                  adjust(JSON.parse(v)),
+                                );
+                              }}
+                            />
+                          </label>
+                        ),
+                      )}
+                      <button
+                        onClick={() =>
+                          edit("overrides", "{}", () => adjust({}))
+                        }
+                      >
+                        Reset to source values
+                      </button>
+                    </div>
+                  ) : !config.strategies.length ? (
+                    <Link to="/strategies" className="diagnostic-link">
+                      Create a strategy to run a Backtest
+                    </Link>
+                  ) : config.strategies[0].selection ? (
+                    <p>Choose an exact revision and settings to continue.</p>
+                  ) : (
+                    <>
+                      {" "}
+                      <div>
+                        <label
+                          className="mb-2 block text-sm text-slate-400"
+                          htmlFor="fast-period"
+                        >
+                          SMA Fast Period
+                        </label>
+
+                        <input
+                          required
+                          id="fast-period"
+                          aria-label="SMA fast period"
+                          type="number"
+                          min="1"
+                          step="1"
+                          className={inputClassName}
+                          value={fastPeriod}
+                          onChange={(event) =>
+                            edit(
+                              "fastPeriod",
+                              event.target.value,
+                              setFastPeriod,
+                            )
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label
+                          className="mb-2 block text-sm text-slate-400"
+                          htmlFor="slow-period"
+                        >
+                          SMA Slow Period
+                        </label>
+
+                        <input
+                          required
+                          id="slow-period"
+                          aria-label="SMA slow period"
+                          type="number"
+                          min="1"
+                          step="1"
+                          className={inputClassName}
+                          aria-invalid={Boolean(!periodsValid)}
+                          value={slowPeriod}
+                          onChange={(event) =>
+                            edit(
+                              "slowPeriod",
+                              event.target.value,
+                              setSlowPeriod,
+                            )
+                          }
+                        />
+                        {!periodsValid && (
+                          <p role="alert" className="text-red-400">
+                            Use positive whole periods with fast below slow.
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
 
+                {choice?.selection && (
+                  <section className="mt-4">
+                    <label>
+                      Study{" "}
+                      <select
+                        className="bg-slate-900 p-2"
+                        value={study}
+                        disabled={isRunning}
+                        onChange={(e) => setStudy(e.target.value)}
+                      >
+                        <option value="">
+                          Standalone Backtest · no qualification
+                        </option>
+                        {studies?.studies.map((s) => (
+                          <option
+                            disabled={!studies.ready}
+                            key={s.study_id}
+                            value={s.study_id}
+                          >
+                            {s.display_title} · {s.study_id.slice(-8)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {studies?.ready ? (
+                      <button
+                        type="button"
+                        onClick={newStudy}
+                        disabled={isRunning}
+                      >
+                        Create Study
+                      </button>
+                    ) : (
+                      <p>
+                        Registered research requires verified instrument and
+                        provider bindings.
+                      </p>
+                    )}
+                    {registered && (
+                      <p role="status" className="wrap-anywhere">
+                        Registered trial {registered}.{" "}
+                        <Link to="/strategies">
+                          Check activity and qualification
+                        </Link>
+                      </p>
+                    )}
+                  </section>
+                )}
                 {runError ? (
                   <div
                     className="mt-5 rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-300"
@@ -857,7 +1090,9 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                       const defaults = {
                         selectedSymbol: config.symbols[0]?.symbol ?? "",
                         selectedTimeframe: config.timeframes[0]?.id ?? "",
-                        selectedStrategy: config.strategies[0]?.id ?? "",
+                        selectedStrategy: config.strategies[0]?.selection
+                          ? ""
+                          : (config.strategies[0]?.id ?? ""),
                         selectedTimezone: config.timezones[0] ?? "",
                         initialCapital: "100000",
                         fastPeriod: "20",
@@ -869,6 +1104,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                       pin("");
                       setSelectedTimeframe(defaults.selectedTimeframe);
                       setSelectedStrategy(defaults.selectedStrategy);
+                      adjust({});
                       setSelectedTimezone(defaults.selectedTimezone);
                       setInitialCapital(defaults.initialCapital);
                       setFastPeriod(defaults.fastPeriod);
@@ -967,7 +1203,12 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                   {backtestResult.strategy_params && (
                     <div>
                       Recorded parameters ·{" "}
-                      {Object.entries(backtestResult.strategy_params)
+                      {Object.entries(
+                        (backtestResult.strategy_params.values as Record<
+                          string,
+                          string
+                        >) ?? backtestResult.strategy_params,
+                      )
                         .map(
                           ([name, value]) =>
                             name.replaceAll("_", " ") + " " + String(value),

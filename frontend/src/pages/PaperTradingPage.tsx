@@ -4,7 +4,7 @@ import { useContext } from "react";
 import { SessionContext } from "@/auth/session";
 import { useEffect, useState } from "react";
 
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { logs, System } from "@/diagnostics/system";
 import { ApiRequestError } from "@/api/apiClient";
 import {
@@ -155,6 +155,8 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
 
   const [refreshError, setRefreshError] = useState<string | null>(null);
 
+  const [params] = useSearchParams();
+  const [candidate] = useState(() => params.get("candidate"));
   const [selectedStrategy, setSelectedStrategy] = useState("");
 
   const [selectedInstrument, pin] = useState(saved.selectedInstrument ?? "");
@@ -193,13 +195,19 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
 
         setConfig(configResult);
 
-        setSelectedStrategy(
-          configResult.strategies.some(
-            (item) => item.id === saved.selectedStrategy,
-          )
-            ? saved.selectedStrategy
-            : (configResult.strategies[0]?.id ?? ""),
-        );
+        const requested = candidate ?? saved.selectedStrategy;
+        if (
+          requested &&
+          !configResult.strategies.some((item) => item.id === requested)
+        ) {
+          setSelectedStrategy("");
+          setActionError(
+            "This configuration is unavailable. Check current qualification and select again.",
+          );
+        } else
+          setSelectedStrategy(
+            requested || configResult.strategies[0]?.id || "",
+          );
 
         setSelectedSymbol(
           configResult.symbols.some(
@@ -228,7 +236,7 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [saved, revision]);
+  }, [saved, revision, candidate]);
 
   useEffect(() => {
     let live = true;
@@ -565,6 +573,13 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
                 <p role="alert">Refresh Status before another submission.</p>
               )}
               <div className="mt-6 flex flex-wrap gap-3">
+                {config?.strategies.length === 0 && (
+                  <p>
+                    No verified eligible configuration.{" "}
+                    <Link to="/strategies">Check strategy assessments</Link>. A
+                    current qualified Backtest and WFA PASS are required.
+                  </p>
+                )}
                 <Button onClick={handleStartPaperTrading} disabled={!canStart}>
                   {isStarting ? "Starting..." : "Start Paper Trading"}
                 </Button>

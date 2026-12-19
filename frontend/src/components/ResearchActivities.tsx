@@ -86,13 +86,24 @@ export function ResearchActivities({
   const draft = auth?.forms.wfa;
   const [localQuery, localSearch] = useState("");
   const [localPicks, setPicks] = useState<Record<string, string[]>>({});
-  const query = draft?.values.query ?? localQuery;
-  const picks: Record<string, string[]> = draft
-    ? JSON.parse(draft.values.selections || "{}")
-    : localPicks;
+  const trial = wfa ? params.get("trial") : null;
+  const revision = trial ? params.get("revision") : null;
+  const query = trial ?? draft?.values.query ?? localQuery;
+  const picks: Record<string, string[]> =
+    trial && revision
+      ? { [revision]: [trial] }
+      : draft
+        ? JSON.parse(draft.values.selections || "{}")
+        : localPicks;
   const chosen = Object.values(picks).flat();
   const blocked = !!auth && !draft;
   function change(selections: Record<string, string[]>, filter = query) {
+    if (trial) {
+      const next = new URLSearchParams(params);
+      next.delete("trial");
+      next.delete("revision");
+      setParams(next, { replace: true });
+    }
     if (auth) {
       if (draft)
         auth.edit("wfa", {
@@ -515,7 +526,11 @@ export function ResearchActivities({
           .filter((j) => selection.includes(j.trial))
           .map((j) => j.trial);
         return (
-          <details key={revision} className="my-2 wrap-anywhere">
+          <details
+            open={trial ? true : undefined}
+            key={revision}
+            className="my-2 wrap-anywhere"
+          >
             <summary>
               Study {revision} ·{" "}
               {group.filter((j) => j.state === "SUCCEEDED").length}/

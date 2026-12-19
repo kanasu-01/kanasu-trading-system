@@ -51,6 +51,22 @@ def check_owner(db):
     db.execute("SELECT at,event,account,outcome,reason,total,bucket FROM events LIMIT 1")
     db.execute("SELECT fingerprint,mac_key FROM provider_config LIMIT 1")
     for name, version, payload in db.execute("SELECT * FROM inputs"):
+        if name.startswith("strategy/"):
+            from core.security.workspace import Snapshot
+            from core.strategies.library import Draft, Strategy, key
+            parts = name.split("/")
+            require(version > 0 and name in (key(parts[1]), key(parts[1]) + "/draft"))
+            stored = Snapshot.model_validate_json(payload)
+            if stored.values is not None:
+                if len(parts) == 3:
+                    Draft.model_validate(stored.values)
+                else:
+                    item = Strategy.model_validate(stored.values)
+                    for revision in item.revisions:
+                        revision.definition.resolve()
+                    if item.default:
+                        require(item.default in item.sets and not item.sets[item.default].deleted)
+            continue
         if name.startswith("workspace/"):
             from core.security.workspace import BacktestValues
             from core.security.workspace import Snapshot, ResearchChoices, Startup, Location

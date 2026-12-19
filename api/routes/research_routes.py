@@ -3,7 +3,7 @@ import logging
 
 from typing import Annotated
 from uuid import UUID
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
@@ -120,6 +120,9 @@ async def register_research_revision(
     request: ResearchRevisionRegistrationRequest,
 ):
     try:
+        from core.strategies.saved_strategy import PROCEDURE
+        if request.strategy_procedure_id==PROCEDURE:
+            raise ValueError("Register a saved strategy through Backtesting.")
         definition = UniverseDefinition(
             name=request.universe_definition.name,
             selection_spec=(
@@ -472,8 +475,16 @@ async def get_research_aggregation(
 async def start_research_revision(
     study_revision_id: str,
     request_id: Annotated[UUID | None, Header(alias="X-Request-ID")] = None,
+    http: Request = None,
 ):
     try:
+        if http and getattr(http.app.state,"activities",None):
+            from api.strategy_research import check_trial
+            service=http.app.state.activities
+            def verify_selections():
+                for trial in service.catalog.list_registered_trials_for_revision(study_revision_id):
+                    check_trial(service,trial.trial_id)
+            await run_in_threadpool(verify_selections)
         return await run_in_threadpool(
             start_research_revision_application,
             study_revision_id,

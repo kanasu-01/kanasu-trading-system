@@ -49,7 +49,7 @@ class ExecutionFeedback:
 class ConfirmedExecution:
     """A settled fill. Sequence within the candle is the execution order."""
 
-    event: Literal["BUY", "SELL", "STOP_EXIT"]
+    event: Literal["BUY", "SELL", "STOP_EXIT", "TARGET_EXIT"]
     symbol: str
     timestamp: datetime
     reference_price: float

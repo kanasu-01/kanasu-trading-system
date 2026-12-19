@@ -2,7 +2,8 @@ import logging
 from core.research.activities import Conflict
 from core.logging.events import context
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from api.routes.activities import workers
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
@@ -50,11 +51,14 @@ def _error_response(
     "/config",
     response_model=PaperTradingConfigResponse,
 )
-async def get_paper_trading_config(
-) -> PaperTradingConfigResponse:
-    return PaperTradingConfigResponse.model_validate(
-        paper_trading_config_payload()
-    )
+async def get_paper_trading_config(http: Request = None) -> PaperTradingConfigResponse:
+    payload = paper_trading_config_payload()
+    payload["strategies"] = []
+    if http and getattr(http.app.state, "activities", None):
+        from api.strategy_research import paper_options
+
+        payload["strategies"] = await run_in_threadpool(paper_options, workers(http))
+    return PaperTradingConfigResponse.model_validate(payload)
 
 
 @router.post(
@@ -68,7 +72,55 @@ async def get_paper_trading_config(
 )
 async def start_paper_trading(
     request: PaperTradingStartRequest,
+    http: Request = None,
 ):
+    if http:
+        if context.get():
+            context.set(
+                context.get()
+                | {"strategy": request.strategy_id, "instrument": request.symbol}
+            )
+        from api.strategy_research import start_paper
+
+        try:
+            key = http.headers.get("X-Request-ID")
+            if not key or not request.strategy_id.startswith("sha256:"):
+                raise Conflict("Select a qualified saved strategy before starting.")
+            history = await run_in_threadpool(
+                start_paper,
+                workers(http),
+                request.strategy_id,
+                key,
+                request.symbol,
+                request.instrument_id,
+            )
+            status = await run_in_threadpool(paper_trading_application.status)
+            if not status.snapshot or not any(
+                s.session_id == status.snapshot.session_id for s in history.sessions
+            ):
+                raise Conflict(
+                    "Check the registered Paper session history before retrying."
+                )
+            return PaperTradingStartResponse.model_validate(
+                status.snapshot.model_dump()
+            )
+        except Conflict as exc:
+            return _error_response(
+                status_code=409, code="paper_unavailable", message=str(exc)
+            )
+        except RuntimeError:
+            logger.exception("Paper trading API start failed")
+            return _error_response(
+                status_code=500,
+                code="paper_start_failed",
+                message="Paper trading start failed. Check qualification, account recovery and current status.",
+            )
+        except (LookupError, ValueError, OSError):
+            return _error_response(
+                status_code=409,
+                code="paper_unavailable",
+                message="Check qualification, market readiness, funds and account recovery before starting.",
+            )
     if context.get():
         context.set(context.get() | dict(strategy=request.strategy_id, instrument=request.symbol))
     try:

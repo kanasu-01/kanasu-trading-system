@@ -22,6 +22,9 @@ from core.research.sqlite_research_catalog_store import SQLiteResearchCatalogSto
 from core.research.sqlite_research_evidence_store import SQLiteResearchEvidenceStore
 from core.research.wfa_activities import WfaActivities
 from core.runtime.activity import Cancelled, observer
+from core.security.store import security_store
+from core.strategies.library import Selection
+from core.strategies.saved_strategy import SavedStrategy
 
 
 def timestamp():
@@ -51,9 +54,19 @@ def transient(error):
     return False
 
 
+def check_bindings(payload):
+    from core.strategies.library import Binding
+    for item in payload["selected"]:
+        if "binding" in item:
+            frozen=Binding.model_validate(item["binding"])
+            with security_store().transaction() as (db,_):
+                if frozen.selection.bind(db)!=frozen:
+                    raise Conflict("Select the original saved configuration.")
+
 class ActivityService:
     def __init__(self, config, binding=None, handlers=None):
         self.config = config
+        self.binding = binding
         self.catalog = SQLiteResearchCatalogStore(config.research_database_path)
         self.store = Activities(self.catalog)
         self.market = MarketStore(self.store)
@@ -89,7 +102,17 @@ class ActivityService:
             software=identity.repository_revision,
             clean=identity.worktree_clean,
         )
-        row = self.store.submit(key, "Backtest", payload, archive=self.history.archive)
+        if isinstance(request.strategy_params, Selection):
+            with security_store().transaction() as (db, _):
+                binding = request.strategy_params.bind(db)
+                try:
+                    SavedStrategy(binding, payload["market"])
+                except ValueError as exc:
+                    raise Conflict(str(exc)) from exc
+                payload["binding"] = binding.model_dump(mode="json")
+                row = self.store.submit(key, "Backtest", payload, archive=self.history.archive)
+        else:
+            row = self.store.submit(key, "Backtest", payload, archive=self.history.archive)
         self.wake.set()
         return row
 
@@ -107,9 +130,12 @@ class ActivityService:
             return dict(existing)
         if not self.wfa:
             raise Conflict("Configure historical instrument and provider bindings before WFA.")
-        row = self.store.submit(
-            key, "WFA", self.wfa.plan(revision, trials), archive=self.history.archive
-        )
+        try:
+            payload=self.wfa.plan(revision,trials)
+        except RuntimeError as exc:
+            raise Conflict("Check active qualification policy and current evidence.") from exc
+        check_bindings(payload)
+        row = self.store.submit(key,"WFA",payload,archive=self.history.archive)
         self.wake.set()
         return row
 
@@ -124,6 +150,7 @@ class ActivityService:
         if row["kind"] == "WFA":
             if not self.wfa:
                 raise Conflict("Check registered research bindings before resuming.")
+            check_bindings(payload)
             self.wfa.validate(payload)
             self.wfa.results(row, verify=True)
         elif self._evidence(row):
@@ -134,9 +161,22 @@ class ActivityService:
                 BacktestRunRequest.model_validate(payload["request"]),
                 payload.get("market"),
             )
-        attempt = self.store.submit(
-            request_id, row["kind"], payload, previous=key, archive=self.history.archive
-        )
+        if "binding" in payload:
+            check_bindings({"selected":[payload]})
+
+        def submit_attempt():
+            return self.store.submit(
+                request_id, row["kind"], payload, previous=key, archive=self.history.archive
+            )
+
+        if "binding" in payload:
+            with security_store().transaction() as (db, _):
+                selection = Selection.model_validate(payload["request"]["strategy_params"])
+                if selection.bind(db).model_dump(mode="json") != payload["binding"]:
+                    raise Conflict("Original settings are no longer selectable.")
+                attempt = submit_attempt()
+        else:
+            attempt = submit_attempt()
         self.wake.set()
         return attempt
 
@@ -163,7 +203,9 @@ class ActivityService:
                 or evidence.dataset_context.timeframe != request.timeframe
                 or evidence.requested_range.start != request.start
                 or evidence.requested_range.end != request.end
-                or manifest["strategy_params"] != request.strategy_params.model_dump()
+                or manifest["strategy_params"] != configuration(row).get(
+                    "binding", request.strategy_params.model_dump()
+                )
                 or manifest["effective_risk_per_trade_pct"] != configuration(row)["risk"]
                 or evidence.dataset_context.timezone != request.timezone
                 or manifest["initial_capital"] != request.initial_capital
@@ -289,7 +331,8 @@ class ActivityService:
                     self.market,
                 )
                 backtests.execute_backtest_request(
-                    request, app_config=config, attempt_id=key, historical_source=source
+                    request, app_config=config, attempt_id=key, historical_source=source,
+                    **({"binding": payload["binding"]} if "binding" in payload else {}),
                 )
             self.reconcile(row)
         except Cancelled:

@@ -808,7 +808,9 @@ def test_git_compatibility_allows_research_only_change_and_rejects_core_change()
 
 
 
-def _real_registered_fixture(tmp_path, candle_count=479):
+def _real_registered_fixture(tmp_path, candle_count=479, *, procedure="sma-crossover-v1", variant=None,zone="UTC",provider="provider-x"):
+    variant = variant or {"fast_period": 10, "slow_period": 30}
+
     database_path = tmp_path / "research.sqlite3"
     artifact_store = ContentAddressedResearchArtifactStore(
         tmp_path / "artifacts"
@@ -855,16 +857,16 @@ def _real_registered_fixture(tmp_path, candle_count=479):
     ).register_study_revision(
         study_id="study-1",
         research_intent="fixed SMA validation",
-        strategy_procedure_id="sma-crossover-v1",
+        strategy_procedure_id=procedure,
         timeframe="15m",
         research_range=requested_range,
-        timezone="UTC",
+        timezone=zone,
         initial_capital=100000.0,
         risk_economic_configuration=(
             effective_backtest_financial_configuration(runtime_context)
         ),
         parameter_variants=(
-            {"fast_period": 10, "slow_period": 30},
+            variant,
         ),
         universe_definition=definition,
         universe_snapshots=(snapshot,),
@@ -876,22 +878,22 @@ def _real_registered_fixture(tmp_path, candle_count=479):
     )
     trial = registration.trials[0]
 
-    context = DatasetContext("AAA", "15m", "UTC")
+    context = DatasetContext("AAA", "15m", zone)
     config = BacktestConfig(
         symbol="AAA",
         timeframe="15m",
-        strategy_name="sma_crossover",
+        strategy_name="sma_crossover" if procedure=="sma-crossover-v1" else procedure,
         start=trial.membership_episode_start,
         end=trial.membership_episode_end,
         initial_capital=100000.0,
         enable_replay=False,
         enable_visualization=False,
         enable_exports=False,
-        strategy_params={"fast_period": 10, "slow_period": 30},
-        timezone="UTC",
+        strategy_params=variant,
+        timezone=zone,
     )
     strategy = create_registered_research_strategy(
-        "sma-crossover-v1",
+        procedure,
         config,
     )
     dataset_fp = dataset_fingerprint(
@@ -927,7 +929,7 @@ def _real_registered_fixture(tmp_path, candle_count=479):
         instrument_id="instrument-1",
         requested_range=requested_range,
         timeframe="15m",
-        timezone="UTC",
+        timezone=zone,
         price_adjustment_basis=PriceAdjustmentBasis.RAW,
         candles=candles,
     )
@@ -938,7 +940,7 @@ def _real_registered_fixture(tmp_path, candle_count=479):
             instrument_id="instrument-1",
             requested_range=requested_range,
             timeframe="15m",
-            timezone="UTC",
+            timezone=zone,
             price_adjustment_basis=PriceAdjustmentBasis.RAW,
             source="fixture",
             coverage=(requested_range,),
@@ -956,7 +958,7 @@ def _real_registered_fixture(tmp_path, candle_count=479):
 
     historical_result = BacktestEngine(
         strategy=create_registered_research_strategy(
-            "sma-crossover-v1",
+            procedure,
             config,
         ),
         initial_capital=config.initial_capital,
@@ -1052,9 +1054,9 @@ def _real_registered_fixture(tmp_path, candle_count=479):
         config=config,
         runtime_context=runtime_context,
         dataset_context=context,
-        provider="provider-x",
+        provider=provider,
         price_adjustment_basis=PriceAdjustmentBasis.RAW,
-        strategy_procedure_id="sma-crossover-v1",
+        strategy_procedure_id=procedure,
         risk_economic_configuration=(
             effective_backtest_financial_configuration(runtime_context)
         ),

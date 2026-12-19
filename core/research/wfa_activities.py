@@ -8,6 +8,7 @@ from core.research.activities import Conflict, configuration, decision_id
 from core.research.candidate_wfa_service import CandidateWfaOperationalError
 from core.research.models.wfa_qualification import WfaEvidenceValidity
 from core.runtime.activity import progress
+from core.strategies.saved_strategy import SavedStrategy
 
 
 class WfaActivities:
@@ -43,6 +44,7 @@ class WfaActivities:
                     strategy=plan.strategy_procedure_id,
                     instrument=plan.instrument_id,
                     provider=inputs.provider,
+                    **({"binding":inputs.strategy.binding.model_dump(mode="json")} if isinstance(getattr(inputs,"strategy",None),SavedStrategy) else {}),
                     symbol=inputs.config.symbol,
                     **({"market": inputs.market} if getattr(inputs, "market", None) else {}),
                 )

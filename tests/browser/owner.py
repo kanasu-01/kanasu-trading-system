@@ -23,6 +23,81 @@ ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "frontend/dist"
 
 
+def strategy_journey(page, url, width):
+    page.goto(url + "/strategies")
+
+    def button(label):
+        return page.get_by_role("button", name=label, exact=True)
+
+    def section(n):
+        page.get_by_role("navigation", name="Strategy sections").get_by_role(
+            "button"
+        ).nth(n - 1).click()
+
+    def field(label):
+        if label in (
+            "Style",
+            "Candle interval",
+            "Direction",
+            "Sizing method",
+            "Basis",
+            "Value",
+            "Anchor",
+        ):
+            return page.get_by_role("combobox", name=label, exact=True)
+        return page.get_by_label(label, exact=True)
+
+    button("Create Strategy").press("Enter")
+    title = f"Morning {width}"
+    field("Strategy name").fill(title)
+    field("Style").select_option("Intraday")
+    expect(page.locator(".strategies [role=status]")).to_contain_text("Draft saved")
+    page.reload()
+    expect(field("Strategy name")).to_have_value(title)
+    section(2)
+    field("Signal instrument").fill("NSE-EQ-RELIANCE")
+    button("Use same instrument").click()
+    field("Candle interval").select_option("15m")
+    field("Direction").select_option("Long")
+    section(3)
+    for name, comparison in (("Entry", ">"), ("Exit", "<")):
+        rule = page.get_by_role("group", name=name, exact=True)
+        rule.get_by_label("Comparison or group").select_option(comparison)
+        rule.get_by_role("combobox", name="Value", exact=True).first.select_option(
+            "close"
+        )
+        rule.get_by_role("combobox", name="Value", exact=True).last.select_option(
+            "number"
+        )
+        rule.get_by_label("Number", exact=True).fill("99")
+    section(4)
+    button("Add size").click()
+    field("Sizing method").select_option("Quantity")
+    field("Amount").fill("1")
+    section(5)
+    button("Add protection").click()
+    field("Basis").first.select_option("Points")
+    field("Value").select_option("number")
+    field("Number").fill("5")
+    section(6)
+    button("Add schedule").click()
+    button("Add window").click()
+    field("Anchor").nth(2).select_option("Before close")
+    field("Anchor").nth(3).select_option("Before close")
+    for i, minutes in enumerate(("5", "35", "30", "15")):
+        field("Minutes").nth(i).fill(minutes)
+    button("Validate").click()
+    expect(button("Save Strategy")).to_be_enabled(timeout=10000)
+    button("Save Strategy").click()
+    card = page.get_by_role("article").filter(has_text=title)
+    expect(card).to_contain_text("Revision 1")
+    card.get_by_text("Compare revisions").click()
+    expect(card).to_contain_text("Long entry")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    card.get_by_text("Open Backtesting with revision 1").click()
+    expect(field("Strategy")).to_contain_text(title)
+
+
 def run(tmp):
     os.chdir(tmp)
     os.environ.update(
@@ -71,6 +146,7 @@ def run(tmp):
                 "/",
                 "/account",
                 "/market",
+                "/strategies",
                 "/paper",
                 "/portfolio",
                 "/backtest",
@@ -208,7 +284,7 @@ def run(tmp):
                 if mobile:
                     page.get_by_role("button", name="Open menu").tap()
                 expect(nav).to_be_visible()
-                expect(nav.get_by_role("link")).to_have_count(6)
+                expect(nav.get_by_role("link")).to_have_count(7)
                 nav.get_by_role("button", name="Compact menu").press("Enter")
                 expect(nav).to_have_attribute("data-mode", "compact")
                 nav.get_by_role("link", name="Walk-Forward Analysis").focus()
@@ -249,6 +325,7 @@ def run(tmp):
                 page.get_by_label("Theme").select_option("dark")
                 page.goto(url + "/backtest")
                 login(page, password)
+                strategy_journey(page,url,width)
                 page.goto(url + "/market")
                 page.get_by_text("Automatic Collection",exact=True).click()
                 page.get_by_label("First collection date").fill("2026-01-05")
@@ -495,6 +572,8 @@ def run(tmp):
                 assert not errors, errors
                 began.clear()
                 release.clear()
+                page.get_by_role("combobox", name="Strategy", exact=True).click()
+                page.get_by_role("option", name=f"Morning {width}").click()
                 page.get_by_label("Timeframe").click()
                 page.get_by_role("option",name="15 Minutes").click()
                 page.get_by_label("Backtest start").fill("2026-01-05T09:15")
@@ -547,6 +626,8 @@ def run(tmp):
                 expect(page.get_by_text("Replay this Backtest")).to_be_visible()
                 began.clear()
                 release.clear()
+                page.get_by_role("combobox", name="Strategy", exact=True).click()
+                page.get_by_role("option", name=f"Morning {width}").click()
                 page.get_by_label("Timeframe").click()
                 page.get_by_role("option",name="15 Minutes").click()
                 page.get_by_label("Backtest start").fill("2026-01-05T09:15")

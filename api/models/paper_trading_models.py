@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from pydantic import (
@@ -71,6 +72,8 @@ class PaperTradingStartRequest(
         cls,
         value: str,
     ) -> str:
+        if re.fullmatch(r"sha256:[a-f0-9]{64}",value):
+            return value
         return _supported_value(
             value,
             supported=SUPPORTED_STRATEGIES,

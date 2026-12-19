@@ -43,6 +43,11 @@ from core.research.successor_historical_retrieval import (
 )
 from core.runtime.dataset_context import DatasetContext
 from core.runtime.runtime_context import RuntimeContext
+from core.strategies.saved_strategy import (
+    PROCEDURE,
+    SavedStrategy,
+    registered_parameters,
+)
 from core.strategies.strategy_factory import create_registered_research_strategy
 
 
@@ -208,7 +213,7 @@ def historical_binding(config):
         run = BacktestConfig(
             symbol=symbol,
             timeframe=plan.timeframe,
-            strategy_name="sma_crossover",
+            strategy_name=PROCEDURE if plan.strategy_procedure_id == PROCEDURE else "sma_crossover",
             start=plan.trial_range.start,
             end=plan.trial_range.end,
             initial_capital=plan.initial_capital,
@@ -218,9 +223,12 @@ def historical_binding(config):
             enable_visualization=False,
             enable_exports=False,
         )
+        strategy=create_registered_research_strategy(plan.strategy_procedure_id, run)
+        if isinstance(strategy,SavedStrategy) and registered_parameters(strategy.binding,market)!=run.strategy_params:
+            raise Conflict("Saved strategy calendar, listing or interval changed.")
         return ClaimedTrialExecutionInputs(
             market=market,
-            strategy=create_registered_research_strategy(plan.strategy_procedure_id, run),
+            strategy=strategy,
             config=run,
             runtime_context=runtime,
             dataset_context=DatasetContext(symbol, plan.timeframe, plan.timezone),

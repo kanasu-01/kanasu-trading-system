@@ -8,6 +8,7 @@ from core.market_data.live_market_update import LiveMarketUpdate
 from core.runtime.dataset_context import DatasetContext
 from core.runtime.runtime_context import RuntimeContext
 from core.strategies.base_strategy import BaseStrategy
+from core.strategies.saved_strategy import SavedStrategy
 from core.strategies.strategy_runner import StrategyRunner
 
 
@@ -30,6 +31,9 @@ class PaperCandleProcessor:
         session_id: str,
         history_bars: list[Candle] | None = None,
     ) -> None:
+        self.session_id = session_id
+        self.initial_capital = initial_capital
+        self.fills = []
         self.strategy = strategy
         self.runtime_context = runtime_context
         self.dataset_context = dataset_context
@@ -86,6 +90,8 @@ class PaperCandleProcessor:
             price=candle.close,
         )
 
+        if isinstance(self.strategy, SavedStrategy):
+            self.fills.extend(self.execution_engine.executions)
         self._record_strategy_decision(candle)
 
     def on_live_completed_candle(
@@ -119,6 +125,8 @@ class PaperCandleProcessor:
             )
 
         self._pending_intent = None
+        if isinstance(self.strategy, SavedStrategy):
+            self.strategy.pending = None
         self._live_reconciliation_start = (
             self.series[-1].timestamp
             + self._live_interval()
@@ -176,7 +184,13 @@ class PaperCandleProcessor:
         self._pending_intent = None
 
         for candle in recovered:
-            self.strategy_runner.on_new_candle(candle)
+            if isinstance(self.strategy, SavedStrategy):
+                # Preserve actual position, counters and protective levels.
+                # Recovered prices may supply history but never trigger orders.
+                self.series.append(candle)
+                self.strategy.armed = False
+            else:
+                self.strategy_runner.on_new_candle(candle)
 
         self._pending_intent = None
 
@@ -233,6 +247,8 @@ class PaperCandleProcessor:
             feedback_events
         )
 
+        if isinstance(self.strategy, SavedStrategy):
+            self.fills.extend(self.execution_engine.executions)
         if consume_pending_intent:
             self._pending_intent = None
 
@@ -240,6 +256,9 @@ class PaperCandleProcessor:
             symbol=self.dataset_context.symbol,
             price=update.price,
         )
+
+        if isinstance(self.strategy, SavedStrategy):
+            self.strategy.settle_paper(self.session_id,self.execution_engine.executions,update.timestamp,update.price,self.execution_engine.portfolio_manager.snapshot())
 
     def observe_live_reconciliation_update(
         self,
@@ -348,6 +367,13 @@ class PaperCandleProcessor:
         self,
         candle: Candle,
     ) -> None:
+        if isinstance(self.strategy, SavedStrategy):
+            portfolio = self.execution_engine.portfolio_manager
+            self.strategy.prepare_observation(
+                candle.timestamp, portfolio.snapshot(), self.initial_capital, self.fills,
+                portfolio.position_book.get_position(self.dataset_context.symbol),
+            )
+            self.fills.clear()
         signal = self.strategy_runner.on_new_candle(candle)
 
         self._pending_intent = (

@@ -10,6 +10,7 @@ from core.entities.candle import Candle
 from core.market_data.live_market_update import LiveMarketUpdate
 from core.entities.trade import Trade
 from core.strategies.signal import SignalType
+from core.strategies.saved_strategy import SavedStrategy
 
 from core.journal.trade_journal import TradeJournal
 
@@ -251,6 +252,21 @@ class TradeExecutionEngine:
             entry_price = reference_price
 
         self._require_finite(entry_price, "actual entry fill")
+        requested = None
+        fixed = False
+        if isinstance(self.strategy, SavedStrategy):
+            try:
+                if self.runtime_context.execution_config.slippage_enabled:
+                    entry_price = self.strategy.slipped_buy(candle.timestamp,entry_price)
+                stop_price, requested, fixed = self.strategy.price_entry(
+                    candle.timestamp, entry_price, self.portfolio_manager.snapshot(), self._charges
+                )
+            except (ArithmeticError, ValueError) as error:
+                self.strategy.last_rejection = str(error)
+                return self._entry_rejected(
+                    symbol=symbol, timestamp=candle.timestamp,
+                    reason=ExecutionRejectionReason.INVALID_ENTRY,
+                )
         if (
             stop_price is None
             or not isfinite(stop_price)
@@ -287,6 +303,8 @@ class TradeExecutionEngine:
                 entry_price=entry_price,
                 stop_price=stop_price,
             )
+        if requested is not None and qty is not None:
+            qty = None if fixed and requested > qty else min(qty, requested)
         if qty is None:
             self.logger.info("TRADE REJECTED | Invalid quantity")
             return self._entry_rejected(
@@ -300,7 +318,7 @@ class TradeExecutionEngine:
             entry_price=entry_price,
             available_cash=portfolio_state.cash,
         )
-        if affordable is None:
+        if affordable is None or (fixed and affordable[0] != requested):
             self.logger.info("TRADE REJECTED | Insufficient cash")
             return self._entry_rejected(
                 symbol=symbol,
@@ -408,6 +426,13 @@ class TradeExecutionEngine:
             quantity=exit_quantity,
         )
 
+    def _target_exit(self, symbol, candle, price):
+        return self._exit_long(
+            symbol=symbol, candle=candle, reference_price=price,
+            exit_reason="TAKE_PROFIT", event_type=ExecutionFeedbackType.STRATEGY_EXIT,
+            diagnostic_event="TARGET_EXIT", observe_equity_risk=True,
+        )
+
     def process_backtest_candle(
         self,
         *,
@@ -439,7 +464,10 @@ class TradeExecutionEngine:
                 f"for {symbol}"
             )
 
+        target = self.strategy.target if isinstance(self.strategy, SavedStrategy) else None
         if open_position is not None:
+            if target is not None and candle.open >= target:
+                return (self._target_exit(symbol, candle, candle.open),)
             if candle.open <= open_position.stop_price:
                 return (
                     self._exit_long(
@@ -465,6 +493,8 @@ class TradeExecutionEngine:
                     ),
                 )
             if candle.low <= open_position.stop_price:
+                if target is not None and candle.high >= target:
+                    self.strategy.uncertain = True
                 return (
                     self._exit_long(
                         symbol=symbol,
@@ -476,12 +506,16 @@ class TradeExecutionEngine:
                         observe_equity_risk=True,
                     ),
                 )
+            if target is not None and candle.high >= target:
+                return (self._target_exit(symbol, candle, target),)
             return ()
 
         if pending_signal != SignalType.BUY:
             return ()
 
-        if decision_close is None:
+        if isinstance(self.strategy, SavedStrategy):
+            stop_price = None  # Resolved against the actual simulated fill.
+        elif decision_close is None:
             stop_price = None
         elif rejection_midpoint is not None:
             stop_price = (
@@ -512,6 +546,8 @@ class TradeExecutionEngine:
         if accepted_position is None:
             raise RuntimeError("Accepted entry did not create authoritative position")
         if candle.low <= accepted_position.stop_price:
+            if isinstance(self.strategy, SavedStrategy) and self.strategy.target is not None and candle.high >= self.strategy.target:
+                self.strategy.uncertain = True
             protective_feedback = self._exit_long(
                 symbol=symbol,
                 candle=candle,
@@ -522,6 +558,10 @@ class TradeExecutionEngine:
                 observe_equity_risk=True,
             )
             return entry_feedback + (protective_feedback,)
+        if isinstance(self.strategy, SavedStrategy):
+            target = self.strategy.target
+            if target is not None and candle.high >= target:
+                return entry_feedback + (self._target_exit(symbol, candle, target),)
         return entry_feedback
 
     def process_live_market_update(
@@ -586,6 +626,8 @@ class TradeExecutionEngine:
         # A position that existed before this observation may be protected
         # using this newly observed market information.
         if open_position is not None:
+            if isinstance(self.strategy, SavedStrategy) and self.strategy.target is not None and update.price >= self.strategy.target:
+                return (self._target_exit(symbol, observed, update.price),)
             if update.price <= open_position.stop_price:
                 return (
                     self._exit_long(

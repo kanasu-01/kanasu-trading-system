@@ -175,6 +175,20 @@ class PaperFinancialStore:
     def append(self, change: PaperChange):
         return self._access(change.account, change)
 
+    def current(self):
+        """Recover the existing shared period without creating or resetting funds."""
+        try:
+            with lease():
+                SecurityStore._private(self.path)
+                with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+                    db.execute("PRAGMA trusted_schema=OFF")
+                    db.execute("BEGIN")
+                    history = _Log.read(db).current.history()
+                    require(history.account.owner_id == self.owner_id, "Wrong owner")
+                    return history
+        except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError, KeyError) as error:
+            raise ValueError("Verify the existing shared Paper account before starting.") from error
+
     def recover(self, account):
         return self._access(account, None)
 
@@ -231,7 +245,7 @@ class PaperFinancialStore:
                         # prove ownership and quantity for a full exit.
                         if not (change.kind == "RELEASE" or
                                 (change.kind == "FILL" and change.fill
-                                 and change.fill.event in ("SELL", "STOP_EXIT"))):
+                                 and change.fill.event in ("SELL", "STOP_EXIT", "TARGET_EXIT"))):
                             raise UnreconciledAccount(account)
                     effects = log.apply(change, raw)
                     n = len(log.requests)

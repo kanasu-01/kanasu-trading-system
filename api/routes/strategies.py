@@ -1,0 +1,354 @@
+"""Authenticated library and review. Starting an activity belongs to its workspace."""
+
+from datetime import datetime
+from uuid import UUID
+
+from fastapi import APIRouter, Request
+from pydantic import ValidationError
+
+from api.models.backtest_models import BacktestRunRequest
+from api.routes.activities import Identity, workers
+from api.routes.charts import Query
+from api.routes.charts import history as chart_history
+from api.routes.drafts import Update
+from api.strategy_research import assess, links, submit_registered
+from core.market_data.reference import IST
+from core.research.activities import ACTIVE, Conflict, configuration
+from core.security.store import security_store
+from core.security.workspace import read
+from core.strategies.conditions import Evaluation
+from core.strategies.library import (
+    Action,
+    Draft,
+    finalize,
+    identities,
+    key,
+    load,
+    manage,
+    save_draft,
+)
+
+router = APIRouter(prefix="/api")
+
+
+def view(db, identity):
+    current, item = load(db, identity)
+    version, snapshot = read(db, key(identity) + "/draft")
+    has = snapshot and snapshot.values is not None
+    return {
+        "current": current,
+        "revision": len(item.revisions) if item else 0,
+        "version": version,
+        "base": snapshot.base if has else current,
+        "saved": snapshot.saved if has else None,
+        "values": snapshot.values if has else item.editable() if item else Draft(),
+    }
+
+
+@router.get("/workspace/strategy/{identity}")
+def draft(identity: UUID):
+    with security_store().transaction() as (db, _):
+        return view(db, identity)
+
+
+@router.put("/workspace/strategy/{identity}")
+def save(identity: UUID, body: Update[Draft | None]):
+    with security_store().transaction() as (db, now):
+        save_draft(
+            db, identity, body.version, body.base, body.request, now, body.values
+        )
+        return view(db, identity)
+
+
+def issues(error):
+    if isinstance(error, ValidationError):
+        return [
+            {"field": ".".join(map(str, e["loc"])), "message": e["msg"]}
+            for e in error.errors(include_input=False, include_context=False)[:30]
+        ]
+    return [{"field": "", "message": str(error)}]
+
+
+@router.post("/strategies/inspect")
+def inspect_conditions(request: Request, body: Draft, query: Query, at: int):
+    service = workers(request)
+    try:
+        rules, _ = body.resolve()
+        book, _ = service.market.current()
+        rules.check_roles(book)
+        if (
+            query.live
+            or query.result
+            or query.instrument != rules.signal
+            or query.interval != rules.interval
+        ):
+            raise Conflict(
+                "Select the strategy signal, historical data and matching interval."
+            )
+        rows, _, _ = chart_history(
+            service, book, query, datetime.now(IST), prepare=True
+        )
+        rows = [row for row in rows if row["start"].timestamp() <= at]
+        if (
+            not rows
+            or rows[-1]["start"].timestamp() != at
+            or rows[-1]["state"] != "Complete"
+        ):
+            raise Conflict("Select an available completed historical candle.")
+        return rules.inspect(Evaluation(rows))
+    except Conflict:
+        raise
+    except (ValueError, OverflowError) as exc:
+        raise Conflict(
+            "Check the strategy, session and historical observations."
+        ) from exc
+
+
+@router.post("/strategies/review")
+def review(request: Request, body: Draft):
+    try:
+        rules, values = body.resolve()
+        rules.check_roles(workers(request).market.current()[0])
+        return dict(
+            **rules.review(), values=values, alternatives=body.alternatives(), issues=[]
+        )
+    except ValueError as exc:
+        return {"issues": issues(exc)}
+
+
+@router.post("/strategies/{identity}/save")
+def publish(request: Request, identity: UUID, body: Update[None]):
+    try:
+        with security_store().transaction() as (db, now):
+            finalize(
+                db,
+                identity,
+                body.version,
+                body.base,
+                body.request,
+                now,
+                lambda r: r.check_roles(workers(request).market.current()[0]),
+            )
+            return view(db, identity)
+    except Conflict:
+        raise
+    except ValueError as exc:
+        raise Conflict(issues(exc)[0]["message"]) from exc
+
+
+def attempts(request, identity):
+    with workers(request).store.connection() as db:
+        for row in db.execute(
+            "SELECT * FROM activity_attempts WHERE owner=1 ORDER BY created DESC"
+        ):
+            payload = configuration(row)
+            if payload.get("request", {}).get("strategy_id") == str(identity):
+                yield row, payload
+
+
+def references(request, identity):
+    states = [r["state"] for r, _ in attempts(request, identity)]
+    service = workers(request)
+    from core.portfolio.paper_records import PaperFinancialStore
+
+    ledger = PaperFinancialStore(service.config.research_database_path, owner_id=1)
+    retained = False
+    if ledger.path.exists():
+        try:
+            account = ledger.current()
+        except (ValueError, OSError):
+            return True, True
+        retained = any(
+            e.allocation and e.allocation.strategy == str(identity)
+            for e in account.entries
+        )
+        released = {e.linked_entry for e in account.entries if e.linked_entry}
+        if (
+            any(h.allocation.strategy == str(identity) for h in account.holdings)
+            or any(
+                e.kind == "RESERVE"
+                and e.entry_id not in released
+                and e.allocation.strategy == str(identity)
+                for e in account.entries
+            )
+            or retained
+            and account.discrepancy
+        ):
+            return True, True
+    if not service.wfa:
+        from api.strategy_research import plans
+
+        if any(
+            binding.selection.identity == identity for _, _, binding in plans(service)
+        ):
+            # Losing a provider binding does not release a retained trial.
+            return True, True
+        records = []
+    else:
+        records = list(links(service, identity))
+    return any(state in (*ACTIVE, "restricted") for state in states) or any(
+        r["active"] for r in records
+    ), bool(states or records or retained)
+
+
+@router.post("/strategies/{identity}/manage")
+def action(request: Request, identity: UUID, body: Update[Action]):
+    try:
+        with security_store().transaction() as (db, now):
+            target = manage(
+                db,
+                identity,
+                body.version,
+                body.request,
+                now,
+                body.values,
+                lambda i: references(request, i),
+            )
+            return {"id": target}
+    except Conflict:
+        raise
+    except ValueError as exc:
+        raise Conflict(issues(exc)[0]["message"]) from exc
+
+
+@router.get("/strategies")
+def library(request: Request):
+    result = []
+    try:
+        book, _ = workers(request).market.current()
+        listings = {i.id: i for i in book.listings} if book else {}
+    except (ValueError, RuntimeError, OSError):
+        listings = {}
+    with security_store().transaction() as (db, _):
+        for identity in identities(db):
+            version, saved = read(db, key(identity))
+            _, draft = read(db, key(identity) + "/draft")
+            has = draft and draft.values is not None
+            if not has and not (saved and saved.values):
+                continue
+            _, item = load(db, identity)
+            incompatible = []
+            if item:
+                for ident, record in item.sets.items():
+                    if not record.deleted:
+                        try:
+                            item.editable().resolve(record.versions[-1])
+                        except ValueError:
+                            incompatible.append(ident)
+            listing = (
+                listings.get(item.at(len(item.revisions)).rules.get("signal"))
+                if item
+                else None
+            )
+            result.append(
+                {
+                    "id": identity,
+                    "exchange": listing.exchange if listing else None,
+                    "instrumentType": listing.kind if listing else None,
+                    "version": version,
+                    "record": item,
+                    "incompatible": incompatible,
+                    "draft": draft.values.get("name", "") if has else None,
+                    "changed": max(
+                        draft.saved if has else 0, saved.saved if saved else 0
+                    ),
+                }
+            )
+    return sorted(result, key=lambda x: (-x["changed"], str(x["id"])))
+
+
+@router.get("/strategies/{identity}/history")
+def history(request: Request, identity: UUID):
+    from api.backtest_application import get_saved_backtest
+
+    with security_store().transaction() as (db, _):
+        if not load(db, identity)[1]:
+            raise Conflict("Strategy unavailable.")
+    result = []
+    for row, payload in attempts(request, identity):
+        item = {
+            k: row[k]
+            for k in (
+                "id",
+                "activity",
+                "kind",
+                "state",
+                "reason",
+                "created",
+                "updated",
+                "evidence",
+            )
+        }
+        item.update(
+            inputs=payload["request"],
+            values=payload["binding"]["values"],
+            market=payload["market"]["version"],
+            software=payload["software"],
+        )
+        if row["state"] == "completed" and row["evidence"]:
+            try:
+                saved = get_saved_backtest(row["evidence"])
+                if (
+                    saved.strategy_id != str(identity)
+                    or saved.strategy_params != payload["binding"]
+                ):
+                    raise Conflict("Mismatched strategy evidence.")
+                item["summary"] = saved.summary
+            except (ValueError, RuntimeError, OSError):
+                item["reason"] = "Evidence could not be verified."
+        result.append(item)
+    return result
+
+
+@router.get("/strategies/studies")
+def studies(request: Request):
+    service = workers(request)
+    with service.store.connection() as db:
+        return {
+            "ready": bool(service.wfa),
+            "studies": [
+                dict(r)
+                for r in db.execute(
+                    "SELECT study_id,display_title FROM studies WHERE archived=0 ORDER BY display_title"
+                )
+            ],
+        }
+
+
+@router.post("/strategies/studies/{study}/run", status_code=202)
+def register(
+    request: Request, study: str, body: BacktestRunRequest, request_id: Identity
+):
+    try:
+        return submit_registered(workers(request), str(request_id), study, body)
+    except Conflict:
+        raise
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise Conflict(
+            "Verify the saved configuration, Study, market and research bindings."
+        ) from exc
+
+
+@router.get("/strategies/{identity}/research")
+def research(request: Request, identity: UUID):
+    with security_store().transaction() as (db, _):
+        if not load(db, identity)[1]:
+            raise Conflict("Strategy unavailable.")
+    service = workers(request)
+    if not service.wfa:
+        raise Conflict(
+            "Registered research bindings unavailable. Qualification unknown."
+        )
+    return list(links(service, identity))
+
+
+@router.post("/strategies/assess/{trial}")
+def assess_trial(request: Request, trial: str):
+    try:
+        return assess(workers(request), trial)
+    except Conflict:
+        raise
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise Conflict(
+            "Qualification unavailable. Verify the policy and original evidence."
+        ) from exc

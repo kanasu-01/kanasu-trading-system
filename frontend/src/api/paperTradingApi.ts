@@ -26,6 +26,7 @@ export async function startPaperTrading(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...(payload.strategy_id.startsWith("sha256:")? {"X-Request-ID":crypto.randomUUID()}:{}),
       },
       body: JSON.stringify(payload),
     },

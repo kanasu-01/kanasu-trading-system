@@ -1,4 +1,6 @@
 from datetime import datetime
+from uuid import UUID
+from core.strategies.library import Selection
 
 from core.backtest.bar_record import BarRecord
 from typing import Literal, Self
@@ -89,7 +91,7 @@ class BacktestRunRequest(StrictApiModel):
         gt=0
     )
 
-    strategy_params: SMACrossoverParams = Field(
+    strategy_params: SMACrossoverParams | Selection = Field(
         default_factory=SMACrossoverParams
     )
 
@@ -123,6 +125,8 @@ class BacktestRunRequest(StrictApiModel):
         cls,
         value: str,
     ) -> str:
+        if value.strip() not in SUPPORTED_STRATEGIES:
+            return str(UUID(value))
         return _supported_value(
             value,
             supported=SUPPORTED_STRATEGIES,
@@ -143,6 +147,11 @@ class BacktestRunRequest(StrictApiModel):
 
     @model_validator(mode="after")
     def validate_time_window(self) -> Self:
+        if isinstance(self.strategy_params, Selection):
+            if str(self.strategy_params.identity) != self.strategy_id or not self.instrument_id:
+                raise ValueError("Check strategy identity and instrument.")
+        elif self.strategy_id not in SUPPORTED_STRATEGIES:
+            raise ValueError("Select an exact strategy revision.")
         if _is_aware(self.start) != _is_aware(self.end):
             raise ValueError(
                 "start and end must use compatible timezone awareness"
@@ -156,11 +165,19 @@ class BacktestRunRequest(StrictApiModel):
         return self
 
 
+class SavedChoice(StrategyOption):
+    selection: Selection
+    signal: str
+    interval: str
+    values: dict[str, str]
+    configurable: list[str]
+
+
 class BacktestConfigResponse(StrictApiModel):
     markets: list[MarketOption]
     symbols: list[SymbolOption]
     timeframes: list[TimeframeOption]
-    strategies: list[StrategyOption]
+    strategies: list[SavedChoice]
     timezones: list[str]
 
 

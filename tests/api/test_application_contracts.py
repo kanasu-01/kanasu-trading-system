@@ -194,7 +194,7 @@ def test_backtest_request_accepts_supported_contract():
     )
 
 
-def test_application_config_exposes_only_supported_choices():
+def test_application_config_exposes_only_supported_choices(provisioned_owner):
     backtest_config = asyncio.run(
         get_backtest_config()
     )
@@ -225,12 +225,8 @@ def test_application_config_exposes_only_supported_choices():
         "15m",
     ]
 
-    assert [
-        item.id
-        for item in backtest_config.strategies
-    ] == [
-        "sma_crossover",
-    ]
+    # New owners have no saved strategies until one is explicitly finalized.
+    assert backtest_config.strategies == []
 
     assert (
         backtest_config.timezones
@@ -244,12 +240,7 @@ def test_application_config_exposes_only_supported_choices():
         "RELIANCE",
     ]
 
-    assert [
-        item.id
-        for item in paper_config.strategies
-    ] == [
-        "sma_crossover",
-    ]
+    assert paper_config.strategies == []
 
 
 @pytest.mark.parametrize(

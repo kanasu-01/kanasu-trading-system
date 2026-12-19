@@ -12,6 +12,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from api.application_catalog import backtest_config_payload
+from core.security.store import security_store
+from core.strategies.library import choices
 from api.backtest_application import (
     backtest_request_status,
     execute_backtest_request,
@@ -36,7 +38,13 @@ logger = logging.getLogger(__name__)
     response_model=BacktestConfigResponse,
 )
 async def get_backtest_config() -> BacktestConfigResponse:
-    return BacktestConfigResponse.model_validate(backtest_config_payload())
+    def options():
+        with security_store().transaction() as (db, _):
+            payload = backtest_config_payload()
+            payload["strategies"] = list(choices(db))
+            return BacktestConfigResponse.model_validate(payload)
+
+    return await run_in_threadpool(options)
 
 
 # Bridge the preparation interval before the catalog creates a RunAttempt.

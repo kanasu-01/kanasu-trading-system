@@ -5,6 +5,7 @@ import uuid
 from core.entities.candle import Candle
 from core.entities.candle_series import CandleSeries
 from core.strategies.strategy_runner import StrategyRunner
+from core.strategies.saved_strategy import SavedStrategy
 from core.strategies.base_strategy import BaseStrategy
 from core.backtest.bar_record import BarRecorder
 from core.execution.trade_execution_engine import TradeExecutionEngine
@@ -109,6 +110,14 @@ class BacktestEngine:
                     price=candle.close,
                 )
 
+                if isinstance(self.strategy, SavedStrategy):
+                    self.strategy.prepare_observation(
+                        candle.timestamp,
+                        self.execution_engine.portfolio_manager.snapshot(),
+                        self.initial_capital,
+                        self.execution_engine.executions,
+                        self.execution_engine.portfolio_manager.position_book.get_position(self.dataset_context.symbol),
+                    )
                 signal = self.runner.on_new_candle(candle)
                 pending_intent = (
                     PendingIntent(

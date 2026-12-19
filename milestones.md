@@ -57,7 +57,7 @@
 | 51 | M9.8.7 | Historical market data acquisition and storage, including SQLite versus Parquet evaluation under design 6.6 | Implemented |
 | 52 | M9.8.8 | Live market data and automatic historical data collection | Implemented |
 | 53 | M9.8.9 | Common indicators, charts and analytics | Implemented |
-| 54 | M9.8.10 | Strategy creation and management | Not implemented |
+| 54 | M9.8.10 | Strategy creation and management | Being implemented |
 | 55 | M9.8.11 | Common trading execution and order management | Not implemented |
 | 56 | M9.8.12 | Capital, margin, risk, transaction charges and settlement | Not implemented |
 | 57 | M9.8.13 | Complete historical Backtesting workflow | Not implemented |

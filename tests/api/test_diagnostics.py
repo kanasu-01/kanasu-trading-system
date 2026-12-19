@@ -78,24 +78,26 @@ def test_owner_only_no_secrets_in_storage_or_projections(owner, caplog):
 
 def test_request_context_and_validation(owner, monkeypatch):
     secret = secrets.token_urlsafe()
-    payload = dict(symbol="RELIANCE", strategy_id="sma_crossover")
+    from uuid import uuid4
+    payload = dict(symbol="RELIANCE", strategy_id="sha256:"+"a"*64)
+    monkeypatch.setattr("api.routes.paper_trading_routes.workers",lambda _:object())
     calls = []
 
-    def fail(request):
+    def fail(request,*args):
         calls.append(request)
         raise RuntimeError(secret)
 
     monkeypatch.setattr(
-        "api.routes.paper_trading_routes.paper_trading_application.start", fail
+        "api.strategy_research.start_paper", fail
     )
-    response = owner.post("/api/paper-trading/start", json=payload)
+    response = owner.post("/api/paper-trading/start", json=payload,headers={"X-Request-ID":str(uuid4())})
     assert response.status_code == 500 and secret not in response.text
     identity = response.headers["X-Diagnostic-ID"]
     rows = records(
         owner,
         request=identity,
         environment="Paper Trading",
-        strategy="sma_crossover",
+        strategy=payload["strategy_id"],
         module="api.routes.paper_trading_routes",
         severity="ERROR",
         q="runtime_error",

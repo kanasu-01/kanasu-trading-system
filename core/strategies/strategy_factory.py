@@ -1,4 +1,5 @@
 from core.strategies.base_strategy import BaseStrategy
+from core.strategies.saved_strategy import SavedStrategy, PROCEDURE
 from core.strategies.sma_crossover_strategy import (
     SMACrossOverStrategy,
 )
@@ -12,6 +13,7 @@ from core.config.backtest_config import (
 
 
 _RESEARCH_PROCEDURE_STRATEGY_CLASSES = {
+    PROCEDURE: SavedStrategy,
     "sma-crossover-v1": SMACrossOverStrategy,
 }
 
@@ -40,6 +42,9 @@ def create_strategy(
     config: BacktestConfig,
 ) -> BaseStrategy:
 
+    if config.strategy_name == PROCEDURE:
+        return SavedStrategy(params=config.strategy_params)
+
     if config.strategy_name == "sma_crossover":
 
         return SMACrossOverStrategy(params=config.strategy_params)
@@ -54,6 +59,9 @@ def create_strategy(
 def get_strategy_class(
     config: BacktestConfig,
 ):
+
+    if config.strategy_name == PROCEDURE:
+        return SavedStrategy
 
     if config.strategy_name == "sma_crossover":
 

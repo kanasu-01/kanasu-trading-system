@@ -235,7 +235,7 @@ class Journal:
             self.marks[symbol] = (price, at)
             amount = -price * qty
         else:
-            require(fill.event in ("SELL", "STOP_EXIT") and self.positions.get(symbol) == allocation,
+            require(fill.event in ("SELL", "STOP_EXIT", "TARGET_EXIT") and self.positions.get(symbol) == allocation,
                     "Unmatched exit")
             position = self.portfolio.position_book.get_position(symbol)
             require(qty == position.quantity and matches(

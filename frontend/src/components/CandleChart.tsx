@@ -39,7 +39,20 @@ import {
 } from "@/chart/model";
 import "@/chart/chart.css";
 
+import { post, type Draft } from "@/strategies/model";
+type Insight = {
+  direction: string;
+  conditions: Record<
+    string,
+    {
+      rule: string;
+      result: boolean | null;
+      inputs: (number | boolean | null)[];
+    }
+  >;
+};
 type Props = {
+  draft?: Draft;
   mode?: Mode;
   result?: string;
   trades?: BacktestTrade[];
@@ -66,6 +79,7 @@ export function CandleChart(props: Props) {
 }
 
 function Workspace({
+  draft,
   mode = "Replay",
   records,
   trades,
@@ -187,6 +201,39 @@ function Workspace({
   const last = rows.at(-1);
   const [hover, point] = useState<number>();
   const [focus, pick] = useState<number>();
+  const [insight, showInsight] = useState<{
+    key: string;
+    data?: Insight;
+    error?: string;
+  }>();
+  const at = focus ?? (last ? unix(last.start) : undefined);
+  const request =
+    draft && !live && at
+      ? {
+          body: draft,
+          query: {
+            instrument,
+            source: provider,
+            basis,
+            start: start || undefined,
+            end: end || undefined,
+            interval: style.interval,
+            limit,
+          },
+        }
+      : null;
+  const key = JSON.stringify([request, at]);
+  async function inspectRules() {
+    if (!request) return;
+    try {
+      showInsight({
+        key,
+        data: await post<Insight>("inspect?at=" + at, request),
+      });
+    } catch (e) {
+      showInsight({ key, error: (e as Error).message });
+    }
+  }
   const unit = item?.kind === "Index" ? "Points" : "INR";
   const missing =
     rows.some((r) => r.breakBefore || r.state === "Incomplete") ||
@@ -430,6 +477,38 @@ function Workspace({
               resize={(sizes) => adjust({ sizes })}
             />
           </Suspense>
+          {draft && !live && (
+            <section>
+              <button disabled={!request} onClick={inspectRules}>
+                Check conditions at selected candle
+              </button>
+              {insight?.key === key && (
+                <div aria-live="polite">
+                  {insight.error && <p>{insight.error}</p>}
+                  {insight.data && (
+                    <>
+                      <p>
+                        {marketTime(new Date(at! * 1000).toISOString())} · Entry
+                        conditions · {insight.data.direction}. Account inputs
+                        and fills are unavailable in chart inspection.
+                      </p>
+                      {Object.entries(insight.data.conditions).map(
+                        ([label, value]) => (
+                          <p key={label}>
+                            {label} · {value.rule} ·{" "}
+                            {String(value.result ?? "Unavailable")} ·{" "}
+                            {value.inputs
+                              .map((x) => String(x ?? "Unavailable"))
+                              .join(", ")}
+                          </p>
+                        ),
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
           <Inspection
             key={String(instrument ?? result) + style.interval}
             rows={rows}

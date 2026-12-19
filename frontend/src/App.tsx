@@ -52,7 +52,13 @@ import { SystemPage } from "./diagnostics/Services";
 import { Monitor } from "./diagnostics/Monitor";
 import { system, logs } from "./diagnostics/system";
 
+const Strategies = lazy(() => import("./strategies/Strategies"));
 const privatePages = {
+  "/strategies": (
+    <Suspense fallback={<AppLayout>Loading strategies…</AppLayout>}>
+      <Strategies />
+    </Suspense>
+  ),
   "/settings": (
     <Suspense fallback={<AppLayout>Loading Settings…</AppLayout>}>
       <SettingsPage />
@@ -131,12 +137,17 @@ export default function App() {
   const [failed, problem] = useState<FormName>();
   const [remote, inspect] = useState<Inputs>();
   const protectedRoute = Object.hasOwn(privatePages, pathname);
-  const key =
-    pathname === "/backtest"
-      ? "backtest"
-      : pathname === "/paper"
-        ? "paper"
-        : undefined;
+  const editing = new URLSearchParams(useLocation().search).get("edit");
+  const key: FormName | undefined =
+    pathname === "/strategies" &&
+    editing &&
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(editing)
+      ? `strategy/${editing}`
+      : pathname === "/backtest"
+        ? "backtest"
+        : pathname === "/paper"
+          ? "paper"
+          : undefined;
   const dirty = (Object.keys(forms) as FormName[]).filter(
     (name) => forms[name]?.dirty,
   );
@@ -263,20 +274,14 @@ export default function App() {
     }
   }
 
+  const eligible = dirty.some((name) => name !== "paper");
   const autosave = useEffectEvent(() => void end(true, false, true));
   useEffect(() => {
-    if (
-      !authenticated ||
-      saving ||
-      confirm ||
-      conflict ||
-      failed ||
-      !(forms.backtest?.dirty || forms.wfa?.dirty)
-    )
+    if (!authenticated || saving || confirm || conflict || failed || !eligible)
       return;
     const timer = setTimeout(autosave, 1200);
     return () => clearTimeout(timer);
-  }, [authenticated, saving, confirm, conflict, failed, forms]);
+  }, [authenticated, saving, confirm, conflict, failed, forms, eligible]);
   async function end(save: boolean, logout = true, automatic = false) {
     if (saving) return;
     const stamp = epoch.current;
@@ -301,6 +306,8 @@ export default function App() {
                 ? {
                     values,
                     base: form.base,
+                    revision: form.revision,
+                    current: form.current,
                     version: saved.version,
                     saved: saved.saved,
                   }
@@ -515,7 +522,13 @@ export default function App() {
                   !authenticated ? (
                     <HomePage />
                   ) : key && ready !== key ? (
-                    missing === key ? (
+                    missing === key && key.startsWith("strategy/") ? (
+                      <AppLayout>
+                        <button onClick={() => reload((n) => n + 1)}>
+                          Retry loading strategy
+                        </button>
+                      </AppLayout>
+                    ) : missing === key ? (
                       key === "backtest" ? (
                         <Suspense
                           fallback={<AppLayout>Loading Backtesting…</AppLayout>}

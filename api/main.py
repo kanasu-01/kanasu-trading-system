@@ -29,6 +29,7 @@ from api.routes.research_routes import (
     router as research_router,
 )
 from api.routes.drafts import router as draft_router
+from api.routes.strategies import router as strategies_router
 from api.routes.workspace import router as workspace_router
 from api.security import OwnerBoundary, origin
 from api.security import router as security_router
@@ -182,6 +183,7 @@ app.include_router(security_router)
 app.include_router(provider_router)
 app.include_router(workspace_router)
 app.include_router(draft_router)
+app.include_router(strategies_router)
 
 app.include_router(
     backtest_router,

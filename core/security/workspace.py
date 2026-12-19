@@ -16,6 +16,7 @@ Page = Literal[
     "/wfa",
     "/paper",
     "/market",
+    "/strategies",
     "/portfolio",
     "/account",
     "/settings",
@@ -144,6 +145,7 @@ class Inputs(Selections):
 
 
 class BacktestValues(Selections):
+    overrides: dict[Identifier, Text] | None = Field(None, max_length=100)
     selectedTimeframe: Text
     selectedTimezone: Text
     startValue: Text

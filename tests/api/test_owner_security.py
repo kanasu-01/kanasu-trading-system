@@ -485,6 +485,13 @@ def test_wfa_and_paper_continue_after_expiry(store, monkeypatch, tmp_path):
         lambda _: prepared_paper_run(runtime)
     )
     monkeypatch.setattr(paper, "paper_trading_application", application)
+    from types import SimpleNamespace
+    from uuid import uuid4
+    def qualified(*args):
+        response=application.start_prepared(prepared_paper_run(runtime))
+        return SimpleNamespace(sessions=[response])
+    monkeypatch.setattr(paper,"workers",lambda _:object())
+    monkeypatch.setattr("api.strategy_research.start_paper",qualified)
     client = browser()
     signin(client, store)
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -493,7 +500,8 @@ def test_wfa_and_paper_continue_after_expiry(store, monkeypatch, tmp_path):
             assert began.wait(5)
             response = client.post(
                 "/api/paper-trading/start",
-                json={"strategy_id": "sma_crossover", "symbol": "RELIANCE"},
+                json={"strategy_id": "sha256:"+"a"*64, "symbol": "RELIANCE"},
+                headers={"X-Request-ID":str(uuid4())},
             )
             assert response.status_code == 200
             assert runtime.started.wait(1)

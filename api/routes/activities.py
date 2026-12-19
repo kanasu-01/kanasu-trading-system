@@ -159,6 +159,8 @@ def retry_job(request: Request, job_id: str):
     if not job or job.state.value not in ("CANCELLED", "INTERRUPTED", "FAILED"):
         raise Conflict("Select an interrupted, failed or cancelled job.")
     try:
+        from api.strategy_research import check_trial
+        check_trial(service,job.trial_id)
         _, new, _ = service.catalog.retry_trial(
             job.trial_id, retry_requested_at=timestamp(), previous_job_id=job_id
         )

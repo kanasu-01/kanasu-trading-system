@@ -1,0 +1,130 @@
+.strategies {
+  padding: clamp(1rem, 3vw, 2.5rem);
+  max-width: 86rem;
+  margin: auto;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.strategies h1 {
+  font-size: 1.6rem;
+  font-weight: 650;
+  margin-right: auto;
+}
+.strategies h2,
+.strategies h3,
+.strategies legend {
+  font-weight: 600;
+  color: var(--accent);
+}
+.strategies h2 {
+  font-size: 1.2rem;
+}
+.strategies p,
+.strategies li {
+  color: var(--muted);
+  margin: 0.55rem 0;
+}
+.strategies article,
+.strategies fieldset {
+  min-width: 0;
+  padding: 1rem;
+  margin: 1rem 0;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.strategies fieldset fieldset {
+  padding: clamp(0.4rem, 1vw, 0.8rem);
+  background: color-mix(in srgb, var(--base) 42%, transparent);
+}
+.strategies label {
+  display: flex;
+  gap: 0.35rem;
+  flex-direction: column;
+  margin: 0.5rem 0;
+  min-width: 0;
+  font-size: 0.89rem;
+}
+.strategies :is(input:not([type="checkbox"]), select, textarea, button) {
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.55rem;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--ink);
+}
+.strategies label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+}
+.strategies button,
+.strategies summary {
+  cursor: pointer;
+}
+.strategies button {
+  margin: 0.3rem 0;
+}
+.strategies :is(button:hover, [aria-current]) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.strategies a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.strategies .primary {
+  background: var(--action);
+  color: var(--on-action);
+}
+.strategies button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.strategies .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+.strategies .builder {
+  display: grid;
+  grid-template-columns: minmax(13rem, 23%) minmax(0, 1fr);
+  gap: 1rem;
+}
+.strategies nav {
+  margin-top: 1rem;
+}
+.strategies nav button {
+  text-align: left;
+  display: block;
+  width: 100%;
+}
+.strategies :is(.gridfields, .pair) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.5rem;
+}
+.strategies summary {
+  padding: 0.65rem 0;
+}
+@media (max-width: 780px) {
+  .strategies .builder {
+    display: block;
+  }
+  .strategies nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem;
+  }
+  .strategies fieldset fieldset {
+    padding: 0.35rem;
+    border-right: 0;
+  }
+  .strategies nav button {
+    margin: 0;
+    font-size: 0.8rem;
+  }
+}

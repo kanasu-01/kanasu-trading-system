@@ -25,6 +25,7 @@ export type Line = {
 export const blank = "#00000000";
 
 export function eventName(fill: ConfirmedExecution) {
+  if (fill.event === "TARGET_EXIT") return "Take-profit";
   if (fill.event === "STOP_EXIT") return "Stop exit";
   if (fill.action) return fill.action;
   return fill.event === "BUY" ? "Long entry" : "Exit";

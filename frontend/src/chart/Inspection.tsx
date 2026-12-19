@@ -112,7 +112,7 @@ export function Inspection({
                   {bar.strategy} · {f.event} · {f.quantity} at ₹{fmt(f.price)} ·
                   Net realized ₹{fmt(f.net_pnl)} · Reason{" "}
                   {f.reason ??
-                    (f.event === "STOP_EXIT" ? "Stop-loss" : "Unavailable")}
+                    (f.event === "TARGET_EXIT" ? "Take-profit" : f.event === "STOP_EXIT" ? "Stop-loss" : "Unavailable")}
                 </p>
                 <details>
                   <summary>Execution, levels and recorded decision</summary>

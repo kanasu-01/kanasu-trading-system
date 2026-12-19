@@ -53,6 +53,10 @@ from core.runtime.backtest_runtime import (
 from core.runtime.dataset_context import DatasetContext
 from core.runtime.runtime_context import RuntimeContext
 from core.strategies.strategy_factory import create_strategy
+from core.strategies.saved_strategy import SavedStrategy
+from core.strategies.library import Selection, Binding
+from core.market_data.admission import CheckedHistory
+from core.research.activities import Conflict
 
 
 @dataclass(frozen=True)
@@ -158,6 +162,7 @@ def execute_backtest_request(
     request: BacktestRunRequest,
     *,
     app_config: AppConfig | None = None,
+    binding: dict | None = None,
     historical_source: HistoricalSource | None = None,
     attempt_id: str | None = None,
     software_identity_provider: SoftwareIdentityProvider | None = None,
@@ -182,7 +187,7 @@ def execute_backtest_request(
         enable_replay=False,
         enable_visualization=False,
         enable_exports=False,
-        strategy_params=request.strategy_params.model_dump(),
+        strategy_params=binding or request.strategy_params.model_dump(),
         timezone=request.timezone,
     )
 
@@ -222,7 +227,15 @@ def execute_backtest_request(
             )
         )
 
-    strategy = create_strategy(config)
+    if isinstance(request.strategy_params, Selection):
+        if not binding or not isinstance(source, CheckedHistory):
+            raise Conflict("Verified strategy and historical inputs are required.")
+        saved = Binding.model_validate(binding)
+        if saved.selection != request.strategy_params:
+            raise Conflict("Saved strategy differs from the submitted selection.")
+        strategy = SavedStrategy(saved, source.evidence)
+    else:
+        strategy = create_strategy(config)
 
     runtime_context = RuntimeContext(
         risk_per_trade_pct=(
@@ -279,7 +292,7 @@ def execute_backtest_request(
         evidence_id=research_execution.evidence_id,
         evidence_status=research_execution.evidence_status.value,
         strategy_id=request.strategy_id,
-        strategy_params=request.strategy_params.model_dump(),
+        strategy_params=binding or request.strategy_params.model_dump(),
         dataset_context=dataset_context,
         start=request.start, end=request.end,
     )
