@@ -2,10 +2,10 @@ from typing import Optional, Sequence
 
 from core.entities.candle import Candle
 from core.entities.candle_series import CandleSeries
+from core.execution.execution_feedback import ExecutionFeedback
+from core.logging.logger import get_logger
 from core.strategies.base_strategy import BaseStrategy
 from core.strategies.signal import SignalType
-from core.logging.logger import get_logger
-from core.execution.execution_feedback import ExecutionFeedback
 
 
 class StrategyRunner:
@@ -35,7 +35,11 @@ class StrategyRunner:
 
         self.series.append(candle)
 
-        warmup_required = self.strategy.warmup_bars()
+        # The observation interval can be finer than the strategy interval.
+        decision_bars = getattr(
+            self.strategy, "decision_bars", self.strategy.warmup_bars
+        )
+        warmup_required = decision_bars()
 
         if len(self.series) < warmup_required:
             return None  # Not enough data to generate signals yet

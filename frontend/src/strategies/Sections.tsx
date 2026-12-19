@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { apiRequest } from "@/api/apiClient";
 import { intervals } from "@/chart/model";
 import { Amount, Expression, Field, Rows, Select, When } from "./Fields";
+import { Instructions } from "@/components/Orders";
 import { Names } from "./model";
 import type { Contract, Draft, Moment, Rules, Side } from "./model";
 
@@ -282,6 +283,7 @@ function Direction({
           x={side.exit}
           set={(exit) => set({ ...side, exit })}
         />
+        <Instructions side={side} set={set} />
         <Select
           label="Re-entry"
           options={[

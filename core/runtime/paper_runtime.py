@@ -5,8 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
+from core.logging.events import check, emit
 from core.logging.logger import get_logger
-from core.logging.events import emit, check
 from core.market_data.historical_coverage import TimeRange
 from core.market_data.live_candle_feed import LiveCandleFeed
 from core.paper_trading.paper_trading_session import PaperTradingSession
@@ -18,7 +18,6 @@ from core.runtime.live_paper_runtime import (
 from core.runtime.paper_candle_processor import PaperCandleProcessor
 from core.runtime.runtime_context import RuntimeContext
 from core.strategies.base_strategy import BaseStrategy
-
 
 logger = get_logger(__name__)
 
@@ -367,14 +366,22 @@ def execute_prepared_live_paper_trading(
                 prepared.clock_interval_seconds
             ),
         )
+        with prepared.state_lock:
+            book = getattr(session.execution_engine, "orders", None)
+            if book:
+                at = min(prepared.now(), prepared.session_end)
+                if at == prepared.session_end:
+                    book.expire(at, "Session ended")
+                elif book.link:
+                    book.obligation = "Paper activity stopped"
+                    book.outstanding(at)
+                book.cancel_all(at, "Paper activity ended")
+                book.strategy.settle_paper(session.session_id, book, session.symbol, at)
     except Exception as exc:
         with prepared.state_lock:
             session.fail(exc)
 
-        logger.exception(
-            f"LIVE PAPER TRADING FAILED | "
-            f"Symbol={session.symbol}"
-        )
+        logger.exception(f"LIVE PAPER TRADING FAILED | Symbol={session.symbol}")
         raise
     else:
         with prepared.state_lock:

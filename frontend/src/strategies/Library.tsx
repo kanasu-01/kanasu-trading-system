@@ -6,6 +6,7 @@ import { post, type Entry, type Review, type Draft } from "./model";
 import { Field, Select } from "./Fields";
 import type { BacktestRunResponse, SavedSelection } from "@/types/backtest";
 
+import { Orders, type OrderEvent } from "@/components/Orders";
 type Attempt = {
   id: string;
   activity: string;
@@ -23,6 +24,7 @@ type Attempt = {
   evidence?: string;
 };
 type Stats = Partial<BacktestRunResponse["summary"]> & {
+  orders?: OrderEvent[];
   result?: string;
   start?: string;
   end?: string;
@@ -121,6 +123,20 @@ function History({
           </p>
           <p>
             Trial {x.trial} · Software {x.software}
+            {x.selection.execution && (
+              <>
+                {" "}
+                · Execution {x.interval} · Limit{" "}
+                {x.selection.execution.confirmation} · Entry slippage{" "}
+                {x.selection.execution.entry.amount}{" "}
+                {x.selection.execution.entry.unit} · Exit slippage{" "}
+                {x.selection.execution.exit.amount}{" "}
+                {x.selection.execution.exit.unit} ·{" "}
+                {x.selection.execution.liquidate
+                  ? "Close at final opening"
+                  : "Retain and value"}
+              </>
+            )}
           </p>
           {include("Backtesting") &&
             x.jobs.map((j) => (
@@ -146,6 +162,16 @@ function History({
           </p>
           <details>
             <summary>Assessments and policies</summary>
+            {Object.entries(x.performance ?? {}).map(
+              ([env, s]) =>
+                s.orders && (
+                  <Orders
+                    key={env}
+                    activity={env + " " + x.trial}
+                    events={s.orders}
+                  />
+                ),
+            )}
             {Object.entries(x.performance ?? {}).map(([env, s]) => (
               <p key={env}>
                 {env} · {s.result} · {s.completed_trade_count} trades · Return{" "}

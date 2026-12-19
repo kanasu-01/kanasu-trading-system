@@ -16,8 +16,14 @@ class LiveMarketUpdate:
     price: float
     cumulative_volume: float
     sequence: int
+    bid: float | None = None
+    ask: float | None = None
 
     def __post_init__(self) -> None:
+        if any(
+            v is not None and (not isfinite(v) or v <= 0) for v in (self.bid, self.ask)
+        ) or (self.bid and self.ask and self.bid > self.ask):
+            raise ValueError("Invalid bid or ask")
         if self.timestamp.utcoffset() is None:
             raise ValueError("live market update timestamp must be timezone-aware")
 

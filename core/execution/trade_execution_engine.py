@@ -1,43 +1,12 @@
 from math import isfinite
 from typing import List, Optional
 
-from core.risk.risk_manager import RiskManager
-from core.risk.stop_loss_manager import StopLossManager
-from core.risk.portfolio_risk_manager import PortfolioRiskManager
-from core.risk.drawdown_risk_manager import DrawdownRiskManager
-
 from core.entities.candle import Candle
-from core.market_data.live_market_update import LiveMarketUpdate
-from core.entities.trade import Trade
-from core.strategies.signal import SignalType
-from core.strategies.saved_strategy import SavedStrategy
-
-from core.journal.trade_journal import TradeJournal
-
 from core.entities.position import Position
-
-from core.execution.trade_builder import TradeBuilder
-from core.logging.logger import get_logger
-
-from core.strategies.base_strategy import (
-    BaseStrategy,
-)
-
+from core.entities.trade import Trade
 from core.execution.brokerage_model import (
-    BrokerageModel, BrokerageResult,
-)
-
-from core.execution.slippage_model import (
-    SlippageModel,
-)
-from core.config.execution_config import (
-    EXECUTION_CONFIG,
-)
-from core.portfolio.portfolio_manager import (
-    PortfolioManager,
-)
-from core.runtime.runtime_context import (
-    RuntimeContext,
+    BrokerageModel,
+    BrokerageResult,
 )
 from core.execution.execution_feedback import (
     ConfirmedExecution,
@@ -46,6 +15,29 @@ from core.execution.execution_feedback import (
     ExecutionPositionState,
     ExecutionRejectionReason,
 )
+from core.execution.order_book import OrderBook
+from core.execution.slippage_model import (
+    SlippageModel,
+)
+from core.execution.trade_builder import TradeBuilder
+from core.journal.trade_journal import TradeJournal
+from core.logging.logger import get_logger
+from core.market_data.live_market_update import LiveMarketUpdate
+from core.portfolio.portfolio_manager import (
+    PortfolioManager,
+)
+from core.risk.drawdown_risk_manager import DrawdownRiskManager
+from core.risk.portfolio_risk_manager import PortfolioRiskManager
+from core.risk.risk_manager import RiskManager
+from core.risk.stop_loss_manager import StopLossManager
+from core.runtime.runtime_context import (
+    RuntimeContext,
+)
+from core.strategies.base_strategy import (
+    BaseStrategy,
+)
+from core.strategies.saved_strategy import SavedStrategy
+from core.strategies.signal import SignalType
 
 
 class TradeExecutionEngine:
@@ -126,6 +118,7 @@ class TradeExecutionEngine:
                 max_weekly_loss_pct=economic_policy.max_weekly_loss_pct,
             )
 
+        self.orders = OrderBook(self) if isinstance(strategy, SavedStrategy) else None
         self.journal = TradeJournal(session_id=session_id)
 
         self.completed_trades: List[Trade] = []
@@ -235,6 +228,8 @@ class TradeExecutionEngine:
         require_stop_below_fill: bool,
         use_current_equity_sizing: bool,
         observe_equity_risk: bool,
+        model_price=None,
+        requested_quantity=None,
     ) -> tuple[ExecutionFeedback, ...]:
         """Attempt one authoritative long entry at the supplied reference."""
 
@@ -246,7 +241,9 @@ class TradeExecutionEngine:
                 reason=ExecutionRejectionReason.DRAWDOWN_LIMIT,
             )
 
-        if self.runtime_context.execution_config.slippage_enabled:
+        if model_price is not None:
+            entry_price = model_price
+        elif self.runtime_context.execution_config.slippage_enabled:
             entry_price = self.slippage_model.apply_buy_slippage(reference_price)
         else:
             entry_price = reference_price
@@ -256,15 +253,18 @@ class TradeExecutionEngine:
         fixed = False
         if isinstance(self.strategy, SavedStrategy):
             try:
-                if self.runtime_context.execution_config.slippage_enabled:
-                    entry_price = self.strategy.slipped_buy(candle.timestamp,entry_price)
                 stop_price, requested, fixed = self.strategy.price_entry(
                     candle.timestamp, entry_price, self.portfolio_manager.snapshot(), self._charges
                 )
+                if model_price is not None:
+                    if requested < requested_quantity:
+                        raise ValueError("Requested size exceeds current limits")
+                    requested, fixed = requested_quantity, True
             except (ArithmeticError, ValueError) as error:
                 self.strategy.last_rejection = str(error)
                 return self._entry_rejected(
-                    symbol=symbol, timestamp=candle.timestamp,
+                    symbol=symbol,
+                    timestamp=candle.timestamp,
                     reason=ExecutionRejectionReason.INVALID_ENTRY,
                 )
         if (
@@ -387,12 +387,15 @@ class TradeExecutionEngine:
         event_type: ExecutionFeedbackType,
         diagnostic_event: str,
         observe_equity_risk: bool,
+        model_price=None,
     ) -> ExecutionFeedback:
         open_position = self._get_open_position(symbol)
         if open_position is None:
             raise RuntimeError(f"Cannot close absent position for {symbol}")
 
-        if self.runtime_context.execution_config.slippage_enabled:
+        if model_price is not None:
+            exit_price = model_price
+        elif self.runtime_context.execution_config.slippage_enabled:
             exit_price = self.slippage_model.apply_sell_slippage(reference_price)
         else:
             exit_price = reference_price
@@ -426,13 +429,6 @@ class TradeExecutionEngine:
             quantity=exit_quantity,
         )
 
-    def _target_exit(self, symbol, candle, price):
-        return self._exit_long(
-            symbol=symbol, candle=candle, reference_price=price,
-            exit_reason="TAKE_PROFIT", event_type=ExecutionFeedbackType.STRATEGY_EXIT,
-            diagnostic_event="TARGET_EXIT", observe_equity_risk=True,
-        )
-
     def process_backtest_candle(
         self,
         *,
@@ -442,9 +438,12 @@ class TradeExecutionEngine:
         candle: Candle,
         execution_index: int,
         symbol: str,
+        final=False,
     ) -> tuple[ExecutionFeedback, ...]:
         """Execute prior-bar intent and protection before current-bar decisions."""
 
+        if self.orders:
+            return self.orders.process(candle, symbol, execution_index, final=final)
         self._reset_execution_diagnostics()
         carried_equity = self.portfolio_manager.snapshot().equity
         self.drawdown_manager.update_equity_period(
@@ -464,10 +463,7 @@ class TradeExecutionEngine:
                 f"for {symbol}"
             )
 
-        target = self.strategy.target if isinstance(self.strategy, SavedStrategy) else None
         if open_position is not None:
-            if target is not None and candle.open >= target:
-                return (self._target_exit(symbol, candle, candle.open),)
             if candle.open <= open_position.stop_price:
                 return (
                     self._exit_long(
@@ -493,8 +489,6 @@ class TradeExecutionEngine:
                     ),
                 )
             if candle.low <= open_position.stop_price:
-                if target is not None and candle.high >= target:
-                    self.strategy.uncertain = True
                 return (
                     self._exit_long(
                         symbol=symbol,
@@ -506,16 +500,12 @@ class TradeExecutionEngine:
                         observe_equity_risk=True,
                     ),
                 )
-            if target is not None and candle.high >= target:
-                return (self._target_exit(symbol, candle, target),)
             return ()
 
         if pending_signal != SignalType.BUY:
             return ()
 
-        if isinstance(self.strategy, SavedStrategy):
-            stop_price = None  # Resolved against the actual simulated fill.
-        elif decision_close is None:
+        if decision_close is None:
             stop_price = None
         elif rejection_midpoint is not None:
             stop_price = (
@@ -546,8 +536,6 @@ class TradeExecutionEngine:
         if accepted_position is None:
             raise RuntimeError("Accepted entry did not create authoritative position")
         if candle.low <= accepted_position.stop_price:
-            if isinstance(self.strategy, SavedStrategy) and self.strategy.target is not None and candle.high >= self.strategy.target:
-                self.strategy.uncertain = True
             protective_feedback = self._exit_long(
                 symbol=symbol,
                 candle=candle,
@@ -558,10 +546,6 @@ class TradeExecutionEngine:
                 observe_equity_risk=True,
             )
             return entry_feedback + (protective_feedback,)
-        if isinstance(self.strategy, SavedStrategy):
-            target = self.strategy.target
-            if target is not None and candle.high >= target:
-                return entry_feedback + (self._target_exit(symbol, candle, target),)
         return entry_feedback
 
     def process_live_market_update(
@@ -582,6 +566,16 @@ class TradeExecutionEngine:
         orchestration and does not replay the entry observation as
         post-entry protective history.
         """
+        if self.orders:
+            observed = Candle(
+                update.timestamp,
+                update.price,
+                update.price,
+                update.price,
+                update.price,
+                0.0,
+            )
+            return self.orders.process(observed, symbol, execution_index, update=update)
         self._reset_execution_diagnostics()
 
         carried_equity = (
@@ -626,8 +620,6 @@ class TradeExecutionEngine:
         # A position that existed before this observation may be protected
         # using this newly observed market information.
         if open_position is not None:
-            if isinstance(self.strategy, SavedStrategy) and self.strategy.target is not None and update.price >= self.strategy.target:
-                return (self._target_exit(symbol, observed, update.price),)
             if update.price <= open_position.stop_price:
                 return (
                     self._exit_long(

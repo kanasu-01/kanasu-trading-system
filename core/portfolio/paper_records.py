@@ -6,10 +6,11 @@ detectable independently of the recorded effects. Recovery never creates a DB.
 """
 
 import hashlib
+import json
 import os
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -18,9 +19,16 @@ from pydantic import TypeAdapter
 
 from core.backup.maintenance import lease
 from core.execution.execution_feedback import ConfirmedExecution
+from core.execution.order import OrderHistory
 from core.logging.events import emit
 from core.portfolio.financial_records import (
-    Account, Allocation, Entry, Journal, check_owner, identifier, require,
+    Account,
+    Allocation,
+    Entry,
+    Journal,
+    check_owner,
+    identifier,
+    require,
 )
 from core.security.store import SecurityStore
 
@@ -30,7 +38,9 @@ class PaperChange:
     account: Account
     request_id: str
     at: datetime
-    kind: Literal["OPEN", "RESERVE", "RELEASE", "FILL", "VALUE", "REVERSE", "ARCHIVE"]
+    kind: Literal[
+        "OPEN", "RESERVE", "RELEASE", "FILL", "VALUE", "REVERSE", "ARCHIVE", "ORDER"
+    ]
     allocation: Allocation | None = None
     order_id: str | None = None
     amount: float | None = None
@@ -43,6 +53,7 @@ _change = TypeAdapter(PaperChange)
 _effects = TypeAdapter(list[Entry])
 _FIELDS = {
     "OPEN": {"amount"},
+    "ORDER": {"order_id", "reason"},
     "RESERVE": {"allocation", "order_id", "amount"},
     "RELEASE": {"target"},
     "FILL": {"allocation", "order_id", "fill"},
@@ -71,6 +82,9 @@ class _Period:
         self.discrepancy = None
         self.references = {}
         self.journal = None
+        self.orders = []
+        self.attempts = {}
+        self.expected_fills = {}
 
     def apply(self, change):
         at, kind, account = change.at, change.kind, change.account
@@ -87,7 +101,28 @@ class _Period:
             require(book and book.account == account and not self.archived, "Inactive account period")
             require(at >= book.entries[-1].timestamp, "Out of order Paper event")
             start = len(book.entries)
-            if kind == "RESERVE":
+            if kind == "ORDER":
+                event = json.loads(change.reason)
+                require(
+                    isinstance(event, dict)
+                    and event.get("at") == at.isoformat()
+                    and event.get("order") == change.order_id
+                    and event.get("strategy")
+                    and event.get("sequence", 0) > 0,
+                    "Invalid order history",
+                )
+                require(
+                    event["account"] == account.account_id
+                    and event["order"].startswith(event["activity"] + "/"),
+                    "Wrong Paper order account",
+                )
+                self.attempts.setdefault(event["activity"], OrderHistory()).receive(
+                    event
+                )
+                self.orders.append(event)
+                if event["status"] == "Filled":
+                    self.expected_fills[change.order_id] = event
+            elif kind == "RESERVE":
                 book.reserve(at, change.order_id, change.allocation, change.amount)
             elif kind in ("RELEASE", "REVERSE"):
                 target = self.references.get(change.target)
@@ -98,6 +133,18 @@ class _Period:
                     book.reverse(at, target, change.reason)
             elif kind == "FILL":
                 require(change.fill.timestamp == at, "Incorrect fill time")
+                if event := self.expected_fills.pop(change.order_id, None):
+                    require(
+                        event["position"] == change.allocation.trade_id
+                        and event["strategy"] == change.allocation.strategy
+                        and str(event["revision"]) == change.allocation.revision
+                        and event["filled"] == change.fill.quantity
+                        and event["price"] == change.fill.price
+                        and event["at"] == at.isoformat()
+                        and event["event"] == change.fill.event
+                        and event["charges"] == change.fill.charges.total_cost,
+                        "Paper order and fill disagree",
+                    )
                 book.settle(change.fill, change.allocation, change.order_id)
             elif kind == "VALUE":
                 book.value(at, change.allocation, change.amount)
@@ -109,7 +156,11 @@ class _Period:
         return _effects.dump_json(entries)
 
     def history(self):
-        return self.journal.history(archived=self.archived, discrepancy=self.discrepancy)
+        require(not self.expected_fills, "Missing Paper order confirmation")
+        return replace(
+            self.journal.history(archived=self.archived, discrepancy=self.discrepancy),
+            orders=tuple(self.orders),
+        )
 
 
 class _Log:
@@ -175,6 +226,10 @@ class PaperFinancialStore:
     def append(self, change: PaperChange):
         return self._access(change.account, change)
 
+    def append_batch(self, changes, expected):
+        """Commit each observation and all its financial effects together."""
+        return self._access(changes[0].account, tuple(changes), expected=expected)
+
     def current(self):
         """Recover the existing shared period without creating or resetting funds."""
         try:
@@ -192,14 +247,20 @@ class PaperFinancialStore:
     def recover(self, account):
         return self._access(account, None)
 
-    def _access(self, account, change, create=False):
+    def _access(self, account, change, create=False, expected=None):
         check_owner(account.owner_id)
         if account.owner_id != self.owner_id or account.environment != "PAPER":
             raise PermissionError("Wrong financial account")
-        if change:
+        batch = []
+        for item in (
+            change if isinstance(change, tuple) else ([change] if change else [])
+        ):
+            require(item.account == account, "Wrong account in batch")
+            change = item
             raw = _change.dump_json(change, warnings="error")
             change = _change.validate_json(raw, strict=True)
             raw = _change.dump_json(change)
+            batch.append((change, raw))
         if create:
             # Reject a malformed opening before creating any storage.
             _Log().apply(change, raw)
@@ -237,20 +298,47 @@ class PaperFinancialStore:
                             raise UnreconciledAccount(account)
                         return period.history()
 
-                    if change.request_id in log.requests:
-                        require(log.requests[change.request_id] == raw, "Conflicting retry")
+                    prior = [c.request_id in log.requests for c, _ in batch]
+                    require(not any(prior) or all(prior), "Incomplete retry")
+                    if all(prior):
+                        require(
+                            all(log.requests[c.request_id] == b for c, b in batch),
+                            "Conflicting retry",
+                        )
                         return period.history()
-                    if log.current and log.current.discrepancy:
-                        # Reliable source fills and their complete chain still
-                        # prove ownership and quantity for a full exit.
-                        if not (change.kind == "RELEASE" or
-                                (change.kind == "FILL" and change.fill
-                                 and change.fill.event in ("SELL", "STOP_EXIT", "TARGET_EXIT"))):
-                            raise UnreconciledAccount(account)
-                    effects = log.apply(change, raw)
-                    n = len(log.requests)
-                    db.execute("INSERT INTO paper_events VALUES(?,?,?,?)",
-                               (n, change.request_id, raw, effects))
+                    for change, raw in batch:
+                        if log.current and log.current.discrepancy:
+                            # Reliable source fills and their complete chain still
+                            # prove ownership and quantity for a full exit.
+                            if not (
+                                change.kind in ("RELEASE", "ORDER")
+                                or (
+                                    change.kind == "FILL"
+                                    and change.fill
+                                    and change.fill.event
+                                    in ("SELL", "STOP_EXIT", "TARGET_EXIT")
+                                )
+                            ):
+                                raise UnreconciledAccount(account)
+                        effects = log.apply(change, raw)
+                        n = len(log.requests)
+                        db.execute(
+                            "INSERT INTO paper_events VALUES(?,?,?,?)",
+                            (n, change.request_id, raw, effects),
+                        )
+                    require(
+                        not log.current.expected_fills,
+                        "Missing Paper order confirmation",
+                    )
+                    if expected:
+                        from core.portfolio.financial_records import matches
+
+                        history = log.current.history()
+                        require(
+                            matches(history.entries[-1].equity, expected[0])
+                            and matches(history.available, expected[1]),
+                            "Shared account changed. Reconcile Paper orders.",
+                        )
                     db.execute("INSERT INTO paper_head VALUES(1,?,?) ON CONFLICT(id) "
                                "DO UPDATE SET n=excluded.n,digest=excluded.digest", (n, log.digest))
                     return log.current.history()

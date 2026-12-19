@@ -5,6 +5,7 @@ from uuid import UUID, uuid5
 
 from pydantic import Field
 
+from core.execution.instructions import ExecutionSettings
 from core.market_data.reference import Record, Text
 from core.research.activities import Conflict
 from core.security.workspace import change, finish, read
@@ -285,6 +286,7 @@ def manage(db, identity, version, request, now, action, dependencies):
 
 
 class Selection(Record):
+    execution: ExecutionSettings | None = Field(None, exclude_if=lambda v: v is None)
     identity: UUID
     revision: int = Field(ge=1, strict=True)
     selected: UUID | None = None

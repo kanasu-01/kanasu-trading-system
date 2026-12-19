@@ -239,6 +239,11 @@ def performance(authority, plan, jobs, windows, sessions):
             summary.update(
                 max_equity_drawdown_pct=worst, result=verified.result_artifact_id
             )
+            summary["orders"] = [
+                dict(event, activity=plan.trial_id, account=verified.result_artifact_id)
+                for bar in bars
+                for event in bar["decision_snapshot"].get("orders", [])
+            ]
             result["Registered Backtest"] = summary
     for window in windows:
         if not window["result_artifact_id"]:
@@ -257,7 +262,22 @@ def performance(authority, plan, jobs, windows, sessions):
         metrics = [w["test_metrics"] for w in payload["windows"]]
         count = sum(m["completed_trade_count"] for m in metrics)
         wins = sum(m["net_profitable_trade_count"] for m in metrics)
+        accounts = payload.get("financial_accounts", {})
+        if accounts:
+            from core.research.financial_history import recover_wfa_accounts
+
+            recover_wfa_accounts(payload, authority.artifact_store, owner_id=1)
         result["WFA"] = {
+            "orders": [
+                dict(
+                    event,
+                    activity=window["result_artifact_id"],
+                    account=f"1/{'OOS' if i % 2 else 'IS'}/{accounts['run_id']}/{i // 2}",
+                )
+                for i, item in enumerate(accounts.get("accounts", []))
+                for bar in item["result"]["bar_records"]
+                for event in bar["decision_snapshot"].get("orders", [])
+            ],
             "result": window["result_artifact_id"],
             "account_return_pct": combined["stitched_total_return_pct"],
             "max_equity_drawdown_pct": combined["stitched_max_drawdown_pct"],
@@ -433,6 +453,31 @@ def start_paper(service, candidate, key, symbol, instrument):
         return app.start_session(campaign_id)
 
 
+def paper_assumptions(inputs):
+    """Describe the actual pinned inputs, never a later library revision."""
+    strategy = inputs.strategy
+    settings = strategy.settings
+    cfg = inputs.runtime_context.execution_config
+    if settings:
+        entry, exit_ = (f"{s.amount} {s.unit}" for s in (settings.entry, settings.exit))
+    else:
+        entry = exit_ = (
+            f"{cfg.slippage_pct * 100:g}%" if cfg.slippage_enabled else "Zero"
+        )
+    confirmation = (
+        "touch" if settings and settings.confirmation == "Touch" else "one tick beyond"
+    )
+    charges = (
+        "0.03% brokerage up to ₹20 per order plus 0.05% tax"
+        if cfg.brokerage_enabled
+        else "no charges"
+    )
+    return (
+        f"Signals every {strategy.rules.interval} · Incoming quotes · Limit confirmation {confirmation} · "
+        f"Entry slippage {entry} · Exit slippage {exit_} · {charges} · Intraday square-off"
+    )
+
+
 def paper_options(service):
     if not service.wfa:
         return []
@@ -456,6 +501,7 @@ def paper_options(service):
         result.append(
             {
                 "id": candidate,
+                "assumptions": paper_assumptions(verified.execution_inputs),
                 "name": f"{title} · {binding.definition.name} r{binding.selection.revision} · {binding.values} · {plan.instrument_id} · {candidate[-8:]}",
             }
         )

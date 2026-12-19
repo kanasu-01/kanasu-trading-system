@@ -1,13 +1,10 @@
 from dataclasses import dataclass
 from math import isfinite
-from core.portfolio.pnl_snapshot import (
-    PnLSnapshot,
-)
+
+from core.entities.position import Position
 from core.portfolio.position_book import (
     PositionBook,
 )
-
-from core.entities.position import Position
 
 
 @dataclass
@@ -109,6 +106,28 @@ class PortfolioManager:
         self._mark_prices[position.symbol] = position.entry_price
         self._recalculate_accounting()
 
+    def complete_entry(self, symbol, quantity, price, cost):
+        """Another confirmed part of the same order, verified by the journal."""
+        position = self.position_book.get_position(symbol)
+        debit = price * quantity + cost
+        if (
+            not position
+            or type(quantity) is not int
+            or quantity <= 0
+            or price <= 0
+            or cost < 0
+            or not isfinite(debit)
+            or debit > self.cash
+        ):
+            raise ValueError("Invalid additional confirmation")
+        self.cash -= debit
+        position.entry_price = (
+            position.entry_price * position.quantity + price * quantity
+        ) / (position.quantity + quantity)
+        position.quantity += quantity
+        position.entry_transaction_cost += cost
+        self.mark_to_market({symbol: price})
+
     def mark_to_market(self, prices: dict[str, float]) -> None:
         """Mark open positions using the supplied symbol prices."""
 
@@ -123,8 +142,10 @@ class PortfolioManager:
         symbol: str,
         exit_price: float,
         exit_transaction_cost: float,
+        *,
+        confirmed_quantity: int | None = None,
     ) -> None:
-        """Close and account for a long position."""
+        """Settle a confirmed reduction. Ordinary exits close the whole position."""
 
         position = self.position_book.get_position(symbol)
         if position is None:
@@ -133,14 +154,26 @@ class PortfolioManager:
         if position.direction != "LONG":
             raise ValueError("Only long positions are supported")
 
-        self.cash += exit_price * position.quantity - exit_transaction_cost
+        quantity = (
+            position.quantity if confirmed_quantity is None else confirmed_quantity
+        )
+        if type(quantity) is not int or not 0 < quantity <= position.quantity:
+            raise ValueError("Invalid confirmed reduction")
+        fraction = quantity / position.quantity
+        entry_cost = position.entry_transaction_cost * fraction
+        self.cash += exit_price * quantity - exit_transaction_cost
         self.realized_pnl += (
-            (exit_price - position.entry_price) * position.quantity
-            - position.entry_transaction_cost
+            (exit_price - position.entry_price) * quantity
+            - entry_cost
             - exit_transaction_cost
         )
-        self.position_book.remove_position(symbol)
-        self._mark_prices.pop(symbol, None)
+        if quantity == position.quantity:
+            self.position_book.remove_position(symbol)
+            self._mark_prices.pop(symbol, None)
+        else:
+            position.quantity -= quantity
+            position.entry_transaction_cost -= entry_cost
+            self._mark_prices[symbol] = exit_price
         self._recalculate_accounting()
 
     def reverse_charge(self, symbol: str, amount: float, *, open_entry: bool) -> None:

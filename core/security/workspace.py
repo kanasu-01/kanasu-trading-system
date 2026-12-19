@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.execution.instructions import ExecutionSettings
 from core.research.activities import Conflict
 
 Identifier = Annotated[
@@ -145,6 +146,7 @@ class Inputs(Selections):
 
 
 class BacktestValues(Selections):
+    execution: ExecutionSettings | None = Field(None, exclude_if=lambda v: v is None)
     overrides: dict[Identifier, Text] | None = Field(None, max_length=100)
     selectedTimeframe: Text
     selectedTimezone: Text

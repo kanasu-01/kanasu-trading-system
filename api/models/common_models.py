@@ -33,3 +33,4 @@ class TimeframeOption(StrictApiModel):
 class StrategyOption(StrictApiModel):
     id: str
     name: str
+    assumptions: str | None = Field(None, exclude_if=lambda value: value is None)

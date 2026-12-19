@@ -238,7 +238,14 @@ class Stream:
         if self.confirmed and self.state(receipt) == "Stale":
             self.interrupt("Stale")
         if q["volume"] is not None:
-            update = LiveMarketUpdate(stamp, q["price"], q["volume"], q["sequence"])
+            update = LiveMarketUpdate(
+                stamp,
+                q["price"],
+                q["volume"],
+                q["sequence"],
+                q.get("bid"),
+                q.get("ask"),
+            )
             if session:
                 if self.session != session:
                     self.session = session

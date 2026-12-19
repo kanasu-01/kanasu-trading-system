@@ -40,6 +40,7 @@ def strategy_journey(page, url, width):
             "Candle interval",
             "Direction",
             "Sizing method",
+            "Entry type", "Exit validity", "Execution interval", "Limit confirmation",
             "Basis",
             "Value",
             "Anchor",
@@ -70,6 +71,10 @@ def strategy_journey(page, url, width):
             "number"
         )
         rule.get_by_label("Number", exact=True).fill("99")
+    field("Entry type").select_option("SL")
+    field("Entry trigger ₹").fill("101")
+    field("Entry limit ₹").fill("102")
+    field("Exit validity").select_option("IOC")
     section(4)
     button("Add size").click()
     field("Sizing method").select_option("Quantity")
@@ -93,9 +98,16 @@ def strategy_journey(page, url, width):
     expect(card).to_contain_text("Revision 1")
     card.get_by_text("Compare revisions").click()
     expect(card).to_contain_text("Long entry")
+    expect(card).to_contain_text("Buy entry · SL · DAY")
+    expect(card).to_contain_text("Sell exit · MKT · IOC")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     card.get_by_text("Open Backtesting with revision 1").click()
     expect(field("Strategy")).to_contain_text(title)
+    # The second viewport reopens the same owner's previous activity settings.
+    expect(field("Execution interval")).to_have_value("15m" if width == 390 else "1m")
+    field("Limit confirmation").select_option("Touch")
+    expect(page.locator(".order-settings").first).to_contain_text("sufficient liquidity")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def run(tmp):
@@ -112,10 +124,9 @@ def run(tmp):
     for key in list(os.environ):
         if key.startswith(("ANGELONE_", "KANASU_BACKUP_")) or key == "KANASU_BREACH_FILE":
             del os.environ[key]
-    from api.main import app
     from api import backtest_application as backtests
+    from api.main import app
     from tests.api.test_saved_backtest import LocalFixture
-
     from tests.market_reference import example
     os.environ["KANASU_HISTORY_RIGHTS"] = str(tmp / "rights.json")
     (tmp / "rights.json").write_text(
@@ -576,6 +587,8 @@ def run(tmp):
                 page.get_by_role("option", name=f"Morning {width}").click()
                 page.get_by_label("Timeframe").click()
                 page.get_by_role("option",name="15 Minutes").click()
+                # The isolated history fixture supplies 15-minute candles only.
+                page.get_by_role("combobox",name="Execution interval", exact=True).select_option("15m")
                 page.get_by_label("Backtest start").fill("2026-01-05T09:15")
                 page.get_by_label("Backtest end").fill("2026-01-05T10:30")
                 page.get_by_role("button", name="Run Backtest").click()
@@ -630,6 +643,8 @@ def run(tmp):
                 page.get_by_role("option", name=f"Morning {width}").click()
                 page.get_by_label("Timeframe").click()
                 page.get_by_role("option",name="15 Minutes").click()
+                # The isolated history fixture supplies 15-minute candles only.
+                page.get_by_role("combobox",name="Execution interval", exact=True).select_option("15m")
                 page.get_by_label("Backtest start").fill("2026-01-05T09:15")
                 page.get_by_label("Backtest end").fill("2026-01-05T10:30")
                 page.get_by_role("button", name="Run Backtest").click()

@@ -58,7 +58,7 @@
 | 52 | M9.8.8 | Live market data and automatic historical data collection | Implemented |
 | 53 | M9.8.9 | Common indicators, charts and analytics | Implemented |
 | 54 | M9.8.10 | Strategy creation and management | Implemented |
-| 55 | M9.8.11 | Common trading execution and order management | Not implemented |
+| 55 | M9.8.11 | Common trading execution and order management | Being implemented |
 | 56 | M9.8.12 | Capital, margin, risk, transaction charges and settlement | Not implemented |
 | 57 | M9.8.13 | Complete historical Backtesting workflow | Not implemented |
 | 58 | M9.8.14 | Historical results, reporting and replay | Not implemented |

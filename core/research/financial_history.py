@@ -7,12 +7,18 @@ together with the result reference. Fills and marks live in the result itself.
 
 import json
 from dataclasses import asdict
+from datetime import datetime
 
 from core.execution.brokerage_model import BrokerageResult
 from core.execution.execution_feedback import ConfirmedExecution
+from core.execution.order import OrderHistory
 from core.logging.events import emit
 from core.portfolio.financial_records import (
-    Account, Allocation, Journal, matches, require,
+    Account,
+    Allocation,
+    Journal,
+    matches,
+    require,
 )
 from core.research.reproducibility import canonical_fingerprint
 
@@ -26,27 +32,93 @@ def historical_journal(account, result, strategy, revision, symbol):
     if not bars or "initial_capital" not in result:
         raise FinancialDetailsUnavailable("Historical financial records unavailable")
     journal = Journal(account, bars[0]["timestamp"], result["initial_capital"])
+    transitions = OrderHistory()
     for index, bar in enumerate(bars):
         at = bar["timestamp"]
+        snapshot = bar.get("decision_snapshot", {})
+        events = snapshot.get("orders")
+        if events is not None:
+            fills = []
+            for event in events:
+                transitions.receive(event)
+                if event["status"] == "Filled":
+                    fills.append(event)
+            require(len(fills) == len(bar["executions"]), "Missing confirmed execution")
         for offset, raw in enumerate(bar["executions"]):
             fill = ConfirmedExecution(**{**raw, "charges": BrokerageResult(**raw["charges"])})
             require(fill.symbol == symbol and fill.timestamp == at, "Incorrect execution binding")
             # Recorded bar and fill indices identify the actual opening fill,
             # even with more than one fill at the same timestamp.
+            if events is not None:
+                event = fills[offset]
+                require(
+                    datetime.fromisoformat(event["at"]) == fill.timestamp
+                    and event["price"] == fill.price
+                    and event["reference"] == fill.reference_price
+                    and event["event"] == fill.event
+                    and event["filled"] == fill.quantity
+                    and event["charges"] == fill.charges.total_cost,
+                    "Order and fill disagree",
+                )
+                if fill.event == "BUY":
+                    hold = journal.reservations.get(event["order"])
+                    require(
+                        hold and hold.amount == event["released"], "Missing reservation"
+                    )
+                    journal.release(at, hold)
+                else:
+                    require(
+                        journal.positions[symbol].trade_id == event["position"],
+                        "Wrong exit allocation",
+                    )
             if fill.event == "BUY":
-                allocation = Allocation(account, strategy, revision, symbol, f"{index}/{offset}")
+                allocation = Allocation(
+                    account,
+                    strategy,
+                    revision,
+                    symbol,
+                    event["position"] if events is not None else f"{index}/{offset}",
+                )
             else:
                 allocation = journal.positions.get(symbol)
                 require(allocation is not None, "Missing opening execution")
             journal.settle(fill, allocation)
         if journal.positions:
             journal.value(at, journal.positions[symbol], bar["close"])
+        if events is not None:
+            for event in events:
+                oid = event["order"]
+                stamp = datetime.fromisoformat(event["at"])
+                if event["status"] == "Accepted" and event["reserved"]:
+                    journal.reserve(
+                        stamp,
+                        oid,
+                        Allocation(
+                            account, strategy, revision, symbol, event["position"]
+                        ),
+                        event["reserved"],
+                    )
+                elif event["status"] != "Filled" and event.get("released"):
+                    journal.release(stamp, journal.reservations[oid])
+            require(
+                matches(snapshot["reserved"], journal.reserved),
+                "Incorrect available cash",
+            )
         state = journal.portfolio
         require(matches(state.cash, bar["cash"]) and matches(state.equity, bar["equity"])
                 and state.position_size == bar["position_size"]
                 and matches(state.position_value, bar["financials"]["position_value"])
                 and matches(state.realized_pnl, bar["financials"]["net_realized_pnl"]),
                 "Historical account does not reconcile")
+    require(
+        all(
+            row["status"]
+            in ("Filled", "Expired", "Rejected", "Cancelled", "Outstanding")
+            for row in transitions.last.values()
+        ),
+        "Unresolved historical order",
+    )
+    require(not journal.reservations, "Unreleased historical reservation")
     return journal.history()
 
 
@@ -103,7 +175,19 @@ def wfa_accounts(run_id, result, strategy, revision, symbol):
             payload = stable_backtest_result_payload(source)
             # Strategy debug state is unnecessary for financial recovery.
             for bar in payload["bar_records"]:
-                bar["decision_snapshot"] = {}
+                snapshot = bar["decision_snapshot"]
+                bar["decision_snapshot"] = {
+                    k: snapshot[k]
+                    for k in (
+                        "orders",
+                        "reserved",
+                        "execution_interval",
+                        "primary_interval",
+                        "confirmation",
+                        "sufficient_liquidity",
+                    )
+                    if k in snapshot
+                }
             history = historical_journal(account, payload, strategy, revision, symbol)
             accounts.append(dict(result=payload, records=_records(history, strategy, revision, symbol)))
     return dict(run_id=run_id, symbol=symbol, accounts=accounts)

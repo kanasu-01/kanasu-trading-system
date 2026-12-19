@@ -6,10 +6,13 @@ changes holdings, settles trades and values the portfolio during recovery.
 
 from dataclasses import dataclass, replace
 from datetime import datetime
+from decimal import Decimal
 from math import fsum, isclose, isfinite
 
 from core.entities.position import Position
+from core.execution.brokerage_model import BrokerageResult
 from core.execution.execution_feedback import ConfirmedExecution
+from core.execution.order import WorkingOrder
 from core.portfolio.portfolio_manager import PortfolioManager
 
 
@@ -108,6 +111,7 @@ class FinancialHistory:
     unrealized_pnl: float
     archived: bool = False
     discrepancy: str | None = None
+    orders: tuple[dict, ...] = ()
 
     @property
     def available(self):
@@ -132,6 +136,8 @@ class Journal:
         self.marks = {}
         self.orders = set()
         self.trades = set()
+        self.partial_orders = {}
+        self.completed = set()
         self.reversed = set()
         self._record(at, "OPENING", capital)
 
@@ -183,6 +189,12 @@ class Journal:
         self._record(at, "REVERSAL" if reason else "RELEASE", -row.amount,
                      row.allocation, row.order_id, linked_entry=row.entry_id, reason=reason)
 
+    def position_key(self, allocation):
+        # A shared Paper account can hold independent lots in one instrument.
+        if self.account.environment == "PAPER":
+            return (allocation.strategy, allocation.revision, allocation.symbol)
+        return allocation.symbol
+
     def reverse(self, at, target, reason):
         require(identifier(reason) and target.entry_id not in self.reversed,
                 "Missing reason or already reversed")
@@ -194,8 +206,10 @@ class Journal:
                     "Unsupported reversal")
             allocation = target.allocation
             self.portfolio.reverse_charge(
-                allocation.symbol, -target.amount,
-                open_entry=self.positions.get(allocation.symbol) == allocation,
+                self.position_key(allocation),
+                -target.amount,
+                open_entry=self.positions.get(self.position_key(allocation))
+                == allocation,
             )
             self._record(at, "REVERSAL", -target.amount, allocation, target.order_id,
                          linked_entry=target.entry_id, reason=reason)
@@ -212,7 +226,7 @@ class Journal:
                 and number(fill.reference_price) and fill.reference_price > 0
                 and all(number(c) and c >= 0 for c in (cost, charges.brokerage, charges.taxes))
                 and matches(cost, charges.brokerage + charges.taxes), "Invalid execution or charges")
-        symbol, at = fill.symbol, fill.timestamp
+        symbol, at = self.position_key(allocation), fill.timestamp
         reservation = self.reservations.get(order_id)
         if reservation:
             require(fill.event == "BUY" and reservation.allocation == allocation,
@@ -242,6 +256,7 @@ class Journal:
                 fill.net_pnl, (price - position.entry_price) * qty
                 - position.entry_transaction_cost - cost), "Unreconciled exit")
             self.portfolio.close_position(symbol, price, cost)
+            self.completed.add(allocation.trade_id)
             del self.positions[symbol]
             del self.marks[symbol]
             amount = price * qty
@@ -253,11 +268,171 @@ class Journal:
             self._record(at, "CHARGE", -cost, allocation, order_id,
                          linked_entry=self.entries[-1].entry_id)
 
+    def confirm_part(
+        self, order: WorkingOrder, allocation, key, at, price, qty, charges, linked=()
+    ):
+        """Reconcile explicit partial feedback. Never split a simulated fill.
+
+        The existing cost model is charged on cumulative turnover, so a fixed
+        fee or brokerage cap applies once to the whole order. Each financial
+        row keeps the time and incremental cost of that confirmation.
+        """
+        oid = order.identity
+        symbol = self.position_key(allocation)
+        require(
+            allocation.account == self.account
+            and allocation.trade_id == order.link
+            and identifier(key)
+            and identifier(oid),
+            "Incorrect confirmation origin",
+        )
+        prior = self.partial_orders.get(oid)
+        require(
+            prior is None or (prior[0] == allocation and prior[1] is order),
+            "Wrong confirmation order",
+        )
+        if key in order.fills:
+            require(
+                prior and order.fills[key] == (Decimal(str(price)), qty),
+                "Conflicting confirmation",
+            )
+            return
+        require(
+            at >= self.entries[-1].timestamp
+            and number(price)
+            and price > 0
+            and type(qty) is int
+            and 0 < qty <= order.remaining,
+            "Invalid confirmation",
+        )
+        position = self.portfolio.position_book.get_position(symbol)
+        reserve = self.reservations.get(oid)
+        if order.buy:
+            require(
+                reserve
+                and reserve.allocation == allocation
+                and (
+                    (
+                        not prior
+                        and not position
+                        and allocation.trade_id not in self.trades
+                    )
+                    or (
+                        prior
+                        and self.positions.get(symbol) == allocation
+                        and position.quantity == order.filled
+                    )
+                ),
+                "Missing or conflicting entry commitment",
+            )
+        else:
+            require(
+                self.positions.get(symbol) == allocation
+                and order.remaining == position.quantity
+                and (prior or oid not in self.orders),
+                "Incorrect reduction",
+            )
+        require(
+            all(o.link == order.link and not o.buy and o is not order for o in linked),
+            "Incorrect linked protection",
+        )
+        before = (
+            charges(float(order.turnover)) if order.filled else BrokerageResult(0, 0, 0)
+        )
+        after = charges(float(order.turnover) + price * qty)
+        delta = BrokerageResult(
+            *(
+                round(getattr(after, k) - getattr(before, k), 10)
+                for k in ("brokerage", "taxes", "total_cost")
+            )
+        )
+        cost = delta.total_cost
+        require(
+            number(cost) and cost >= 0 and matches(cost, delta.brokerage + delta.taxes),
+            "Invalid order charges",
+        )
+        if order.buy:
+            held = reserve.amount * (order.remaining - qty) / order.remaining
+            require(
+                price * qty + cost + held
+                <= self.portfolio.cash - self.reserved + reserve.amount,
+                "Insufficient available cash",
+            )
+            self.release(at, reserve)
+            if held:
+                self._record(at, "RESERVE", held, allocation, oid)
+                self.entries[-1] = replace(
+                    self.entries[-1], reserved=self.reserved + held
+                )
+                self.reservations[oid] = self.entries[-1]
+            order.reserved = held
+            if prior:
+                self.portfolio.complete_entry(symbol, qty, price, cost)
+            else:
+                self.portfolio.open_position(
+                    Position(symbol, at, price, cost, qty, None, "LONG", None)
+                )
+                self.trades.add(allocation.trade_id)
+                self.positions[symbol] = allocation
+        else:
+            realized = self.portfolio.realized_pnl
+            self.portfolio.close_position(symbol, price, cost, confirmed_quantity=qty)
+        self.orders.add(oid)
+        self.partial_orders[oid] = (allocation, order)
+        order.confirm(key, price, qty)
+        position = self.portfolio.position_book.get_position(symbol)
+        for other in linked:
+            other.quantity = other.filled + (position.quantity if position else 0)
+        if position:
+            self.marks[symbol] = (price, at)
+        else:
+            self.completed.add(allocation.trade_id)
+            del self.positions[symbol], self.marks[symbol]
+        event = (
+            "BUY"
+            if order.buy
+            else {"Stop": "STOP_EXIT", "Target": "TARGET_EXIT"}.get(
+                order.purpose, "SELL"
+            )
+        )
+        fill = ConfirmedExecution(
+            event,
+            allocation.symbol,
+            at,
+            price,
+            price,
+            qty,
+            delta,
+            None if order.buy else self.portfolio.realized_pnl - realized,
+        )
+        self._record(
+            at,
+            event,
+            price * qty * (-1 if order.buy else 1),
+            allocation,
+            oid,
+            pending_cost=cost,
+            fill=fill,
+        )
+        if cost:
+            self._record(
+                at,
+                "CHARGE",
+                -cost,
+                allocation,
+                oid,
+                linked_entry=self.entries[-1].entry_id,
+            )
+
     def value(self, at, allocation, price):
-        require(self.positions.get(allocation.symbol) == allocation and number(price) and price > 0,
-                "Invalid position or mark")
-        self.marks[allocation.symbol] = (price, at)
+        require(
+            self.positions.get(self.position_key(allocation)) == allocation
+            and number(price)
+            and price > 0,
+            "Invalid position or mark",
+        )
+        self.marks[self.position_key(allocation)] = (price, at)
         previous = self.portfolio.position_value
-        self.portfolio.mark_to_market({allocation.symbol: price})
+        self.portfolio.mark_to_market({self.position_key(allocation): price})
         self._record(at, "VALUATION", self.portfolio.position_value - previous,
                      allocation, mark=price)

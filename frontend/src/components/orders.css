@@ -1,0 +1,54 @@
+.order-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+}
+.order-settings {
+  margin: 1rem 0;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.order-settings label,
+.order-grid label {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.5rem 0;
+}
+.order-settings input,
+.order-settings select,
+.order-settings button {
+  color: inherit;
+  background: inherit;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.55rem;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+}
+.order-settings select option {
+  color: CanvasText;
+  background: Canvas;
+}
+.order-settings summary {
+  cursor: pointer;
+  padding: 0.65rem 0;
+  font-weight: 600;
+}
+.order-settings details {
+  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+.order-settings dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.6rem;
+}
+.order-settings dt {
+  text-transform: capitalize;
+  font-weight: 600;
+}
+.order-settings p {
+  margin: 0.65rem 0;
+}

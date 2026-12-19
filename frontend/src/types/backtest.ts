@@ -16,6 +16,7 @@ export interface TimeframeConfig {
 }
 
 export type SavedSelection = {
+  execution?: import("@/components/orderSettings").Settings;
   identity: string;
   revision: number;
   selected?: string | null;

@@ -352,3 +352,19 @@ def assess_trial(request: Request, trial: str):
         raise Conflict(
             "Qualification unavailable. Verify the policy and original evidence."
         ) from exc
+
+
+@router.get("/orders/paper")
+def paper_orders(request: Request):
+    """Read the verified owner ledger without provisioning or activating it."""
+    from core.portfolio.paper_records import PaperFinancialStore
+
+    store = PaperFinancialStore(
+        workers(request).config.research_database_path, owner_id=1
+    )
+    if not store.path.exists():
+        return []
+    try:
+        return store.current().orders
+    except (OSError, ValueError) as exc:
+        raise Conflict("Check the shared Paper account before reading orders.") from exc

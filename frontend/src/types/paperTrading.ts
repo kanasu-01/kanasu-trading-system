@@ -4,6 +4,7 @@ export interface SymbolConfig {
 }
 
 export interface StrategyConfig {
+  assumptions?: string;
   id: string;
   name: string;
 }

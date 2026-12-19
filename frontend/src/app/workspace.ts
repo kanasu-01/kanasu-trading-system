@@ -64,6 +64,8 @@ export async function readInputs(name: FormName): Promise<Inputs> {
         selections: JSON.stringify(response.values.selections ?? {}),
       },
     };
+  if (response.values.execution)
+    response.values.execution = JSON.stringify(response.values.execution);
   if (response.values.overrides)
     response.values.overrides = JSON.stringify(response.values.overrides);
   return response;
@@ -91,7 +93,13 @@ export async function saveInputs(name: FormName, form: Inputs, clear = false) {
         : name === "wfa"
           ? { query: values.query, selections: JSON.parse(values.selections) }
           : values.overrides
-            ? { ...values, overrides: JSON.parse(values.overrides) }
+            ? {
+                ...values,
+                overrides: JSON.parse(values.overrides),
+                execution: values.execution
+                  ? JSON.parse(values.execution)
+                  : undefined,
+              }
             : values,
     base,
     request,

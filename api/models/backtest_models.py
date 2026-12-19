@@ -1,9 +1,6 @@
 from datetime import datetime
-from uuid import UUID
-from core.strategies.library import Selection
-
-from core.backtest.bar_record import BarRecord
 from typing import Literal, Self
+from uuid import UUID
 
 from pydantic import (
     Field,
@@ -17,7 +14,6 @@ from api.application_catalog import (
     SUPPORTED_TIMEFRAMES,
     SUPPORTED_TIMEZONES,
 )
-
 from api.models.common_models import (
     MarketOption,
     StrategyOption,
@@ -25,6 +21,8 @@ from api.models.common_models import (
     SymbolOption,
     TimeframeOption,
 )
+from core.backtest.bar_record import BarRecord
+from core.strategies.library import Selection
 
 
 def _supported_value(
@@ -115,7 +113,7 @@ class BacktestRunRequest(StrictApiModel):
     ) -> str:
         return _supported_value(
             value,
-            supported=SUPPORTED_TIMEFRAMES,
+            supported=SUPPORTED_TIMEFRAMES | {"1m", "3m", "10m", "30m", "1h", "1d"},
             field_name="timeframe",
         )
 
@@ -150,7 +148,10 @@ class BacktestRunRequest(StrictApiModel):
         if isinstance(self.strategy_params, Selection):
             if str(self.strategy_params.identity) != self.strategy_id or not self.instrument_id:
                 raise ValueError("Check strategy identity and instrument.")
-        elif self.strategy_id not in SUPPORTED_STRATEGIES:
+        elif (
+            self.timeframe not in SUPPORTED_TIMEFRAMES
+            or self.strategy_id not in SUPPORTED_STRATEGIES
+        ):
             raise ValueError("Select an exact strategy revision.")
         if _is_aware(self.start) != _is_aware(self.end):
             raise ValueError(

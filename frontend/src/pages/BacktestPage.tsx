@@ -1,3 +1,10 @@
+import {
+  defaults as initialExecution,
+  fromBars,
+  compatible,
+  type Settings,
+} from "@/components/orderSettings";
+import { Orders, Assumptions } from "@/components/Orders";
 import { CandleChart } from "@/components/ChartViews";
 import { local } from "@/components/useMarket";
 import { Evidence } from "@/components/MarketEvidence";
@@ -203,6 +210,9 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
 
   const [selectedStrategy, setSelectedStrategy] = useState("");
 
+  const [execution, configure] = useState<Settings>(() =>
+    saved.execution ? JSON.parse(saved.execution) : initialExecution,
+  );
   const [overrides, adjust] = useState<Record<string, string>>(() =>
     JSON.parse(saved.overrides || "{}"),
   );
@@ -285,6 +295,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
       fastPeriod,
       slowPeriod,
       overrides: JSON.stringify(overrides),
+      execution: JSON.stringify(execution),
       [name]: value,
     });
     apply(value);
@@ -365,7 +376,10 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
             ? saved.selectedStrategy
             : "",
           saved.selectedTimeframe &&
-          !data.timeframes.some((x) => x.id === saved.selectedTimeframe)
+          !data.timeframes.some((x) => x.id === saved.selectedTimeframe) &&
+          !data.strategies.some(
+            (x) => x.id === selection && x.interval === saved.selectedTimeframe,
+          )
             ? saved.selectedTimeframe
             : "",
           saved.selectedTimezone &&
@@ -486,14 +500,14 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
       const payload: BacktestRunRequest = {
         symbol: selectedSymbol,
         ...(selectedInstrument ? { instrument_id: selectedInstrument } : {}),
-        timeframe: selectedTimeframe,
+        timeframe: choice?.selection ? execution.resolution : selectedTimeframe,
         strategy_id: choice?.selection?.identity ?? selectedStrategy,
         start,
         end,
         timezone: selectedTimezone,
         initial_capital: capital,
         strategy_params: choice?.selection
-          ? { ...choice.selection, overrides }
+          ? { ...choice.selection, overrides, execution }
           : {
               fast_period: fast,
               slow_period: slow,
@@ -561,7 +575,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
     (choice?.selection
       ? selectedTimeframe === choice.interval &&
         selectedInstrument === choice.signal &&
-        config.timeframes.some((t) => t.id === choice.interval)
+        compatible(choice.interval ?? "").includes(execution.resolution)
       : periodsValid) &&
     rangeValid &&
     Boolean(
@@ -733,6 +747,14 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                       </SelectTrigger>
 
                       <SelectContent>
+                        {choice?.interval &&
+                          !config.timeframes.some(
+                            (t) => t.id === choice.interval,
+                          ) && (
+                            <SelectItem value={choice.interval}>
+                              {choice.interval}
+                            </SelectItem>
+                          )}
                         {config.timeframes.map((timeframe) => (
                           <SelectItem key={timeframe.id} value={timeframe.id}>
                             {timeframe.label}
@@ -774,6 +796,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                           fastPeriod,
                           slowPeriod,
                           overrides: "{}",
+                          execution: JSON.stringify(execution),
                         });
                       }}
                     >
@@ -903,14 +926,21 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                       </p>
                       {(selectedInstrument !== choice.signal ||
                         selectedTimeframe !== choice.interval ||
-                        !config.timeframes.some(
-                          (t) => t.id === choice.interval,
-                        )) && (
+                        !compatible(choice.interval ?? "").length) && (
                         <p role="alert">
                           Choose a supported instrument and interval that match
                           the revision.
                         </p>
                       )}
+                      <Assumptions
+                        interval={choice.interval ?? ""}
+                        value={execution}
+                        set={(next) =>
+                          edit("execution", JSON.stringify(next), (v) =>
+                            configure(JSON.parse(v)),
+                          )
+                        }
+                      />
                       {Object.entries(choice.values ?? {}).map(
                         ([name, value]) => (
                           <label className="block" key={name}>
@@ -1102,6 +1132,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                       };
                       setSelectedSymbol(defaults.selectedSymbol);
                       pin("");
+                      configure(initialExecution);
                       setSelectedTimeframe(defaults.selectedTimeframe);
                       setSelectedStrategy(defaults.selectedStrategy);
                       adjust({});
@@ -1200,6 +1231,15 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                   {backtestResult.attempt_id && (
                     <div>Attempt {backtestResult.attempt_id}</div>
                   )}
+                  <Orders
+                    key={backtestResult.evidence_id}
+                    events={fromBars(backtestResult.bar_records)}
+                    activity={[
+                      "Backtest",
+                      backtestResult.attempt_id,
+                      backtestResult.evidence_id,
+                    ].join(" ")}
+                  />
                   {backtestResult.strategy_params && (
                     <div>
                       Recorded parameters ·{" "}

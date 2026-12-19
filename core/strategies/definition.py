@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import Field, StrictInt, model_validator
 
+from core.execution.instructions import Instruction, ProtectionTerms
 from core.market_data.reference import Interval, Record, Rule, Text
 from core.market_data.selection import related
 from core.strategies.conditions import Expression
@@ -77,6 +78,9 @@ class Parameter(Record):
 
 
 class Direction(Record):
+    entryOrder: Instruction = Instruction()
+    exitOrder: Instruction = Instruction()
+    protectionOrder: ProtectionTerms = ProtectionTerms()
     entry: Expression
     exit: Expression
     repeat: bool = False
@@ -130,6 +134,17 @@ class Rules(Record):
             raise ValueError(
                 "Intraday requires an intraday interval, cutoff and session exit."
             )
+        for side, buy in ((self.long, True), (self.short, False)):
+            if side:
+                side.entryOrder.check(buy)
+                side.exitOrder.check(not buy)
+                if self.style == "Intraday" and "GTC" in (
+                    side.entryOrder.validity,
+                    side.exitOrder.validity,
+                    side.protectionOrder.validity,
+                    side.protectionOrder.targetValidity,
+                ):
+                    raise ValueError("GTC requires a positional strategy.")
         if self.cutoff and self.leave and self.cutoff.basis == self.leave.basis:
             sign = -1 if self.leave.basis == "Before close" else 1
             if sign * (self.leave.minutes - self.cutoff.minutes) <= 0:
@@ -243,6 +258,14 @@ class Rules(Record):
                     "Next eligible candle" if side.repeat else "Require a fresh signal",
                 ]
             )
+            terms = side.protectionOrder
+            lines.extend(
+                [
+                    f"{'Buy' if name == 'Long' else 'Sell'} entry · {side.entryOrder.describe()}",
+                    f"{'Sell' if name == 'Long' else 'Buy'} exit · {side.exitOrder.describe()}",
+                    f"Linked stop {terms.kind} · {terms.validity} · {terms.offset} ticks beyond trigger · Target limit {terms.targetValidity} where enabled",
+                ]
+            )
             for i, row in enumerate(side.protections, 1):
                 levels = [
                     f"{label} {v.basis} {text(v.amount)}" if v else label + " disabled"
@@ -335,7 +358,15 @@ def substitute(tree, values=None, depth=0, kinds=None, field="", parent=None):
                     valid = kind == "Yes/No"
                 elif field == "params":
                     valid = kind in ("Whole", "Decimal")
-                elif field in ("amount", "threshold", "value", "strike", "activation"):
+                elif field in (
+                    "amount",
+                    "threshold",
+                    "value",
+                    "strike",
+                    "activation",
+                    "trigger",
+                    "limit",
+                ):
                     valid = kind in ("Whole", "Decimal", "Percent")
                 else:
                     valid = kind == "Choice"

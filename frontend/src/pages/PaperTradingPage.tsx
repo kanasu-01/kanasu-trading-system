@@ -135,6 +135,7 @@ function AccountMetrics({ snapshot }: { snapshot: PaperTradingSnapshot }) {
   );
 }
 
+import { PaperOrders } from "@/components/Orders";
 export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
   const { stale } = useContext(System);
   const auth = useContext(SessionContext);
@@ -463,6 +464,7 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
           </div>
         </div>
 
+        {auth && <PaperOrders />}
         <DashboardSection title="Configuration">
           <Card>
             <CardContent className="p-6">
@@ -510,6 +512,13 @@ export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
                           ))}
                         </SelectContent>
                       </Select>
+                      <p>
+                        {
+                          config.strategies.find(
+                            (s) => s.id === selectedStrategy,
+                          )?.assumptions
+                        }
+                      </p>
                     </div>
 
                     <div>

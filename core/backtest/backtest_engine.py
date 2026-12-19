@@ -1,23 +1,22 @@
-from typing import List
-from core.runtime.activity import observer, progress
 import uuid
+from typing import List
 
+from core.backtest.backtest_result import BacktestResult
+from core.backtest.bar_record import BarRecorder
 from core.entities.candle import Candle
 from core.entities.candle_series import CandleSeries
-from core.strategies.strategy_runner import StrategyRunner
-from core.strategies.saved_strategy import SavedStrategy
-from core.strategies.base_strategy import BaseStrategy
-from core.backtest.bar_record import BarRecorder
+from core.execution.pending_intent import PendingIntent
 from core.execution.trade_execution_engine import TradeExecutionEngine
-from core.runtime.runtime_context import (
-    RuntimeContext,
-)
+from core.logging.logger import get_logger
+from core.runtime.activity import observer, progress
 from core.runtime.dataset_context import (
     DatasetContext,
 )
-from core.logging.logger import get_logger
-from core.backtest.backtest_result import BacktestResult
-from core.execution.pending_intent import PendingIntent
+from core.runtime.runtime_context import (
+    RuntimeContext,
+)
+from core.strategies.base_strategy import BaseStrategy
+from core.strategies.strategy_runner import StrategyRunner
 
 
 class BacktestEngine:
@@ -74,10 +73,20 @@ class BacktestEngine:
             f"Session={self.session_id} | "
             f"Strategy={self.strategy.name}"
         )
-        series = CandleSeries(
-            list(history_bars or [])
-        )
+        series = CandleSeries()
+        book = self.execution_engine.orders
+        if book:
+            if self.dataset_context.timeframe != self.strategy.resolution:
+                raise ValueError("Verify execution interval")
+            if not hasattr(candles, "__len__"):
+                candles = list(candles)
+        fills = []
+
         self.runner.start(series)
+        for history in history_bars or []:
+            primary = self.strategy.completed(history) if book else history
+            if primary:
+                series.append(primary)
         pending_intent = None
 
         monitor = observer.get()
@@ -89,19 +98,16 @@ class BacktestEngine:
             try:
 
                 feedback_events = self.execution_engine.process_backtest_candle(
-                    pending_signal=(
-                        pending_intent.signal if pending_intent else None
-                    ),
+                    pending_signal=(pending_intent.signal if pending_intent else None),
                     decision_close=(
                         pending_intent.decision_close if pending_intent else None
                     ),
                     rejection_midpoint=(
-                        pending_intent.rejection_midpoint
-                        if pending_intent
-                        else None
+                        pending_intent.rejection_midpoint if pending_intent else None
                     ),
                     candle=candle,
                     execution_index=len(series),
+                    final=bool(book and index == len(candles) - 1),
                     symbol=self.dataset_context.symbol,
                 )
                 self.runner.deliver_execution_feedback(feedback_events)
@@ -110,15 +116,45 @@ class BacktestEngine:
                     price=candle.close,
                 )
 
-                if isinstance(self.strategy, SavedStrategy):
+                primary = candle
+                if book:
+                    fills.extend(self.execution_engine.executions)
+                    primary = self.strategy.completed(candle)
+                    self.strategy.debug = {}
+                    if not primary:
+                        book.observe_protection(candle, self.dataset_context.symbol)
+                if book and primary:
                     self.strategy.prepare_observation(
-                        candle.timestamp,
+                        primary.timestamp,
                         self.execution_engine.portfolio_manager.snapshot(),
                         self.initial_capital,
-                        self.execution_engine.executions,
-                        self.execution_engine.portfolio_manager.position_book.get_position(self.dataset_context.symbol),
+                        fills,
+                        self.execution_engine.portfolio_manager.position_book.get_position(
+                            self.dataset_context.symbol
+                        ),
                     )
-                signal = self.runner.on_new_candle(candle)
+                    fills.clear()
+                signal = self.runner.on_new_candle(primary) if primary else None
+                if book:
+                    if primary:
+                        book.submit(signal, primary, self.dataset_context.symbol)
+                    s = self.strategy
+                    at = min(candle.timestamp + s.observation_step, book.session.end)
+                    if at == book.session.end:
+                        book.expire(at, "Session ended")
+                    if index == len(candles) - 1:
+                        book.outstanding(at)
+                        book.cancel_all(at, "End of evaluation")
+                    s.debug.update(
+                        orders=book.events,
+                        reserved=s.reserved,
+                        execution_interval=s.resolution,
+                        primary_interval=s.rules.interval,
+                        confirmation="Beyond" if book.beyond else "Touch",
+                        sufficient_liquidity=True,
+                    )
+                    book.events = []
+
                 pending_intent = (
                     PendingIntent(
                         signal=signal,

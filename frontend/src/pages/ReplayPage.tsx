@@ -9,6 +9,8 @@ import { SavedBacktests } from "../components/SavedBacktests";
 import { PerformancePanel } from "../PerformancePanel";
 import { Button } from "@/components/ui/button";
 import { AppLayout } from "../app/AppLayout";
+import { Orders } from "@/components/Orders";
+import { fromBars } from "@/components/orderSettings";
 import { useReplayController } from "../runtime/replay/useReplayController";
 
 export function ReplayPage() {
@@ -167,10 +169,16 @@ function Playback({
       <div className="flex flex-wrap gap-2">
         <DecisionBox label="Strategy signal" value={bar.signal} />
         <DecisionBox label="Strategy state" value={bar.state} />
-        {Object.entries(bar.decision_snapshot).map(([key, value]) => (
-          <DecisionBox key={key} label={key} value={value} />
-        ))}
+        {Object.entries(bar.decision_snapshot)
+          .filter(([key]) => key !== "orders")
+          .map(([key, value]) => (
+            <DecisionBox key={key} label={key} value={value} />
+          ))}
       </div>
+      <Orders
+        events={fromBars(records)}
+        activity={`Replay · ${attempt} · ${evidence}`}
+      />
       <PerformancePanel
         dataset={"Historical Replay · " + evidence}
         records={records}

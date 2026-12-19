@@ -23,7 +23,11 @@ export type Size = {
   method: string | { parameter: string };
   amount?: Num;
 };
+import type { Terms } from "@/components/Orders";
 export type Side = {
+  entryOrder?: Terms;
+  exitOrder?: Terms;
+  protectionOrder?: Terms;
   entry?: Expr;
   exit?: Expr;
   repeat?: boolean | { parameter: string };
