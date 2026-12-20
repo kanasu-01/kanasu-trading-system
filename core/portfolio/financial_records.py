@@ -9,6 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from math import fsum, isclose, isfinite
 
+from core.portfolio.obligations import RiskState
 from core.entities.position import Position
 from core.execution.brokerage_model import BrokerageResult
 from core.execution.execution_feedback import ConfirmedExecution
@@ -113,14 +114,147 @@ class FinancialHistory:
     discrepancy: str | None = None
     orders: tuple[dict, ...] = ()
 
+    commitments: float = 0
+    margin: float = 0
+    restrictions: tuple[str, ...] = ()
+    obligations: tuple = ()
+    net_contributions: float = 0
+    exposures: tuple = ()
+    valuation_issues: tuple[str, ...] = ()
+    risk_limits: tuple = ()
+    session_start: float = 0
+    peak: float = 0
+    completed_today: int = 0
+    external_flows: float = 0
+    session_date: str | None = None
+
+    def summary(self):
+        last = self.entries[-1]
+        lots = [
+            (h.allocation, h.quantity * h.mark, "Equity", h.marked_at)
+            for h in self.holdings
+        ]
+        lots.extend(self.exposures)
+        long = fsum(value for _, value, _, _ in lots if value > 0)
+        short = -fsum(value for _, value, _, _ in lots if value < 0)
+        consolidated = {}
+        for h in self.holdings:
+            symbol = h.allocation.symbol
+            value, quantity = consolidated.get(symbol, (0, 0))
+            consolidated[symbol] = (
+                value + h.entry_price * h.quantity,
+                quantity + h.quantity,
+            )
+        daily_net = last.equity - self.session_start - self.external_flows
+        drawdown = (
+            (self.peak - last.equity) * 100 / self.peak if self.peak > 0 else None
+        )
+        used = (
+            last.reserved
+            + self.commitments
+            + sum(h.quantity * h.mark for h in self.holdings)
+        )
+        measurements = {
+            "daily_amount": max(0, -daily_net),
+            "daily_percent": max(0, -daily_net) * 100 / self.session_start
+            if self.session_start > 0
+            else None,
+            "drawdown": drawdown,
+            "positions": len(lots),
+            "completed": self.completed_today,
+            "utilization": used * 100 / last.equity if last.equity > 0 else None,
+        }
+        utilization = {}
+        for name, limit in self.risk_limits:
+            if name not in measurements or limit is None:
+                continue
+            current = measurements[name]
+            if self.valuation_issues and name not in ("positions", "completed"):
+                current = None
+            utilization[name] = {
+                "actual": current,
+                "remaining": max(0, float(limit) - current)
+                if current is not None
+                else None,
+                "status": "Unknown"
+                if current is None
+                else "Reached"
+                if current >= float(limit)
+                else "Within limit",
+            }
+        return dict(
+            measured_limits=utilization,
+            consolidated={
+                symbol: {"quantity": q, "average": cost / q}
+                for symbol, (cost, q) in consolidated.items()
+            },
+            daily_net=daily_net,
+            drawdown_percent=drawdown,
+            account=self.account.account_id,
+            as_of=last.timestamp.isoformat(),
+            initial=self.entries[0].equity,
+            contributed=self.net_contributions,
+            cash=last.cash,
+            available=self.available,
+            withdrawable=max(0, self.available)
+            if not self.discrepancy and not self.valuation_issues
+            else None,
+            reserved=last.reserved,
+            margin=self.margin,
+            utilization=100 * self.margin / last.equity if last.equity > 0 else None,
+            shortfall=max(0, -self.available),
+            equity=last.equity,
+            realized=self.realized_pnl,
+            unrealized=self.unrealized_pnl,
+            net=last.equity - self.net_contributions,
+            long=long,
+            short=short,
+            gross_exposure=long + short,
+            net_exposure=long - short,
+            positions=[
+                dict(
+                    symbol=a.symbol,
+                    strategy=a.strategy,
+                    revision=a.revision,
+                    product=product,
+                    exposure=value,
+                    marked_at=stamp.isoformat(),
+                )
+                for a, value, product, stamp in lots
+            ],
+            restrictions=self.restrictions,
+            pending=[reason for _, reason in self.obligations],
+            valuation=self.valuation_issues,
+            limits=dict(self.risk_limits),
+            peak=self.peak,
+            session_start=self.session_start,
+            completed_today=self.completed_today,
+        )
+
     @property
     def available(self):
         last = self.entries[-1]
-        return last.cash - last.reserved
+        return last.cash - last.reserved - self.commitments
 
     @property
     def allows_new_entries(self):
-        return self.account.environment == "PAPER" and not self.archived and not self.discrepancy
+        return self.permits_entry(0)
+
+    def permits_entry(self, reserved):
+        # The journal releases the matching hold and checks capacity again at fill.
+        return (
+            self.account.environment == "PAPER"
+            and not self.archived
+            and not self.discrepancy
+            and (
+                not self.restrictions
+                or (
+                    self.restrictions == ("Capital utilization",)
+                    and reserved > 0
+                    and matches(self.entries[-1].reserved, reserved)
+                )
+            )
+        )
 
 
 class Journal:
@@ -139,6 +273,14 @@ class Journal:
         self.partial_orders = {}
         self.completed = set()
         self.reversed = set()
+        self.contracts = {}
+        self.obligations = {}
+        self.stale = {}
+        self.dividends = {}
+        self.actions = set()
+        self.risk = RiskState(capital)
+        self.restrictions = ()
+
         self._record(at, "OPENING", capital)
 
     def history(self, *, archived=False, discrepancy=None):
@@ -147,13 +289,72 @@ class Journal:
                     position.entry_time, *self.marks[symbol])
             for symbol, position in self.portfolio.position_book.positions.items()
         )
-        return FinancialHistory(self.account, tuple(self.entries), holdings,
-                                self.portfolio.realized_pnl, self.portfolio.unrealized_pnl,
-                                archived, discrepancy)
+        return FinancialHistory(
+            self.account,
+            tuple(self.entries),
+            holdings,
+            self.portfolio.realized_pnl,
+            self.portfolio.unrealized_pnl,
+            archived,
+            discrepancy,
+            commitments=self.portfolio.cash - self.portfolio.available,
+            margin=sum(self.portfolio.margin.values()),
+            restrictions=self.restrictions,
+            obligations=tuple(self.obligations.items()),
+            valuation_issues=tuple(self.stale.values()),
+            risk_limits=tuple(self.risk.limits.model_dump(mode="json").items()),
+            session_start=self.risk.opening,
+            peak=self.risk.peak,
+            completed_today=self.risk.completed,
+            external_flows=self.risk.flows,
+            session_date=self.risk.session.isoformat() if self.risk.session else None,
+            net_contributions=self.portfolio.contributions,
+            exposures=tuple(
+                (a, float(c.terms.units * c.mark), c.terms.product, c.at)
+                for a, c in self.contracts.items()
+            ),
+        )
 
     @property
     def reserved(self):
         return fsum(row.amount for row in self.reservations.values())
+
+    @property
+    def available(self):
+        return self.portfolio.available - self.reserved
+
+    def assess(self, *, resume=False):
+        p = self.portfolio
+        used = self.reserved + p.position_value + p.cash - p.available
+        self.restrictions = self.risk.assess(
+            p.equity, len(self.positions) + len(self.contracts), used, resume=resume
+        )
+        if self.available < -1e-7:
+            self.restrictions += ("Margin shortfall",)
+        if self.stale:
+            self.restrictions += ("Incomplete valuation",)
+        if self.obligations:
+            self.restrictions += ("Unresolved obligation",)
+
+    def check_capacity(self, amount):
+        require(
+            not self.restrictions and amount <= self.available,
+            "Insufficient funds or restricted account",
+        )
+        limits = self.risk.limits
+        if limits.positions:
+            require(
+                len(self.positions) + len(self.contracts) + len(self.reservations)
+                < limits.positions,
+                "Open position limit",
+            )
+        if limits.utilization:
+            p = self.portfolio
+            require(
+                (p.position_value + p.cash - self.available + amount) * 100
+                <= p.equity * float(limits.utilization),
+                "Capital utilization limit",
+            )
 
     def _record(self, at, kind, amount, allocation=None, order_id=None, *, pending_cost=0, **facts):
         require(isinstance(at, datetime) and (not self.entries or at >= self.entries[-1].timestamp),
@@ -162,6 +363,7 @@ class Journal:
                                         self.portfolio.total_pnl, self.reserved)),
                 "Non-finite financial record")
         require(allocation is None or allocation.account == self.account, "Wrong financial account")
+        self.assess()
         self.entries.append(Entry(
             self.account, len(self.entries) + 1, at, kind, amount,
             self.portfolio.cash + pending_cost, self.portfolio.equity + pending_cost,
@@ -170,17 +372,21 @@ class Journal:
 
     def reserve(self, at, order_id, allocation, amount):
         require(identifier(order_id) and order_id not in self.orders, "Duplicate order")
-        require(number(amount) and 0 < amount <= self.portfolio.cash - self.reserved,
-                "Insufficient available cash")
+        require(
+            number(amount) and 0 < amount <= self.available,
+            "Insufficient available cash",
+        )
         require(allocation.account == self.account and allocation.trade_id not in self.trades
                 and all(e.allocation.trade_id != allocation.trade_id
                         for e in self.reservations.values()), "Invalid reservation reference")
+        self.check_capacity(amount)
         self.orders.add(order_id)
         self._record(at, "RESERVE", amount, allocation, order_id)
         row = self.entries[-1]
         # A commitment changes available cash only.
         self.entries[-1] = replace(row, reserved=fsum((self.reserved, amount)))
         self.reservations[order_id] = self.entries[-1]
+        self.assess()
 
     def release(self, at, target, reason=None):
         row = self.reservations.get(target.order_id)
@@ -240,8 +446,7 @@ class Journal:
             require(fill.net_pnl is None and allocation.trade_id not in self.trades
                     and all(row.allocation.trade_id != allocation.trade_id
                             for row in self.reservations.values()), "Duplicate or invalid trade")
-            require(price * qty + cost <= self.portfolio.cash - self.reserved,
-                    "Insufficient available cash")
+            self.check_capacity(price * qty + cost)
             self.trades.add(allocation.trade_id)
             # Recovery has no authority to invent a protective price or bar index.
             self.portfolio.open_position(Position(symbol, at, price, cost, qty, None, "LONG", None))
@@ -256,6 +461,8 @@ class Journal:
                 fill.net_pnl, (price - position.entry_price) * qty
                 - position.entry_transaction_cost - cost), "Unreconciled exit")
             self.portfolio.close_position(symbol, price, cost)
+            self.stale.pop(allocation, None)
+            self.risk.completed += 1
             self.completed.add(allocation.trade_id)
             del self.positions[symbol]
             del self.marks[symbol]
@@ -336,10 +543,26 @@ class Journal:
             all(o.link == order.link and not o.buy and o is not order for o in linked),
             "Incorrect linked protection",
         )
+        from core.execution.charge_schedule import ChargeSchedule
+
+        def cumulative(value, units):
+            if not isinstance(charges, ChargeSchedule):
+                return charges(float(value))
+            lines = charges.order_total(value, units)
+            brokerage = sum(v for k, v in lines.items() if k.casefold() == "brokerage")
+            total = sum(lines.values())
+            return BrokerageResult(
+                float(brokerage), float(total - brokerage), float(total)
+            )
+
         before = (
-            charges(float(order.turnover)) if order.filled else BrokerageResult(0, 0, 0)
+            cumulative(order.turnover, order.filled)
+            if order.filled
+            else BrokerageResult(0, 0, 0)
         )
-        after = charges(float(order.turnover) + price * qty)
+        after = cumulative(
+            order.turnover + Decimal(str(price)) * qty, order.filled + qty
+        )
         delta = BrokerageResult(
             *(
                 round(getattr(after, k) - getattr(before, k), 10)
@@ -354,8 +577,7 @@ class Journal:
         if order.buy:
             held = reserve.amount * (order.remaining - qty) / order.remaining
             require(
-                price * qty + cost + held
-                <= self.portfolio.cash - self.reserved + reserve.amount,
+                price * qty + cost + held <= self.available + reserve.amount,
                 "Insufficient available cash",
             )
             self.release(at, reserve)
@@ -386,6 +608,8 @@ class Journal:
         if position:
             self.marks[symbol] = (price, at)
         else:
+            self.stale.pop(allocation, None)
+            self.risk.completed += 1
             self.completed.add(allocation.trade_id)
             del self.positions[symbol], self.marks[symbol]
         event = (
@@ -431,6 +655,7 @@ class Journal:
             and price > 0,
             "Invalid position or mark",
         )
+        self.stale.pop(allocation, None)
         self.marks[self.position_key(allocation)] = (price, at)
         previous = self.portfolio.position_value
         self.portfolio.mark_to_market({self.position_key(allocation): price})

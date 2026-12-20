@@ -130,6 +130,11 @@ def history(book, version, symbol, interval, period, key=None, *, native=False):
                     phase=session.phase,
                     source=session.source,
                     known=session.known.isoformat(),
+                    **(
+                        {"settlement_holiday": True}
+                        if session.settlement_holiday
+                        else {}
+                    ),
                 )
             )
         data = [

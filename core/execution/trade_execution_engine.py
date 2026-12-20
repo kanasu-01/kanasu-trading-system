@@ -144,7 +144,20 @@ class TradeExecutionEngine:
         if not isfinite(value):
             raise ValueError(f"{name} must be finite")
 
-    def _charges(self, turnover: float) -> BrokerageResult:
+    def _charges(
+        self, turnover: float, quantity=None, at=None, side="BUY"
+    ) -> BrokerageResult:
+        if isinstance(self.strategy, SavedStrategy) and self.strategy.charge_profile:
+            lines, _ = self.strategy.charge_lines(at, side, turnover, quantity)
+            total = sum(lines.values())
+            brokerage = sum(
+                amount
+                for name, amount in lines.items()
+                if name.casefold() == "brokerage"
+            )
+            return BrokerageResult(
+                float(brokerage), float(total - brokerage), float(total)
+            )
         if not self.runtime_context.execution_config.brokerage_enabled:
             return BrokerageResult(0.0, 0.0, 0.0)
         return self.brokerage_model.calculate(turnover=turnover)
@@ -161,7 +174,12 @@ class TradeExecutionEngine:
         return (entry[0], entry[1].total_cost) if entry else None
 
     def _affordable_entry(
-        self, *, candidate_quantity: int, entry_price: float, available_cash: float,
+        self,
+        *,
+        candidate_quantity: int,
+        entry_price: float,
+        available_cash: float,
+        at=None,
     ) -> Optional[tuple[int, BrokerageResult]]:
         self._require_finite(entry_price, "actual entry fill")
         self._require_finite(available_cash, "authoritative cash")
@@ -171,7 +189,7 @@ class TradeExecutionEngine:
 
         def required_cash(quantity: int) -> tuple[float, BrokerageResult]:
             turnover = entry_price * quantity
-            charges = self._charges(turnover)
+            charges = self._charges(turnover, quantity, at)
             self._require_finite(charges.total_cost, "entry transaction cost")
             required = turnover + charges.total_cost
             self._require_finite(required, "required entry cash")
@@ -316,7 +334,13 @@ class TradeExecutionEngine:
         affordable = self._affordable_entry(
             candidate_quantity=qty,
             entry_price=entry_price,
-            available_cash=portfolio_state.cash,
+            available_cash=portfolio_state.cash
+            - (
+                self.strategy.unsettled(candle.timestamp)
+                if isinstance(self.strategy, SavedStrategy)
+                else 0
+            ),
+            at=candle.timestamp,
         )
         if affordable is None or (fixed and affordable[0] != requested):
             self.logger.info("TRADE REJECTED | Insufficient cash")
@@ -813,7 +837,23 @@ class TradeExecutionEngine:
         if open_position is None:
             raise RuntimeError(f"Cannot close absent position for {symbol}")
 
-        charges = self._charges(exit_price * open_position.quantity)
+        try:
+            charges = self._charges(
+                exit_price * open_position.quantity,
+                open_position.quantity,
+                candle.timestamp,
+                "SELL",
+            )
+        except ValueError:
+            if (
+                not isinstance(self.strategy, SavedStrategy)
+                or not self.strategy.charge_profile
+            ):
+                raise
+            # Preserve the exit at its eligible price. Only known costs may be
+            # debited. An incomplete run cannot authorize any further entries.
+            self.strategy.missing_charges = True
+            charges = BrokerageResult(0, 0, 0)
         exit_transaction_cost = charges.total_cost
         self._require_finite(exit_transaction_cost, "exit transaction cost")
 

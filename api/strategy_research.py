@@ -472,6 +472,8 @@ def paper_assumptions(inputs):
         if cfg.brokerage_enabled
         else "no charges"
     )
+    if settings and settings.charges:
+        charges = f"{settings.charges.mode} · {settings.charges.name}"
     return (
         f"Signals every {strategy.rules.interval} · Incoming quotes · Limit confirmation {confirmation} · "
         f"Entry slippage {entry} · Exit slippage {exit_} · {charges} · Intraday square-off"

@@ -1,0 +1,26 @@
+.financial-profiles {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.financial-profiles .charge-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+}
+.financial-profiles :is(label, fieldset) {
+  min-width: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.financial-profiles :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.financial-profiles :is(details, fieldset, .actions) {
+  margin-block: 0.8rem;
+}
+.financial-profiles summary {
+  cursor: pointer;
+  font-weight: 600;
+}

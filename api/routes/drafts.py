@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import Field
 
+from core.execution.charge_schedule import ProfileLibrary
 from core.research.activities import Conflict
 from core.security.store import security_store
 from core.security.workspace import (
@@ -52,7 +53,7 @@ def view(db, name):
 
 
 @router.get("/{name}")
-def load(name: Literal["backtest", "wfa", "startup", "location"]):
+def load(name: Literal["backtest", "wfa", "startup", "location", "charges"]):
     with security_store().transaction() as (db, _):
         return view(db, name)
 
@@ -82,6 +83,27 @@ def backtest(body: Update[BacktestValues | None]):
 @router.put("/wfa")
 def wfa(body: Update[ResearchChoices | None]):
     return update("wfa", body)
+
+
+@router.put("/charges")
+def charges(body: Update[ProfileLibrary]):
+    with security_store().transaction() as (db, now):
+        current = view(db, "charges")
+        prior = ProfileLibrary.model_validate(
+            current["values"] or {"profiles": []}
+        ).profiles
+        profiles = body.values.profiles
+        if profiles[: len(prior)] != prior:
+            raise Conflict("Keep existing versions and append a new profile.")
+        change(
+            db,
+            "workspace/charges",
+            version=body.version,
+            request=body.request,
+            now=now,
+            inputs=body.values,
+        )
+        return view(db, "charges")
 
 
 @router.put("/startup")

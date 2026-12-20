@@ -164,7 +164,8 @@ def references(request, identity):
         )
         released = {e.linked_entry for e in account.entries if e.linked_entry}
         if (
-            any(h.allocation.strategy == str(identity) for h in account.holdings)
+            any(a.strategy == str(identity) for a, *_ in account.exposures)
+            or any(h.allocation.strategy == str(identity) for h in account.holdings)
             or any(
                 e.kind == "RESERVE"
                 and e.entry_id not in released
@@ -352,6 +353,24 @@ def assess_trial(request: Request, trial: str):
         raise Conflict(
             "Qualification unavailable. Verify the policy and original evidence."
         ) from exc
+
+
+@router.get("/orders/paper/financial")
+def paper_financial(request: Request):
+    from core.portfolio.paper_records import PaperFinancialStore
+
+    store = PaperFinancialStore(
+        workers(request).config.research_database_path, owner_id=1
+    )
+    if not store.path.exists():
+        return None
+    try:
+        history = store.current()
+        if history.discrepancy:
+            raise Conflict("Reconcile the Paper account before using balances.")
+        return history.summary()
+    except (OSError, ValueError) as exc:
+        raise Conflict("Paper financial history unavailable. Check recovery.") from exc
 
 
 @router.get("/orders/paper")

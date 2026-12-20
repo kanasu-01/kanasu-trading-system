@@ -27,6 +27,10 @@ class PortfolioManager:
     def __init__(self, initial_capital: float = 100000):
         self.initial_capital = initial_capital
 
+        self.contributions = initial_capital
+        self.contract_values = {}
+        self.margin = {}
+        self.restricted = {}
         self.cash = initial_capital
         self.position_size = 0
         self.position_value = 0.0
@@ -190,6 +194,34 @@ class PortfolioManager:
         self.cash += amount
         self._recalculate_accounting()
 
+    @property
+    def available(self):
+        return self.cash - sum(self.margin.values()) - sum(self.restricted.values())
+
+    def financial_change(self, cash, realized=0, *, external=False):
+        if not isfinite(cash) or not isfinite(realized):
+            raise ValueError("Invalid financial movement")
+        if external:
+            self.contributions += cash
+            self.peak_equity += cash
+        self.cash += cash
+        self.realized_pnl += realized
+        self._recalculate_accounting()
+
+    def adjust_holding(self, key, new_key, quantity):
+        position = self.position_book.positions[key]
+        if new_key != key and new_key in self.position_book.positions:
+            raise ValueError("Conflicting holding identity")
+        ratio = position.quantity / quantity
+        position.quantity = quantity
+        position.entry_price *= ratio
+        if position.stop_price is not None:
+            position.stop_price *= ratio
+        position.symbol = new_key
+        self._mark_prices[new_key] = self._mark_prices.pop(key) * ratio
+        self.position_book.positions[new_key] = self.position_book.positions.pop(key)
+        self._recalculate_accounting()
+
     def _recalculate_accounting(self) -> None:
         self.position_size = sum(
             position.quantity
@@ -200,8 +232,10 @@ class PortfolioManager:
             * position.quantity
             for symbol, position in self.position_book.positions.items()
         )
-        self.equity = self.cash + self.position_value
-        self.total_pnl = self.equity - self.initial_capital
+        self.equity = (
+            self.cash + self.position_value + sum(self.contract_values.values())
+        )
+        self.total_pnl = self.equity - self.contributions
         self.unrealized_pnl = self.total_pnl - self.realized_pnl
 
         self.peak_equity = max(self.peak_equity, self.equity)

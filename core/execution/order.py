@@ -131,6 +131,15 @@ class OrderHistory:
         self.at = None
 
     def receive(self, event):
+        if "charge_components" in event:
+            from decimal import Decimal
+
+            values = [Decimal(v) for v in event["charge_components"].values()]
+            if (
+                any(not v.is_finite() or v < 0 for v in values)
+                or float(sum(values)) != event["charges"]
+            ):
+                raise ValueError("Charges do not reconcile")
         oid = event["order"]
         previous = self.last.get(oid)
         status = event["status"]

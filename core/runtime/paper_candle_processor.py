@@ -138,6 +138,20 @@ class PaperCandleProcessor:
         if isinstance(self.strategy, SavedStrategy):
             book = self.execution_engine.orders
             self.recovering = True
+            if self.strategy.ledger and self.strategy.allocation:
+                from core.portfolio.paper_records import PaperChange
+
+                last = self.strategy.ledger.current().entries[-1]
+                self.strategy.ledger.append(
+                    PaperChange(
+                        last.account,
+                        f"{self.session_id}/gap/{last.sequence}",
+                        last.timestamp,
+                        "STALE",
+                        self.strategy.allocation,
+                        reason="Market data interrupted. Last reliable mark retained.",
+                    )
+                )
             if "Entry" in book.active:
                 at = max(
                     self.series[-1].timestamp + self.strategy.step,

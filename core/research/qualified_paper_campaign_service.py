@@ -253,6 +253,16 @@ class QualifiedPaperCampaignService:
                 from core.research.financial_history import verify_wfa_accounts
 
                 verify_wfa_accounts(payload, owner_id=1, symbol=inputs.dataset_context.symbol)
+                for account in payload["financial_accounts"]["accounts"]:
+                    for bar in account["result"]["bar_records"]:
+                        events = bar["decision_snapshot"].get("orders", ())
+                        if any(
+                            e.get("incomplete")
+                            or e.get("proceeds_release") == "Unresolved"
+                            or e.get("delivery_due") == "Unresolved"
+                            for e in events
+                        ):
+                            raise ValueError("Unresolved financial evidence")
         except Exception as error:
             if _is_operational_failure(error):
                 raise QualifiedPaperOperationalError(
@@ -498,6 +508,13 @@ class QualifiedPaperCampaignService:
                 "registered candidate executable input resolution failed unexpectedly"
             ) from error
 
+        from core.strategies.saved_strategy import SavedStrategy
+
+        if isinstance(inputs.strategy, SavedStrategy):
+            try:
+                inputs.strategy.require_paper_terms()
+            except ValueError as error:
+                raise QualifiedPaperAdmissionError(str(error)) from error
         if inputs.config.timeframe not in {"5m", "15m"}:
             raise QualifiedPaperAdmissionError(
                 "qualified Paper MVP supports only the certified 5m and 15m timeframes"

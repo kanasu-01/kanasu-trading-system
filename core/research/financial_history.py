@@ -83,6 +83,24 @@ def historical_journal(account, result, strategy, revision, symbol):
                 allocation = journal.positions.get(symbol)
                 require(allocation is not None, "Missing opening execution")
             journal.settle(fill, allocation)
+            if events is not None and event.get("proceeds_release"):
+                due = event["proceeds_release"]
+                journal.portfolio.restricted[(allocation, due)] = max(
+                    0, fill.price * fill.quantity - fill.charges.total_cost
+                )
+        if snapshot and "financial_time" in snapshot:
+            stamp = datetime.fromisoformat(snapshot["financial_time"])
+            for key in list(journal.portfolio.restricted):
+                due = key[1]
+                if due != "Unresolved" and datetime.fromisoformat(due) <= stamp:
+                    del journal.portfolio.restricted[key]
+            require(
+                matches(
+                    snapshot["outstanding_proceeds"],
+                    sum(journal.portfolio.restricted.values()),
+                ),
+                "Unreconciled proceeds",
+            )
         if journal.positions:
             journal.value(at, journal.positions[symbol], bar["close"])
         if events is not None:
@@ -101,7 +119,11 @@ def historical_journal(account, result, strategy, revision, symbol):
                 elif event["status"] != "Filled" and event.get("released"):
                     journal.release(stamp, journal.reservations[oid])
             require(
-                matches(snapshot["reserved"], journal.reserved),
+                matches(snapshot["reserved"], journal.reserved)
+                and (
+                    "financial_time" not in snapshot
+                    or matches(snapshot["available_funds"], journal.available)
+                ),
                 "Incorrect available cash",
             )
         state = journal.portfolio
@@ -181,6 +203,11 @@ def wfa_accounts(run_id, result, strategy, revision, symbol):
                     for k in (
                         "orders",
                         "reserved",
+                        "financial_time",
+                        "delivery_status",
+                        "charge_mode",
+                        "available_funds",
+                        "outstanding_proceeds",
                         "execution_interval",
                         "primary_interval",
                         "confirmation",

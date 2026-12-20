@@ -153,6 +153,17 @@ class BacktestEngine:
                         confirmation="Beyond" if book.beyond else "Touch",
                         sufficient_liquidity=True,
                     )
+                    if s.charge_profile:
+                        account = self.execution_engine.portfolio_manager.snapshot()
+                        s.debug.update(
+                            charge_mode=s.charge_profile.mode,
+                            delivery_status=s.delivery_status(at)
+                            if s.rules.style == "Positional" and account.position_size
+                            else None,
+                            outstanding_proceeds=s.unsettled(at),
+                            available_funds=account.cash - s.reserved - s.unsettled(at),
+                            financial_time=at.isoformat(),
+                        )
                     book.events = []
 
                 pending_intent = (

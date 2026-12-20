@@ -39,7 +39,24 @@ class PaperChange:
     request_id: str
     at: datetime
     kind: Literal[
-        "OPEN", "RESERVE", "RELEASE", "FILL", "VALUE", "REVERSE", "ARCHIVE", "ORDER"
+        "STALE",
+        "DEPOSIT",
+        "WITHDRAW",
+        "LIMITS",
+        "SESSION",
+        "RESUME",
+        "CONTRACT",
+        "CONTRACT_EVENT",
+        "EXIT_OBSERVATION",
+        "DISTRIBUTION",
+        "OPEN",
+        "RESERVE",
+        "RELEASE",
+        "FILL",
+        "VALUE",
+        "REVERSE",
+        "ARCHIVE",
+        "ORDER",
     ]
     allocation: Allocation | None = None
     order_id: str | None = None
@@ -52,6 +69,16 @@ class PaperChange:
 _change = TypeAdapter(PaperChange)
 _effects = TypeAdapter(list[Entry])
 _FIELDS = {
+    "STALE": {"allocation", "reason"},
+    "DEPOSIT": {"amount"},
+    "WITHDRAW": {"amount"},
+    "SESSION": set(),
+    "RESUME": set(),
+    "LIMITS": {"reason"},
+    "CONTRACT": {"allocation", "reason", "order_id"},
+    "CONTRACT_EVENT": {"allocation", "reason"},
+    "EXIT_OBSERVATION": {"allocation", "reason"},
+    "DISTRIBUTION": {"allocation", "reason"},
     "OPEN": {"amount"},
     "ORDER": {"order_id", "reason"},
     "RESERVE": {"allocation", "order_id", "amount"},
@@ -149,8 +176,22 @@ class _Period:
             elif kind == "VALUE":
                 book.value(at, change.allocation, change.amount)
             elif kind == "ARCHIVE":
-                require(not book.positions and not book.reservations, "Unresolved positions or orders")
+                require(
+                    not book.positions
+                    and not book.reservations
+                    and not book.contracts
+                    and not book.obligations
+                    and not book.dividends,
+                    "Unresolved positions or orders",
+                )
                 self.archived = True
+            else:
+                from core.portfolio.settlement import apply_financial_event
+
+                apply_financial_event(book, change)
+            if book.risk.loss or book.risk.drawdown:
+                for pending in list(book.reservations.values()):
+                    book.release(at, pending)
         entries = self.journal.entries[start:]
         self.references.update((e.entry_id, e) for e in entries)
         return _effects.dump_json(entries)

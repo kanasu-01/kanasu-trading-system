@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from core.execution.charge_schedule import ChargeProfile
 from core.market_data.reference import Interval, Price, Record
 
 
@@ -96,6 +97,7 @@ class Slippage(Record):
 
 
 class ExecutionSettings(Record):
+    charges: ChargeProfile | None = Field(None, exclude_if=lambda v: v is None)
     resolution: Interval | None = None
     confirmation: Literal["Beyond", "Touch"] = "Beyond"
     entry: Slippage = Slippage()

@@ -1,13 +1,19 @@
 import type { OrderEvent } from "./Orders";
 import type { BarRecord } from "@/types/BarRecord";
-export const defaults = {
+const executionDefaults = {
   resolution: "1m",
   confirmation: "Beyond",
   entry: { unit: "Percent", amount: "0.05" },
   exit: { unit: "Percent", amount: "0.05" },
   liquidate: false,
 };
-export type Settings = typeof defaults;
+export type Settings = typeof executionDefaults & {
+  charges?: import("./FinancialProfiles").Profile;
+};
+export const defaults: Settings = {
+  ...executionDefaults,
+  charges: { name: "Verified history", mode: "Verified", schedules: [] },
+};
 export function fromBars(bars?: BarRecord[] | null) {
   return (
     bars?.flatMap(

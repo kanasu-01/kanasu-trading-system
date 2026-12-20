@@ -70,8 +70,15 @@ def check_owner(db):
         if name.startswith("workspace/"):
             from core.security.workspace import BacktestValues
             from core.security.workspace import Snapshot, ResearchChoices, Startup, Location
-            validators = {"workspace/backtest": BacktestValues,"workspace/wfa": ResearchChoices,
-                          "workspace/startup": Startup, "workspace/location": Location}
+            from core.execution.charge_schedule import ProfileLibrary
+
+            validators = {
+                "workspace/charges": ProfileLibrary,
+                "workspace/backtest": BacktestValues,
+                "workspace/wfa": ResearchChoices,
+                "workspace/startup": Startup,
+                "workspace/location": Location,
+            }
             require(version > 0 and name in validators)
             draft = Snapshot.model_validate_json(payload)
             if draft.values is not None:

@@ -1,3 +1,4 @@
+import { ProfileChoice } from "./FinancialProfiles";
 import { useState } from "react";
 import { apiRequest } from "@/api/apiClient";
 import { compatible, type Settings } from "./orderSettings";
@@ -182,10 +183,11 @@ export function Assumptions({
         increases uncertainty. Beyond requires one tick past the limit. Touch
         accepts the limit itself.
       </p>
-      <p>
-        Assumes sufficient liquidity for the full quantity. Simulated brokerage
-        0.03% up to ₹20 per order plus 0.05% tax on turnover.
-      </p>
+      <p>Assumes sufficient liquidity for the full quantity.</p>
+      <ProfileChoice
+        value={value.charges}
+        set={(charges) => set({ ...value, charges })}
+      />
       {!intervals.includes(value.resolution) && (
         <p role="alert">Select a compatible execution interval.</p>
       )}
@@ -248,6 +250,17 @@ export function Orders({
     <details className="order-settings">
       <summary>Order history · {events.length} events</summary>
       <p>{activity} · Simulated · Sufficient liquidity assumed</p>
+      {events.some(
+        (e) =>
+          e.incomplete ||
+          e.proceeds_release === "Unresolved" ||
+          e.delivery_due === "Unresolved",
+      ) && (
+        <p role="alert">
+          Incomplete financial evidence. Results include known amounts only.
+          Check outstanding charges and settlement.
+        </p>
+      )}
       {warnings.length > 0 && (
         <p>
           {warnings.length} uncertain sequences · {affected.size} of{" "}
@@ -281,7 +294,36 @@ export function Orders({
                   .map(([k, v]) => (
                     <div key={k}>
                       <dt>{k.replaceAll("_", " ")}</dt>
-                      <dd>{Array.isArray(v) ? v.join(", ") : String(v)}</dd>
+                      <dd>
+                        {v !== null &&
+                        typeof v === "object" &&
+                        !Array.isArray(v)
+                          ? Object.entries(v).map(([name, amount]) => (
+                              <div key={name}>
+                                {name} · ₹{String(amount)}
+                              </div>
+                            ))
+                          : Array.isArray(v)
+                            ? v.join(", ")
+                            : typeof v === "number" &&
+                                [
+                                  "cash",
+                                  "equity",
+                                  "realized_net",
+                                  "unrealized_net",
+                                  "available_funds",
+                                  "outstanding_proceeds",
+                                  "position_value",
+                                  "gross_result",
+                                  "net_result",
+                                  "slippage_impact",
+                                ].includes(k)
+                              ? v.toLocaleString("en-IN", {
+                                  style: "currency",
+                                  currency: "INR",
+                                })
+                              : String(v)}
+                      </dd>
                     </div>
                   ))}
               </dl>
@@ -302,7 +344,118 @@ export function Orders({
     </details>
   );
 }
+type Balances = {
+  account: string;
+  as_of: string;
+  consolidated: Record<string, { quantity: number; average: number }>;
+  pending: string[];
+  restrictions: string[];
+  valuation: string[];
+  limits: Record<string, string | number | boolean | null>;
+  measured_limits?: Record<
+    string,
+    { actual: number | null; remaining: number | null; status: string }
+  >;
+  positions: {
+    symbol: string;
+    strategy: string;
+    revision: string;
+    product: string;
+    exposure: number;
+    marked_at: string;
+  }[];
+  [key: string]: unknown;
+};
+function AccountDetails({ state }: { state: Balances }) {
+  const money = (n: number) =>
+    n.toLocaleString("en-IN", { style: "currency", currency: "INR" });
+  const limitValue = (key: string, v: number | string | null) =>
+    v === null
+      ? "Unavailable"
+      : key === "daily_amount"
+        ? money(Number(v))
+        : ["daily_percent", "utilization", "drawdown"].includes(key)
+          ? Number(v).toLocaleString("en-IN", { maximumFractionDigits: 4 }) +
+            "%"
+          : String(v);
+  return (
+    <details>
+      <summary>Simulated funds and risk · {state.account}</summary>
+      <p>Recorded at {state.as_of}</p>
+      {[...state.restrictions, ...state.pending, ...state.valuation].map(
+        (reason, i) => (
+          <p role="status" key={i}>
+            {reason}
+          </p>
+        ),
+      )}
+      <dl>
+        {Object.entries(state)
+          .filter(
+            ([k]) =>
+              ![
+                "consolidated",
+                "positions",
+                "valuation",
+                "account",
+                "as_of",
+                "pending",
+                "restrictions",
+                "limits",
+                "measured_limits",
+              ].includes(k),
+          )
+          .map(([key, v]) => (
+            <div key={key}>
+              <dt>{key.replaceAll("_", " ")}</dt>
+              <dd>
+                {typeof v !== "number"
+                  ? "Unavailable"
+                  : key === "utilization" || key === "drawdown_percent"
+                    ? v.toFixed(2) + "%"
+                    : key === "completed_today"
+                      ? v
+                      : money(v)}
+              </dd>
+            </div>
+          ))}
+      </dl>
+      <h4>Account limits</h4>
+      {Object.entries(state.limits).map(([key, value]) => (
+        <p key={key}>
+          {key.replaceAll("_", " ")} ·{" "}
+          {value === null || value === false
+            ? "Disabled"
+            : value === true
+              ? "Active"
+              : limitValue(key, value)}
+          {state.measured_limits?.[key] && (
+            <span>
+              {" "}
+              · {state.measured_limits[key].status} · Current{" "}
+              {limitValue(key, state.measured_limits[key].actual)} · Remaining{" "}
+              {limitValue(key, state.measured_limits[key].remaining)}
+            </span>
+          )}
+        </p>
+      ))}
+      {Object.entries(state.consolidated ?? {}).map(([symbol, line]) => (
+        <p key={symbol}>
+          {symbol} · {line.quantity} shares · average {money(line.average)}
+        </p>
+      ))}
+      {state.positions.map((p, i) => (
+        <p key={i}>
+          {p.symbol} · {p.product} · {p.strategy} revision {p.revision} ·{" "}
+          {money(p.exposure)} · {p.marked_at}
+        </p>
+      ))}
+    </details>
+  );
+}
 export function PaperOrders() {
+  const [financial, inspect] = useState<Balances | null>();
+  const [failed, financialError] = useState(false);
   const [events, show] = useState<OrderEvent[]>();
   const [error, report] = useState(false);
   return (
@@ -338,6 +491,31 @@ export function PaperOrders() {
           Paper order history unavailable. Check account recovery.
         </p>
       )}
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            inspect(
+              await apiRequest<Balances | null>(
+                "/orders/paper/financial",
+                undefined,
+                "Check Paper balances.",
+              ),
+            );
+            financialError(false);
+          } catch {
+            inspect(undefined);
+            financialError(true);
+          }
+        }}
+      >
+        Refresh funds and risk
+      </button>
+      {failed && (
+        <p role="alert">Check Paper account recovery before using balances.</p>
+      )}
+      {financial === null && <p>No Paper account recorded.</p>}
+      {financial && <AccountDetails state={financial} />}
       {events && <Orders events={events} activity="Paper Trading" />}
     </div>
   );

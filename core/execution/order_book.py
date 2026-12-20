@@ -7,6 +7,7 @@ from core.execution.execution_feedback import ExecutionFeedbackType as Event
 from core.execution.instructions import Instruction, Slippage
 from core.execution.order import WorkingOrder
 from core.strategies.policies import Blocked
+from core.market_data.reference import IST
 
 
 class OrderBook:
@@ -40,6 +41,22 @@ class OrderBook:
 
     def record(self, o, at, status, reason="", **extra):
         self.sequence += 1
+        if self.strategy.charge_profile:
+            profile = self.strategy.charge_profile
+            state = self.engine.portfolio_manager.snapshot()
+            pending = self.strategy.unsettled(at)
+            extra.update(
+                charge_mode=profile.mode,
+                charge_profile=profile.name,
+                charges_enabled=profile.mode != "Zero",
+                cash=state.cash,
+                equity=state.equity,
+                outstanding_proceeds=pending,
+                available_funds=state.cash - self.strategy.reserved - pending,
+                realized_net=state.realized_pnl,
+                unrealized_net=state.unrealized_pnl,
+                position_value=state.position_value,
+            )
         self.events.append(
             dict(
                 sequence=self.sequence,
@@ -66,7 +83,10 @@ class OrderBook:
                 slippage_unit=self.slip(o).unit,
                 slippage_amount=str(self.slip(o).amount),
                 scheduled_close=bool(self.settings and self.settings.liquidate),
-                charges_enabled=self.engine.runtime_context.execution_config.brokerage_enabled,
+                charges_enabled=extra.pop(
+                    "charges_enabled",
+                    self.engine.runtime_context.execution_config.brokerage_enabled,
+                ),
                 strategy=self.strategy.name,
                 revision=self.strategy.binding.selection.revision,
                 exchange=self.strategy.listings[0].exchange,
@@ -158,7 +178,10 @@ class OrderBook:
                 o.quantity = min(qty, maximum)
                 o.validate_listing(self.listing, s.rules.execution, estimate_at)
                 value = o.quantity * estimate
-                o.reserved = value + self.engine._charges(value).total_cost
+                o.reserved = (
+                    value
+                    + self.engine._charges(value, o.quantity, estimate_at).total_cost
+                )
                 s.reserved = o.reserved
                 s.target = s.protection = None
                 self.record(o, at, "Accepted", signal=candle.close)
@@ -498,6 +521,56 @@ class OrderBook:
                     )
                 )
             fill = engine.executions[-1]
+            economics = {}
+            if s.charge_profile:
+                value = price * fill.quantity
+                if s.missing_charges:
+                    lines, source_name = {}, "Unresolved exit charges"
+                    economics.update(incomplete=True)
+                else:
+                    lines, source_name = s.charge_lines(
+                        at, "BUY" if o.buy else "SELL", value, fill.quantity
+                    )
+                s.paid.setdefault(
+                    (at.astimezone(IST).date(), "BUY" if o.buy else "SELL"), set()
+                ).update(lines)
+                economics.update(
+                    charge_source=source_name,
+                    charge_components={k: str(v) for k, v in lines.items()},
+                    slippage_impact=abs(float(reference) - price) * fill.quantity,
+                )
+                if not o.buy:
+                    economics.update(
+                        net_result=fill.net_pnl,
+                        gross_result=(price - float(self.entry.average))
+                        * fill.quantity,
+                    )
+                    if s.rules.style == "Positional":
+                        s.delivery_due = s.delivery_confirmed = None
+                        due = s.settlement_time(self.listing.proceeds_due, at)
+                        economics["proceeds_due"] = (
+                            due.isoformat() if due else "Unresolved"
+                        )
+                        if not due:
+                            economics["incomplete"] = True
+                        economics["proceeds_release"] = s.record_sale(
+                            self.listing, at, value - fill.charges.total_cost
+                        )
+                elif s.rules.style == "Positional":
+                    s.delivery_due = s.settlement_time(self.listing.delivery_due, at)
+                    s.delivery_confirmed = s.settlement_time(
+                        self.listing.delivery_confirmed, at
+                    )
+                    economics["delivery_confirmed"] = (
+                        s.delivery_confirmed.isoformat()
+                        if s.delivery_confirmed
+                        else "Unresolved"
+                    )
+                    if not s.delivery_confirmed:
+                        economics["incomplete"] = True
+                    economics["delivery_due"] = (
+                        s.delivery_due.isoformat() if s.delivery_due else "Unresolved"
+                    )
             o.confirm(o.identity, price, fill.quantity)
             self.close(
                 o,
@@ -512,6 +585,7 @@ class OrderBook:
                 taxes=fill.charges.taxes,
                 slippage=float(abs(Decimal(str(price)) - reference)),
                 event=fill.event,
+                **economics,
             )
             if o.buy:
                 self.protect(at, symbol, tick)

@@ -357,6 +357,9 @@ def test_suspension_waits_for_current_price_after_gap(backup):
     assert not store.current().holdings
     process.on_live_market_update(LiveMarketUpdate(at, 102, 9, 2), True)
     process.begin_live_reconciliation()
+    interrupted = store.current()
+    assert interrupted.valuation_issues and not interrupted.allows_new_entries
+    assert interrupted.summary()["withdrawable"] is None
     process.on_live_market_update(
         LiveMarketUpdate(at + timedelta(minutes=2), 90, 10, 3), False
     )
@@ -369,6 +372,7 @@ def test_suspension_waits_for_current_price_after_gap(backup):
     process.on_live_market_update(LiveMarketUpdate(end, 100, 11, 4), True)
     assert not store.current().holdings
     assert store.current().available == 9994
+    assert not store.current().valuation_issues
     assert [row.fill.price for row in store.current().entries if row.fill] == [102, 100]
 
 

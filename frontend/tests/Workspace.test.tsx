@@ -86,7 +86,15 @@ it("sorts and searches beyond page one, reconciles totals, inspects and exports 
   fireEvent.click(screen.getByText("Inspect 10000"));
   expect(screen.getByRole("dialog")).toHaveTextContent("Evidence 123");
   fireEvent.click(screen.getByLabelText("Close"));
-  fireEvent.click(screen.getByText("Export matching CSV"));
+  // Keep the download URL mock installed until the deferred cleanup completes.
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByText("Export matching CSV"));
+    vi.advanceTimersByTime(1000);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test");
+  } finally {
+    vi.useRealTimers();
+  }
   expect(capture).toHaveBeenCalledOnce();
   expect(csv.split("\r\n")).toHaveLength(3);
   expect(csv).toContain(

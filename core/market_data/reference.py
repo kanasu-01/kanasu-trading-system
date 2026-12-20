@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from core.execution.charge_schedule import ChargeSchedule
 from core.entities.instrument import Instrument
 from core.market_data.historical_coverage import TimeRange, find_missing_ranges
 from core.market_data.instrument_registry import StaticInstrumentRegistry
@@ -53,6 +54,19 @@ class Fact(Period):
 
 
 class Listing(Fact):
+    tariffs: tuple[ChargeSchedule, ...] = Field((), exclude_if=lambda v: not v)
+    delivery_due: tuple[tuple[date, AwareDatetime], ...] = Field(
+        (), exclude_if=lambda v: not v
+    )
+    delivery_confirmed: tuple[tuple[date, AwareDatetime], ...] = Field(
+        (), exclude_if=lambda v: not v
+    )
+    proceeds_due: tuple[tuple[date, AwareDatetime], ...] = Field(
+        (), exclude_if=lambda v: not v
+    )
+    proceeds_release: tuple[tuple[date, AwareDatetime], ...] = Field(
+        (), exclude_if=lambda v: not v
+    )
     id: Text
     name: Text
     symbol: Text
@@ -79,6 +93,16 @@ class Listing(Fact):
 
     @model_validator(mode="after")
     def terms(self):
+        for schedule in (
+            self.delivery_due,
+            self.delivery_confirmed,
+            self.proceeds_due,
+            self.proceeds_release,
+        ):
+            if len(dict(schedule)) != len(schedule) or any(
+                stamp.astimezone(IST).date() < day for day, stamp in schedule
+            ):
+                raise ValueError("Conflicting or premature settlement dates")
         derivative = self.kind in ("Future", "Option")
         if derivative and (not self.underlying or not self.expiry):
             raise ValueError("Contract identity requires an underlying and expiry.")

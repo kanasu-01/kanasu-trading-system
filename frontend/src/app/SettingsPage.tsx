@@ -1,3 +1,4 @@
+import { FinancialProfiles } from "@/components/FinancialProfiles";
 import { useEffect, useState } from "react";
 import { Link, useBlocker, useBeforeUnload } from "react-router-dom";
 import { Dialog } from "@/auth/Dialogs";
@@ -239,6 +240,7 @@ export function SettingsPage() {
             <Link to="/market">Market Data</Link>
           </div>
         </section>
+        <FinancialProfiles />
       </main>
     </AppLayout>
   );

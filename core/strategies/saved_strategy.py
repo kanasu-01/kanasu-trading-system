@@ -7,7 +7,7 @@ from decimal import Decimal
 from pydantic_core import to_jsonable_python
 
 from core.execution.execution_feedback import ExecutionFeedbackType as Event
-from core.market_data.reference import Listing, Session
+from core.market_data.reference import Listing, Session, IST
 from core.market_data.selection import MINUTES
 from core.portfolio.financial_records import Allocation, matches
 from core.portfolio.paper_records import PaperChange
@@ -106,6 +106,7 @@ class SavedStrategy(BaseStrategy):
                 end=s["close"],
                 known=s["known"],
                 phase=s["phase"],
+                settlement_holiday=s.get("settlement_holiday", False),
                 source=s["source"],
                 exchange=self.listings[0].exchange,
                 segment=self.listings[0].segment,
@@ -126,7 +127,58 @@ class SavedStrategy(BaseStrategy):
         )
         self.reset()
 
+    @property
+    def charge_profile(self):
+        return self.settings.charges if self.settings else None
+
+    def charge_lines(self, at, side, turnover, quantity):
+        at = self.terms_time(at)
+        listing = next((i for i in self.listings if i.executable(at)), None)
+        if listing is None:
+            raise Blocked("Missing active listing for charge calculation.")
+        product = "Delivery" if self.rules.style == "Positional" else "Intraday"
+        day = at.astimezone(IST).date()
+        paid = self.paid.get((day, side), set())
+        return self.charge_profile.quote(
+            listing, at, product, side, turnover, quantity, paid=paid
+        )
+
+    def unsettled(self, at):
+        return sum(value for due, value in self.receivables if due is None or due > at)
+
+    def settlement_time(self, schedule, at):
+        due = dict(schedule).get(at.astimezone(IST).date())
+        if due and (
+            due < at
+            or any(
+                s.settlement_holiday
+                and s.start.astimezone(IST).date() == due.astimezone(IST).date()
+                for s in self.sessions
+            )
+        ):
+            due = None
+        return due
+
+    def delivery_status(self, at):
+        if self.delivery_confirmed and self.delivery_confirmed <= at:
+            return "Settled"
+        if not self.delivery_due:
+            return "Unresolved"
+        if at >= self.delivery_due:
+            return "Due, awaiting confirmation"
+        return "Awaiting delivery"
+
+    def record_sale(self, listing, at, amount):
+        due = self.settlement_time(listing.proceeds_release, at)
+        self.receivables.append((due, max(amount, 0)))
+        return due.isoformat() if due else "Unresolved"
+
+    def require_paper_terms(self):
+        if self.charge_profile and self.charge_profile.mode != "Verified":
+            raise Blocked("Exploratory charges cannot authorize Paper Trading.")
+
     def prepare_paper(self, market):
+        self.require_paper_terms()
         session = Session.model_validate(market["session"])
         if (
             self.rules.style != "Intraday"
@@ -151,9 +203,25 @@ class SavedStrategy(BaseStrategy):
             dict(market, calendar=calendar, specifications=[market["listing"]]),
         )
         self.sessions, self.listings = current.sessions, current.listings
+        if self.charge_profile:
+            for side in ("BUY", "SELL"):
+                self.charge_lines(session.start, side, 1, 1)
 
     def connect_account(self, ledger, now):
+        self.require_paper_terms()
         history = ledger.current()
+        if any(value for _, value in history.risk_limits) and not history.discrepancy:
+            session = self.at(now)
+            day = session.start.astimezone(IST).date().isoformat()
+            if history.session_date != day and history.entries[-1].timestamp <= now:
+                history = ledger.append(
+                    PaperChange(
+                        history.account,
+                        f"{history.account.account_id}/session/{day}",
+                        now,
+                        "SESSION",
+                    )
+                )
         if (
             not history.allows_new_entries
             or history.holdings
@@ -163,6 +231,10 @@ class SavedStrategy(BaseStrategy):
         ):
             raise Blocked(
                 "Reconcile shared Paper balances, holdings and reservations before starting."
+            )
+        if history.exposures:
+            raise Blocked(
+                "Resolve existing contract exposure before starting cash execution."
             )
         self.ledger, self.opening = ledger, history
         self.reset()
@@ -180,6 +252,10 @@ class SavedStrategy(BaseStrategy):
         self.session_start = rows[0].equity
         days = {}
         for row in rows:
+            if row.kind in ("DEPOSIT", "WITHDRAW"):
+                self.account_peak += row.amount
+                if row.timestamp >= session.start:
+                    self.session_start += row.amount
             self.account_peak = max(self.account_peak, row.equity)
             if row.timestamp < session.start:
                 self.session_start = row.equity
@@ -305,6 +381,19 @@ class SavedStrategy(BaseStrategy):
         return self.decision_bars() * factor
 
     def reset(self):
+        self.paid = {}
+        if self.opening:
+            for order in self.opening.orders:
+                if order.get("instrument") == self.rules.execution and order.get(
+                    "charge_components"
+                ):
+                    day = datetime.fromisoformat(order["at"]).astimezone(IST).date()
+                    self.paid.setdefault((day, order["side"].upper()), set()).update(
+                        order["charge_components"]
+                    )
+        self.missing_charges = False
+        self.delivery_due = self.delivery_confirmed = None
+        self.receivables = []
         self.bucket = []
         self.reserved = 0.0
         self.held_sessions = 0
@@ -355,14 +444,14 @@ class SavedStrategy(BaseStrategy):
         self.last_equity = account.equity
         self.account_peak = max(self.account_peak, account.peak_equity)
         if self.opening:
-            capital = self.opening.entries[0].equity
+            capital = self.opening.net_contributions
         profit = account.equity - self.session_start
         self.daily_peak = max(self.daily_peak, profit)
         now = min(session.end, at + self.step)
         self.held = self.held + 1 if self.position else 0
         self.context = {
             "equity": account.equity,
-            "available": account.cash - self.reserved,
+            "available": account.cash - self.reserved - self.unsettled(at),
             "initial": capital,
             "peak": self.account_peak,
             "dailyProfit": profit,
@@ -639,7 +728,7 @@ class SavedStrategy(BaseStrategy):
             current = self.ledger.current()
             if (
                 current.account != self.opening.account
-                or not current.allows_new_entries
+                or not current.permits_entry(self.reserved)
                 or current.holdings
                 or not matches(current.entries[-1].reserved, self.reserved)
                 or not matches(current.available + self.reserved, account.cash)
@@ -655,17 +744,29 @@ class SavedStrategy(BaseStrategy):
             raise Blocked("Entry settings invalidated by fill price.")
         for k, limit in actual.items():
             caps[k] = min(caps.get(k, limit), limit)
+        if self.missing_charges:
+            raise Blocked("Unresolved exit charges. Verify the schedule.")
+        available = money(account.cash) - money(self.unsettled(at))
+        if self.charge_profile and size.method == "Quantity":
+            units = int(size.amount)
+            required = entry * units + money(
+                charges(price * units, units, at).total_cost
+            )
+            if required > available:
+                raise Blocked(
+                    f"Order needs ₹{required:,.2f}. Available ₹{available:,.2f} including reservation. Short ₹{required - available:,.2f}."
+                )
         qty = size.quantity(
             entry=entry,
             stop=stop,
             equity=money(account.equity),
-            available=money(account.cash),
+            available=available,
             lot=1,
             multiplier=Decimal(1),
             unit_funds=entry,
             costs=lambda n: (
-                money(charges(n * price).total_cost),
-                money(charges(n * float(stop)).total_cost),
+                money(charges(n * price, n, at).total_cost),
+                money(charges(n * float(stop), n, at, "SELL").total_cost),
             ),
             **caps,
         )
