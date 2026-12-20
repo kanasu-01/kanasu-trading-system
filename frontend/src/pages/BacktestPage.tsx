@@ -4,9 +4,16 @@ import {
   compatible,
   type Settings,
 } from "@/components/orderSettings";
+import {
+  BacktestBatches,
+  BacktestPlan,
+  type Plan,
+  type Universe,
+} from "@/components/BacktestPlan";
 import { Orders, Assumptions } from "@/components/Orders";
 import { CandleChart } from "@/components/ChartViews";
-import { local } from "@/components/useMarket";
+import { local, useMarket } from "@/components/useMarket";
+import type { Book } from "@/pages/MarketPage";
 import { Evidence } from "@/components/MarketEvidence";
 import { useActivity } from "@/auth/useActivity";
 import { useContext } from "react";
@@ -306,8 +313,36 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
     ready: boolean;
     studies: { study_id: string; display_title: string }[];
   }>();
-  const [registered, showRegistered] = useState("");
-  const [batch, remember] = useState<{ signature: string; key: string }>();
+  const [submittedBatch, trackBatch] = useState("");
+  const [loadedPlan, loadPlan] = useState<Plan>();
+  const [extras, setExtras] = useState<{ start: string; end: string }[]>([]);
+  const [sets, setSets] = useState<string[]>([]);
+  const [universe, selectUniverse] = useState("");
+  const [universeOpen, showUniverse] = useState(false);
+  const { data: marketBook } = useMarket<Book>(
+    universeOpen ? "/market?historical=true" : "",
+  );
+  const groups =
+    marketBook?.records.filter(
+      (record, i, all) =>
+        record.request.members.length &&
+        !record.request.deleted &&
+        all.findIndex((other) => other.request.key === record.request.key) ===
+          i,
+    ) ?? [];
+  const group = groups.find((record) => record.request.key === universe);
+  const definition: Universe | undefined = group
+    ? { group: group.request.key, revision: group.revision }
+    : ["NIFTY 50", "NIFTY BANK", "SENSEX"].includes(universe)
+      ? { index: universe }
+      : universe === "NSE Equity"
+        ? { exchange: "NSE", segment: "EQ" }
+        : undefined;
+  const [scope, setScope] = useState<{ symbol: string; id: string }[]>([]);
+  const [other, setOther] = useState("");
+  const [otherId, setOtherId] = useState("");
+  const [extraStart, setExtraStart] = useState("");
+  const [extraEnd, setExtraEnd] = useState("");
   const savedChoice = !!choice?.selection;
   useEffect(() => {
     if (!savedChoice) return;
@@ -447,6 +482,52 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
     };
   }, [saved, configRevision, shortcut]);
 
+  async function choosePeriod(preset: string) {
+    if (!preset) return;
+    try {
+      const today = local(new Date().toISOString()).slice(0, 10);
+      let start = today;
+      let end = today;
+      if (preset === "All available") {
+        const bounds = await apiRequest<{
+          start: string;
+          end_exclusive: string;
+        }>(
+          "/backtesting/bounds?" +
+            new URLSearchParams({
+              instrument: selectedInstrument,
+              resolution: execution.resolution,
+            }),
+          undefined,
+          "History availability could not be verified.",
+        );
+        start = bounds.start;
+        end = bounds.end_exclusive;
+      } else if (preset === "Current year") {
+        start = today.slice(0, 4) + "-01-01";
+      } else {
+        const date = new Date(today + "T00:00:00Z");
+        const day = date.getUTCDate();
+        date.setUTCDate(1);
+        date.setUTCMonth(date.getUTCMonth() - Number(preset));
+        const last = new Date(
+          Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
+        ).getUTCDate();
+        date.setUTCDate(Math.min(day, last));
+        start = date.toISOString().slice(0, 10);
+      }
+      if (start >= end) throw Error("Choose a period with completed dates.");
+      const first = start + "T00:00";
+      const until = end + "T00:00";
+      setStartValue(first);
+      setEndValue(until);
+      setRunError(null);
+      auth?.edit("backtest", { startValue: first, endValue: until });
+    } catch (error) {
+      setRunError((error as Error).message);
+    }
+  }
+
   async function handleRunBacktest() {
     setRunError(null);
 
@@ -516,28 +597,6 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
 
       setIsRunning(true);
 
-      showRegistered("");
-      if (choice?.selection && study) {
-        const signature = study + JSON.stringify(payload);
-        const key =
-          batch?.signature === signature ? batch.key : crypto.randomUUID();
-        remember({ signature, key });
-        const result = await apiRequest<{ trial: string }>(
-          "/strategies/studies/" + encodeURIComponent(study) + "/run",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Request-ID": key,
-            },
-            body: JSON.stringify(payload),
-          },
-          "Check registered history before retrying.",
-        );
-        remember(undefined);
-        showRegistered(result.trial);
-        return;
-      }
       const result = await runBacktest(payload);
 
       if ("activity" in result) {
@@ -569,8 +628,10 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
     : "";
   const canRun =
     !locked &&
-    config?.symbols.filter((item) => item.symbol === selectedSymbol).length ===
-      1 &&
+    (choice?.selection
+      ? Boolean(selectedInstrument && selectedSymbol)
+      : config?.symbols.filter((item) => item.symbol === selectedSymbol)
+          .length === 1) &&
     capitalValid &&
     (choice?.selection
       ? selectedTimeframe === choice.interval &&
@@ -591,6 +652,56 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
     !activity.status &&
     !stale &&
     !unavailable;
+
+  let formPlan: Plan | undefined;
+  if (choice?.selection && study && canRun) {
+    try {
+      const periods = [{ start: startValue, end: endValue }, ...extras];
+      const candidates = [
+        { ...choice.selection, execution, overrides },
+        ...config!.strategies
+          .filter(
+            (item) =>
+              item.selection &&
+              sets.includes(item.id) &&
+              item.id !== choice.id &&
+              item.selection.identity === choice.selection!.identity &&
+              item.selection.revision === choice.selection!.revision,
+          )
+          .map((item) => ({ ...item.selection!, execution })),
+      ];
+      const primary = { symbol: selectedSymbol, id: selectedInstrument };
+      const instruments = definition
+        ? [primary]
+        : [primary, ...scope.filter((item) => item.id !== primary.id)];
+      const tests = instruments.flatMap((item) =>
+        periods.flatMap((period) =>
+          candidates.map((selection) => ({
+            symbol: item.symbol,
+            instrument_id: item.id,
+            timeframe: execution.resolution,
+            strategy_id: selection.identity,
+            start: toRfc3339(period.start, selectedTimezone),
+            end: toRfc3339(period.end, selectedTimezone),
+            timezone: selectedTimezone,
+            initial_capital: Number(initialCapital),
+            strategy_params: selection,
+          })),
+        ),
+      );
+      if (
+        tests.length <= 5000 &&
+        tests.every((test) => Date.parse(test.start) < Date.parse(test.end))
+      )
+        formPlan = {
+          study,
+          tests,
+          ...(definition ? { universe: definition } : {}),
+        };
+    } catch {
+      // Invalid draft inputs remain editable, and cannot be submitted.
+    }
+  }
 
   return (
     <AppLayout>
@@ -643,6 +754,13 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
         )}
         {activity.result && <p>{activity.result}</p>}
         {auth && <ResearchActivities submitted={submitted} open={openSaved} />}
+        {auth && (
+          <BacktestBatches
+            open={openSaved}
+            selected={submittedBatch}
+            load={loadPlan}
+          />
+        )}
         {locked ? null : loading ? (
           <p role="status">Loading backtest configuration...</p>
         ) : configError || !config ? (
@@ -1043,28 +1161,27 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
 
                 {choice?.selection && (
                   <section className="mt-4">
-                    <label>
-                      Study{" "}
-                      <select
-                        className="bg-slate-900 p-2"
-                        value={study}
-                        disabled={isRunning}
-                        onChange={(e) => setStudy(e.target.value)}
-                      >
-                        <option value="">
-                          Standalone Backtest · no qualification
-                        </option>
-                        {studies?.studies.map((s) => (
-                          <option
-                            disabled={!studies.ready}
-                            key={s.study_id}
-                            value={s.study_id}
-                          >
-                            {s.display_title} · {s.study_id.slice(-8)}
-                          </option>
-                        ))}
-                      </select>
+                    <label htmlFor="backtest-study" className="mr-2">
+                      Study
                     </label>
+                    <select
+                      id="backtest-study"
+                      className="bg-slate-900 p-2"
+                      value={study}
+                      disabled={isRunning}
+                      onChange={(e) => setStudy(e.target.value)}
+                    >
+                      <option value="">Choose an active Study</option>
+                      {studies?.studies.map((s) => (
+                        <option
+                          disabled={!studies.ready}
+                          key={s.study_id}
+                          value={s.study_id}
+                        >
+                          {s.display_title} · {s.study_id.slice(-8)}
+                        </option>
+                      ))}
+                    </select>
                     {studies?.ready ? (
                       <button
                         type="button"
@@ -1079,14 +1196,202 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                         provider bindings.
                       </p>
                     )}
-                    {registered && (
-                      <p role="status" className="wrap-anywhere">
-                        Registered trial {registered}.{" "}
-                        <Link to="/strategies">
-                          Check activity and qualification
-                        </Link>
+                    <label className="block">
+                      Historical date range
+                      <select
+                        value=""
+                        onChange={(event) =>
+                          void choosePeriod(event.target.value)
+                        }
+                      >
+                        <option value="">
+                          Custom dates or select a preset
+                        </option>
+                        {[
+                          [1, "Last month"],
+                          [3, "Last 3 months"],
+                          [6, "Last 6 months"],
+                          [12, "Last year"],
+                          [36, "Last 3 years"],
+                          [60, "Last 5 years"],
+                          [120, "Last 10 years"],
+                        ].map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                        <option>Current year</option>
+                        <option disabled={!selectedInstrument}>
+                          All available
+                        </option>
+                      </select>
+                    </label>
+                    <p>
+                      Date presets use completed exchange dates. The ending
+                      midnight marks the start of the following day.
+                    </p>
+                    <details
+                      className="space-y-2"
+                      onToggle={(event) =>
+                        showUniverse(event.currentTarget.open)
+                      }
+                    >
+                      <summary>Additional independent tests</summary>
+                      <label>
+                        Instrument population
+                        <select
+                          value={universe}
+                          onChange={(event) =>
+                            selectUniverse(event.target.value)
+                          }
+                        >
+                          <option value="">Selected instruments</option>
+                          {["NIFTY 50", "NIFTY BANK", "SENSEX"].map((index) => (
+                            <option key={index} value={index}>
+                              {index} historical membership
+                            </option>
+                          ))}
+                          <option value="NSE Equity">NSE Equity segment</option>
+                          {groups.map((item) => (
+                            <option
+                              key={item.request.key}
+                              value={item.request.key}
+                            >
+                              {item.request.name} · Fixed revision{" "}
+                              {item.revision}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {group && (
+                        <p>
+                          A fixed list can exclude instruments that left the
+                          universe during the historical period.
+                        </p>
+                      )}
+                      <p>
+                        Add compatible instruments, periods and named parameter
+                        sets. The same capital is used separately for each test.
                       </p>
-                    )}
+                      <InstrumentSelect
+                        symbols={config.symbols}
+                        value={other}
+                        choose={setOther}
+                        identity={otherId}
+                        pin={setOtherId}
+                        historical
+                        at={startValue}
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          !other ||
+                          !otherId ||
+                          otherId === selectedInstrument ||
+                          scope.some((item) => item.id === otherId)
+                        }
+                        onClick={() =>
+                          setScope([...scope, { symbol: other, id: otherId }])
+                        }
+                      >
+                        Add instrument
+                      </button>
+                      {scope.map((item) => (
+                        <p key={item.id}>
+                          {item.symbol}{" "}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setScope(
+                                scope.filter((value) => value.id !== item.id),
+                              )
+                            }
+                          >
+                            Remove instrument
+                          </button>
+                        </p>
+                      ))}
+                      <label>
+                        Additional start{" "}
+                        <input
+                          type="datetime-local"
+                          aria-label="Additional start"
+                          value={extraStart}
+                          onChange={(event) =>
+                            setExtraStart(event.target.value)
+                          }
+                        />
+                      </label>
+                      <label>
+                        Additional end{" "}
+                        <input
+                          type="datetime-local"
+                          aria-label="Additional end"
+                          value={extraEnd}
+                          onChange={(event) => setExtraEnd(event.target.value)}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={
+                          !extraStart ||
+                          extraEnd <= extraStart ||
+                          [
+                            { start: startValue, end: endValue },
+                            ...extras,
+                          ].some(
+                            (p) => p.start === extraStart && p.end === extraEnd,
+                          )
+                        }
+                        onClick={() =>
+                          setExtras([
+                            ...extras,
+                            { start: extraStart, end: extraEnd },
+                          ])
+                        }
+                      >
+                        Add period
+                      </button>
+                      {extras.map((item) => (
+                        <p key={item.start + item.end}>
+                          {item.start} to {item.end}{" "}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExtras(extras.filter((p) => p !== item))
+                            }
+                          >
+                            Remove period
+                          </button>
+                        </p>
+                      ))}
+                      {config.strategies
+                        .filter(
+                          (item) =>
+                            item.id !== choice.id &&
+                            item.selection?.selected &&
+                            item.selection.identity ===
+                              choice.selection!.identity &&
+                            item.selection.revision ===
+                              choice.selection!.revision,
+                        )
+                        .map((item) => (
+                          <label key={item.id} className="block">
+                            <input
+                              type="checkbox"
+                              checked={sets.includes(item.id)}
+                              onChange={(event) =>
+                                setSets(
+                                  event.target.checked
+                                    ? [...sets, item.id]
+                                    : sets.filter((id) => id !== item.id),
+                                )
+                              }
+                            />{" "}
+                            {item.name}
+                          </label>
+                        ))}
+                    </details>
                   </section>
                 )}
                 {runError ? (
@@ -1098,15 +1403,38 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                   </div>
                 ) : null}
 
+                {auth && (choice?.selection || loadedPlan) && (
+                  <>
+                    {loadedPlan && (
+                      <p>
+                        Using a loaded configuration.{" "}
+                        <button
+                          type="button"
+                          onClick={() => loadPlan(undefined)}
+                        >
+                          Return to current inputs
+                        </button>
+                      </p>
+                    )}
+                    <BacktestPlan
+                      plan={loadedPlan ?? formPlan}
+                      load={loadPlan}
+                      submitted={trackBatch}
+                    />
+                  </>
+                )}
                 <div className="mt-6 flex flex-wrap gap-3">
-                  <Button
-                    onClick={(event) => {
-                      if (event.detail <= 1) void handleRunBacktest();
-                    }}
-                    disabled={!canRun}
-                  >
-                    {isRunning ? "Running..." : "Run Backtest"}
-                  </Button>
+                  {!choice?.selection &&
+                    config.strategies.some((item) => !item.selection) && (
+                      <Button
+                        onClick={(event) => {
+                          if (event.detail <= 1) void handleRunBacktest();
+                        }}
+                        disabled={!canRun}
+                      >
+                        {isRunning ? "Running..." : "Run Backtest"}
+                      </Button>
+                    )}
                   <Button
                     variant="outline"
                     disabled={isRunning}

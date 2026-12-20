@@ -120,6 +120,10 @@ def verify_dependencies(research, history):
 
         for (raw,) in db.execute("SELECT configuration FROM activity_attempts"):
             check_pins(history, json.loads(raw), research=db, restoring=True)
+        if "backtest_batches" in tables:
+            for (raw,) in db.execute("SELECT configuration FROM backtest_batches"):
+                check_pins(history, {"selected": json.loads(raw)["selected_markets"]},
+                           research=db, restoring=True)
         if "market_versions" in tables:
             for (key,) in db.execute(
                 "SELECT DISTINCT key FROM market_versions WHERE key LIKE 'paper:%'"

@@ -33,6 +33,14 @@ def references(db, dataset, versions):
             if pin and versions.intersection(pin["versions"]):
                 protected.append(row["id"])
                 active |= row["state"] in ACTIVE
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='backtest_batches'").fetchone():
+        from core.research.backtest_batch import batch_configuration
+
+        for batch in db.execute("SELECT * FROM backtest_batches"):
+            for record in batch_configuration(batch)["selected_markets"]:
+                pin = record["market"].get("archive")
+                if pin and versions.intersection(pin["versions"]):
+                    protected.append(batch["id"])
     for trial, state in db.execute(
         """SELECT t.trial_id,j.state FROM trials t LEFT JOIN research_jobs j
             ON t.trial_id=j.trial_id WHERE t.instrument_id=?""",

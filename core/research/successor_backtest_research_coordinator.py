@@ -2,7 +2,10 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 
 from core.config.backtest_config import BacktestConfig
+from core.market_data.admission import selected_market
 from core.market_data.historical_coverage import TimeRange
+from core.research.activities import Conflict
+from core.research.reproducibility import dataset_fingerprint
 from core.research.backtest_research_orchestrator import (
     AuthoritativeResearchStateError,
     BacktestResearchExecution,
@@ -91,6 +94,8 @@ class SuccessorBacktestResearchCoordinator:
         )
 
         def prepare() -> PreparedResearchRetrieval:
+            historical = getattr(strategy, "historical_plan", None)
+            token = selected_market.set(historical["test"]) if historical else None
             try:
                 retrieval = self.retrieval_service.retrieve(
                     dataset_context,
@@ -107,12 +112,19 @@ class SuccessorBacktestResearchCoordinator:
                 raise SuccessorHistoricalRetrievalError(
                     error
                 ) from error
+            finally:
+                if token is not None:
+                    selected_market.reset(token)
 
             try:
                 candles = list(
                     retrieval.candles
                 )
 
+                if historical and dataset_fingerprint(
+                    dataset_context, requested_range, candles
+                ) != historical["digest"]:
+                    raise Conflict("Original scored observations are unavailable.")
                 identity = DatasetIdentityV2(
                     instrument_id=instrument_id,
                     requested_range=requested_range,

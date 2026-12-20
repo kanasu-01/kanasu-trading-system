@@ -29,6 +29,7 @@ from core.research.claimed_trial_execution_inputs import (
     snapshot_claimed_trial_execution_inputs,
     validate_claimed_trial_execution_inputs,
 )
+from core.runtime.activity import Cancelled, observer
 from core.strategies.strategy_factory import (
     create_registered_research_strategy,
 )
@@ -578,12 +579,13 @@ class ClaimedResearchJobExecutor:
                 inputs,
             )
 
-            execution_strategy = (
-                create_registered_research_strategy(
-                    plan.strategy_procedure_id,
-                    inputs.config,
-                )
+            execution_strategy = create_registered_research_strategy(
+                plan.strategy_procedure_id, inputs.config
             )
+            if getattr(execution_strategy, "historical_plan", None):
+                execution_strategy.prepared_backtest_history = getattr(
+                    inputs.strategy, "prepared_backtest_history", ()
+                )
 
         except (ClaimedTrialInputValidationError, ValueError) as error:
             return self._terminalize_preparation_failure(
@@ -789,7 +791,22 @@ class ClaimedResearchJobExecutor:
                 )
             )
 
+        cooperative = bool(getattr(execution_strategy, "historical_plan", None))
+        prior_observer = observer.get()
+
+        def checkpoint(stage, **counts):
+            current = self.catalog_store.load_research_job(job.job_id)
+            if current is None or current.state is not ResearchJobState.RUNNING:
+                raise RuntimeError("ResearchJob lost execution ownership.")
+            if current.cancel_requested_at is not None:
+                raise Cancelled
+            if prior_observer is not None:
+                prior_observer(stage, **counts)
+
+        token = observer.set(checkpoint) if cooperative else None
         try:
+            if cooperative:
+                checkpoint("Executing Backtest")
             (
                 self.successor_coordinator
                 .orchestrator
@@ -810,6 +827,13 @@ class ClaimedResearchJobExecutor:
                 )
             )
 
+        except Cancelled:
+            if not cooperative:
+                raise
+            _, cancelled_job, _ = self.catalog_store.acknowledge_running_research_job_cancellation(
+                job_id=job.job_id, attempt_id=attempt.attempt_id, terminal_at=self._clock(),
+            )
+            return cancelled_job
         except Exception:
             # Deterministic financial failures are expected to have
             # been durably terminalized by the coordinated terminalizer.
@@ -832,6 +856,9 @@ class ClaimedResearchJobExecutor:
                 return persisted
 
             raise
+        finally:
+            if token is not None:
+                observer.reset(token)
 
         terminal_job = (
             self.catalog_store

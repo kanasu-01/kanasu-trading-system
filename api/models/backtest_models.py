@@ -86,7 +86,7 @@ class BacktestRunRequest(StrictApiModel):
     timezone: str
 
     initial_capital: float = Field(
-        gt=0
+        gt=0, allow_inf_nan=False
     )
 
     strategy_params: SMACrossoverParams | Selection = Field(
@@ -99,11 +99,10 @@ class BacktestRunRequest(StrictApiModel):
         cls,
         value: str,
     ) -> str:
-        return _supported_value(
-            value,
-            supported=SUPPORTED_SYMBOLS,
-            field_name="symbol",
-        )
+        symbol = value.strip()
+        if not symbol or len(symbol) > 96:
+            raise ValueError("Choose a valid symbol.")
+        return symbol
 
     @field_validator("timeframe")
     @classmethod
@@ -149,7 +148,8 @@ class BacktestRunRequest(StrictApiModel):
             if str(self.strategy_params.identity) != self.strategy_id or not self.instrument_id:
                 raise ValueError("Check strategy identity and instrument.")
         elif (
-            self.timeframe not in SUPPORTED_TIMEFRAMES
+            self.symbol not in SUPPORTED_SYMBOLS
+            or self.timeframe not in SUPPORTED_TIMEFRAMES
             or self.strategy_id not in SUPPORTED_STRATEGIES
         ):
             raise ValueError("Select an exact strategy revision.")

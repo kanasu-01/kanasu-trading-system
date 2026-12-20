@@ -1,5 +1,6 @@
 """Owner-only market browsing, preparation and explicit historical acquisition."""
 
+import json
 import os
 from datetime import datetime, timedelta
 from typing import Literal
@@ -21,6 +22,7 @@ from core.market_data.reference import IST, Period, Text
 from core.market_data.retention import Removal, remove
 from core.market_data.selection import MINUTES, Selection, inspect_selection
 from core.research.activities import Conflict, configuration
+from core.research.saved_backtest import LegacyBacktest, SavedBacktestMissing, load_saved_backtest
 
 router = APIRouter(prefix="/api/market")
 
@@ -210,6 +212,24 @@ def evidence(request: Request, result: str):
             (result,),
         ).fetchone()
     market = configuration(row).get("market") if row else None
+    if row is None:
+        # Study jobs use the same saved result, but are not standalone activities.
+        # Its verified manifest contains the frozen market inputs for a planned Backtest.
+        try:
+            _, _, _, manifest, _ = load_saved_backtest(
+                service.config.research_database_path,
+                service.config.research_artifact_root,
+                result,
+            )
+            registered = manifest["strategy_params"].get("configuration")
+            if registered:
+                plan = json.loads(registered).get("market", {}).get("historical_plan")
+                if plan:
+                    market = plan["test"]
+        except (SavedBacktestMissing, LegacyBacktest):
+            pass
+        except (KeyError, TypeError, ValueError) as error:
+            raise Conflict("Recorded Backtest market inputs could not be verified.") from error
     if market:
         service.market.current(market["version"])
     return {"market": market}

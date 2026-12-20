@@ -4,7 +4,9 @@ Only localhost, an ephemeral TLS key and a disposable Chromium profile are used.
 No debug route, clock override or fixture is installed in the application.
 """
 
+import json
 import os
+from datetime import timedelta
 import secrets
 import shutil
 import socket
@@ -132,8 +134,33 @@ def run(tmp):
             del os.environ[key]
     from api import backtest_application as backtests
     from api.main import app
-    from tests.api.test_saved_backtest import LocalFixture
-    from tests.market_reference import example
+    from tests.api.test_saved_backtest import LocalFixture, START
+    from tests.market_reference import CASH, example
+    from tests.research.test_m94d_claimed_research_job_executor import StaticIdentityProvider
+    from core.market_data.historical_coverage import TimeRange
+    from core.market_data.sqlite_candle_store import SQLiteCandleStore
+    from core.research.models.dataset import DatasetAcquisitionStreamIdentity, PriceAdjustmentBasis
+    from core.research.models.registered_study import Study
+    from core.research.sqlite_research_catalog_store import SQLiteResearchCatalogStore
+
+    backtests.GitSoftwareIdentityProvider = StaticIdentityProvider
+    os.environ["KANASU_RESEARCH_BINDINGS"] = str(tmp / "research-bindings.json")
+    (tmp / "research-bindings.json").write_text(json.dumps({
+        "instruments": [{"instrument_id": CASH, "symbol": "RELIANCE"}],
+        "bindings": [{"binding_id": "b", "instrument_id": CASH, "provider": "angelone",
+                      "provider_instrument_id": "one"}],
+    }))
+    SQLiteResearchCatalogStore("research.db").save_study(
+        Study("browser-study", START, "Browser research")
+    )
+    stream = DatasetAcquisitionStreamIdentity(
+        instrument_id=CASH, provider="angelone", binding_id="b",
+        timeframe="15m", timezone="Asia/Kolkata", price_adjustment_basis=PriceAdjustmentBasis.RAW,
+    )
+    SQLiteCandleStore("history.db").save_acquisition_stream_retrieval(
+        stream.stream_id, LocalFixture().retrieve(None, None),
+        [TimeRange(START, START + timedelta(minutes=75))],
+    )
     os.environ["KANASU_HISTORY_RIGHTS"] = str(tmp / "rights.json")
     (tmp / "rights.json").write_text(
         '{"angelone":{"until":"2099-01-01T00:00:00Z","instruments":["NSE-EQ-ABC"],'
@@ -267,7 +294,8 @@ def run(tmp):
                     expect(entry).to_have_attribute("type", "text")
                     dialog.get_by_label("Hide password").click()
                     entry.press("Enter")
-                    expect(dialog).to_have_count(0)
+                    # The login request has a 15-second application timeout.
+                    expect(dialog).to_have_count(0, timeout=16000)
 
                 context = launch()
                 page = context.new_page()
@@ -488,7 +516,7 @@ def run(tmp):
                 expect(page.get_by_text("Saved revision 1.")).to_be_visible()
                 assert not executions and not errors
                 page.goto(url + "/backtest")
-                page.get_by_text("Browse market listings",exact=True).click()
+                page.get_by_role("button", name="Browse market listings", exact=True).click()
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button",name=f"Load dates and listing · Historical cash {width}").click()
                 expect(page.get_by_label("Backtest start")).to_have_value("2026-01-05T09:15")
@@ -605,12 +633,24 @@ def run(tmp):
                 page.get_by_role("option",name="15 Minutes").click()
                 # The isolated history fixture supplies 15-minute candles only.
                 page.get_by_role("combobox",name="Execution interval", exact=True).select_option("15m")
-                page.get_by_label("Backtest start").fill("2026-01-05T09:15")
-                page.get_by_label("Backtest end").fill("2026-01-05T10:30")
-                page.get_by_role("button", name="Run Backtest").click()
+                def start_historical():
+                    page.get_by_label("Backtest start").fill("2026-01-05T09:45")
+                    page.get_by_label("Backtest end").fill("2026-01-05T10:30")
+                    page.get_by_label("Study", exact=True).select_option("browser-study")
+                    page.get_by_role("combobox", name="Transaction charges", exact=True).select_option("1")
+                    readiness = page.get_by_role("button", name="Check readiness", exact=True)
+                    # The authoritative preview checks stored observations and the warm-up range.
+                    expect(readiness).to_be_enabled(timeout=16000)
+                    readiness.press("Enter")
+                    expect(page.get_by_text("1 ready of 1", exact=False)).to_be_visible(timeout=20000)
+                    start = page.get_by_role("button", name="Start Backtest", exact=True)
+                    expect(start).to_be_enabled()
+                    start.press("Enter")
+
+                start_historical()
                 try:
-                    assert began.wait(10)
-                    expect(page.get_by_role("button", name="Cancel Backtest")).to_be_visible()
+                    assert began.wait(20)
+                    expect(page.get_by_role("button", name="Stop batch", exact=True).first).to_be_visible()
                     page.get_by_role("link", name="Walk-Forward Analysis (WFA)").click()
                     expect(page).to_have_url(url + "/wfa")
                     context.close()
@@ -619,9 +659,11 @@ def run(tmp):
                 context = launch()
                 page = context.new_page()
                 page.goto(url + "/backtest")
-                section = page.get_by_role("region", name="Research activities")
-                expect(section.get_by_role("article").first).to_contain_text("completed", timeout=12000)
-                section.get_by_role("button", name="Open result").first.click()
+                section = page.get_by_role("region", name="Backtest batch activities")
+                done = section.get_by_text("1 completed of 1 proposed", exact=False).first
+                expect(done).to_be_visible(timeout=20000)
+                done.click()
+                section.get_by_role("button", name="Open saved outcome").first.click()
                 expect(page.get_by_text("Replay this Backtest")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 original_url = page.url
@@ -638,7 +680,9 @@ def run(tmp):
                 expect(chart.get_by_text("Numerical observations · 2",exact=True)).to_be_visible()
                 chart.get_by_label("Chart interval").select_option("1h")
                 expect(chart.get_by_text("Numerical observations · 1",exact=True)).to_be_visible()
-                expect(chart.get_by_text("Forming",exact=False).first).to_be_visible()
+                # The scored range begins mid-bucket. Replay must not fill it with warm-up candles.
+                source_status = chart.get_by_text("Replay · 1h · Saved research", exact=False)
+                expect(source_status).to_contain_text("Incomplete coverage")
                 chart.get_by_label("Chart interval").select_option("15m")
                 expect(chart.get_by_text("Numerical observations · 2",exact=True)).to_be_visible()
                 page.get_by_role("button", name="Zoom in").click()
@@ -661,20 +705,17 @@ def run(tmp):
                 page.get_by_role("option",name="15 Minutes").click()
                 # The isolated history fixture supplies 15-minute candles only.
                 page.get_by_role("combobox",name="Execution interval", exact=True).select_option("15m")
-                page.get_by_label("Backtest start").fill("2026-01-05T09:15")
-                page.get_by_label("Backtest end").fill("2026-01-05T10:30")
-                page.get_by_role("button", name="Run Backtest").click()
+                start_historical()
                 try:
-                    assert began.wait(10)
-                    page.once("dialog", lambda dialog: dialog.accept())
-                    section.get_by_role("button", name="Cancel Backtest").click()
-                    expect(section.get_by_role("article").first).to_contain_text("stopping")
+                    assert began.wait(20)
+                    section.get_by_role("button", name="Stop batch", exact=True).first.click()
+                    expect(section.get_by_text("Stopping", exact=False).first).to_be_visible()
                 finally:
                     release.set()
-                section.get_by_role("button", name="Retry Backtest").first.click(timeout=12000)
-                expect(section.get_by_role("article").first).to_contain_text("completed", timeout=12000)
-                section.get_by_role("button", name="View attempts").first.click()
-                expect(section.get_by_role("listitem").first).to_contain_text("cancelled")
+                section.get_by_role("button", name="Retry original test").first.click(timeout=20000)
+                expect(section.get_by_text("1 completed of 1 proposed", exact=False)).to_have_count(
+                    2 if width == 1366 else 4, timeout=20000
+                )
                 assert all(
                     password not in x
                     for x in [

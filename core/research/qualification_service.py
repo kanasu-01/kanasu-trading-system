@@ -219,6 +219,21 @@ class QualificationService:
                     "INVALID decision could not be persisted"
                 ) from persist_error
 
+        # Incomplete accounting and research-only terms cannot qualify a new run.
+        snapshots = [bar["decision_snapshot"] for bar in payload.get("bar_records", ())]
+        if any(
+            snapshot.get("charge_mode") in ("Estimated", "Specified", "Zero")
+            or any(event.get("incomplete") or event.get("proceeds_release") == "Unresolved"
+                   or event.get("delivery_due") == "Unresolved"
+                   for event in snapshot.get("orders", ()))
+            for snapshot in snapshots
+        ):
+            return self._append_noneligible(
+                trial=trial, policy=policy, created_at=evaluated_at,
+                validity=EvidenceValidity.INSUFFICIENT,
+                reason="Research-only charges or unresolved financial evidence.",
+            )
+
         trades = tuple(payload["trades"])
         completed_count = len(trades)
         candidate = FixedCandidateRevision.from_verified_trial(

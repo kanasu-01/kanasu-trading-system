@@ -17,6 +17,7 @@ from core.market_data.admission import (
     selected_market,
     verify_times,
 )
+from core.market_data.backtest_preparation import complete_preparation, observations
 from core.market_data.historical_coverage import TimeRange
 from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
 from core.market_data.instrument_registry import StaticInstrumentRegistry
@@ -26,6 +27,7 @@ from core.research.activities import Conflict
 from core.research.candidate_wfa_service import CandidateWfaService
 from core.research.claimed_research_job_executor import ClaimedResearchJobExecutor
 from core.research.claimed_trial_execution_inputs import ClaimedTrialExecutionInputs
+from core.research.reproducibility import dataset_fingerprint
 from core.research.models.dataset import (
     DatasetAcquisitionStreamIdentity,
     PriceAdjustmentBasis,
@@ -169,13 +171,21 @@ def historical_binding(config):
             raise Conflict("Check canonical instrument and provider bindings.")
         symbol, provider = symbols.pop(), providers.pop()
         basis = PriceAdjustmentBasis(plan.data_treatment_basis["price_adjustment"].upper())
-        market = verified(
-            DatasetContext(symbol, plan.timeframe, plan.timezone),
-            plan.trial_range,
-            plan.instrument_id,
-            provider,
-            basis,
-        )
+        historical = None
+        if plan.strategy_procedure_id == PROCEDURE:
+            saved = json.loads(plan.parameter_configuration["configuration"])["market"]
+            historical = saved.get("historical_plan")
+        context = DatasetContext(symbol, plan.timeframe, plan.timezone)
+        token = selected_market.set(historical["test"]) if historical else None
+        try:
+            market = verified(context, plan.trial_range, plan.instrument_id, provider, basis)
+        finally:
+            if token is not None:
+                selected_market.reset(token)
+        if historical:
+            if market != historical["test"]:
+                raise Conflict("The original verified Backtest inputs are unavailable.")
+            market["historical_plan"] = historical
         book, _ = view.current(market["version"])
         actual = book.registry(plan.trial_range.end).resolve_bindings(
             instrument_id=plan.instrument_id,
@@ -226,6 +236,17 @@ def historical_binding(config):
         strategy=create_registered_research_strategy(plan.strategy_procedure_id, run)
         if isinstance(strategy,SavedStrategy) and registered_parameters(strategy.binding,market)!=run.strategy_params:
             raise Conflict("Saved strategy calendar, listing or interval changed.")
+        if historical and historical["warmup"]:
+            prep = historical["warmup"]
+            period = TimeRange(datetime.fromisoformat(prep["start"]), datetime.fromisoformat(prep["end"]))
+            candles = observations(
+                retrieval, context, period, plan.instrument_id, provider, prep["market"]
+            )
+            if dataset_fingerprint(context, period, candles) != prep["digest"]:
+                raise Conflict("Original indicator preparation prices are unavailable.")
+            strategy.prepared_backtest_history = complete_preparation(
+                strategy.binding, market, prep["market"], candles
+            )
         return ClaimedTrialExecutionInputs(
             market=market,
             strategy=strategy,

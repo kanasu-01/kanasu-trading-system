@@ -61,6 +61,57 @@ def campaign_app(service):
     )
 
 
+def register_fixed_trial(
+    service, key, study, body, binding, market, identity, now, *, membership=None
+):
+    """Register one frozen instrument and date range in the selected Study."""
+    definition = UniverseDefinition(
+        name=body.symbol,
+        selection_spec="Fixed listed instrument",
+        source_reference=body.instrument_id,
+    )
+    snapshot = UniverseSnapshot(
+        definition=definition,
+        members=(body.instrument_id,),
+        quality=UniverseQuality.CUSTOM_FIXED,
+        as_of=study.created_at,
+        provenance_refs=(body.instrument_id,),
+    )
+    if membership:
+        from dataclasses import replace
+
+        definition = membership.definition
+        snapshot = replace(
+            membership, members=(body.instrument_id,),
+            provenance_refs=(*membership.provenance_refs, membership.snapshot_id),
+        )
+    title = f"{study.display_title}_{binding.definition.name} r{binding.selection.revision} {binding.values}_{body.symbol}_{body.start.date()}-{body.end.date()}"
+    registration = register_research_revision(
+        study_id=study.study_id,
+        research_intent=title + " · " + key,
+        strategy_procedure_id=PROCEDURE,
+        timeframe=body.timeframe,
+        research_range=TimeRange(body.start, body.end),
+        timezone=body.timezone,
+        initial_capital=body.initial_capital,
+        risk_economic_configuration=effective_backtest_financial_configuration(
+            RuntimeContext(risk_per_trade_pct=service.config.risk_per_trade_pct)
+        ),
+        parameter_variants=(registered_parameters(binding, market),),
+        universe_definition=definition,
+        universe_snapshots=(snapshot,),
+        require_point_in_time=membership is not None,
+        data_treatment_basis={"price_adjustment": "raw"},
+        repository_revision=identity.repository_revision,
+        evidence_reuse_policy=EvidenceReusePolicy.FORCE_NEW_EXECUTION,
+        registered_at=now,
+        app_config=service.config,
+    )
+    revision = registration.study_revision_id
+    (trial,) = service.catalog.list_registered_trials_for_revision(revision)
+    return revision, trial
+
+
 def submit_registered(service, key, study_id, body):
     if not service.wfa or not isinstance(body.strategy_params, Selection):
         raise Conflict(
@@ -107,42 +158,7 @@ def submit_registered(service, key, study_id, body):
     with security_store().transaction() as (db, _):
         binding = body.strategy_params.bind(db)
         SavedStrategy(binding, market)
-        definition = UniverseDefinition(
-            name=body.symbol,
-            selection_spec="Fixed listed instrument",
-            source_reference=body.instrument_id,
-        )
-        snapshot = UniverseSnapshot(
-            definition=definition,
-            members=(body.instrument_id,),
-            quality=UniverseQuality.CUSTOM_FIXED,
-            as_of=study.created_at,
-            provenance_refs=(body.instrument_id,),
-        )
-        title = f"{study.display_title}_{binding.definition.name} r{binding.selection.revision} {binding.values}_{body.symbol}_{body.start.date()}-{body.end.date()}"
-        registration = register_research_revision(
-            study_id=study_id,
-            research_intent=title + " · " + key,
-            strategy_procedure_id=PROCEDURE,
-            timeframe=body.timeframe,
-            research_range=TimeRange(body.start, body.end),
-            timezone=body.timezone,
-            initial_capital=body.initial_capital,
-            risk_economic_configuration=effective_backtest_financial_configuration(
-                RuntimeContext(risk_per_trade_pct=service.config.risk_per_trade_pct)
-            ),
-            parameter_variants=(registered_parameters(binding, market),),
-            universe_definition=definition,
-            universe_snapshots=(snapshot,),
-            require_point_in_time=False,
-            data_treatment_basis={"price_adjustment": "raw"},
-            repository_revision=identity.repository_revision,
-            evidence_reuse_policy=EvidenceReusePolicy.FORCE_NEW_EXECUTION,
-            registered_at=now,
-            app_config=service.config,
-        )
-        revision = registration.study_revision_id
-        (trial,) = service.catalog.list_registered_trials_for_revision(revision)
+        revision, trial = register_fixed_trial(service, key, study, body, binding, market, identity, now)
         inputs = service.wfa.service._resolve_inputs(resolver.resolve(trial.trial_id))
         ensure_current(inputs.strategy, db)
         service.queue.start_revision(

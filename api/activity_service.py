@@ -365,14 +365,24 @@ class ActivityService:
     def claim_registered(self, worker):
         if not self.executor:
             return None
-        with self.store.connection() as db:
-            revision = db.execute("""SELECT t.study_revision_id FROM research_jobs j
-                JOIN trials t ON t.trial_id=j.trial_id WHERE j.state='QUEUED'
-                ORDER BY j.created_at,j.rowid LIMIT 1""").fetchone()
-        if revision:
-            return self.queue._claim_next_in_worker_slot(
-                revision[0], worker_id=worker, claimed_at=timestamp()
-            )
+        while True:
+            with self.store.connection() as db:
+                queued = db.execute("""SELECT j.job_id,t.study_revision_id,j.trial_id,j.created_at
+                    FROM research_jobs j JOIN trials t ON t.trial_id=j.trial_id
+                    WHERE j.state='QUEUED' ORDER BY j.created_at,j.rowid LIMIT 1""").fetchone()
+            if not queued:
+                return None
+            job, revision, trial, created = queued
+            if not self.batch_stop_requested(trial, created):
+                return self.queue._claim_next_in_worker_slot(
+                    revision, worker_id=worker, claimed_at=timestamp()
+                )
+            try:
+                self.catalog.cancel_queued_research_job(job_id=job, terminal_at=timestamp())
+            except ValueError:
+                current = self.catalog.load_research_job(job)
+                if current is None or current.state.value == "QUEUED":
+                    raise
 
     def next_work(self, worker):
         # One slot per active claim, shared by standalone runs, WFA and registered trials.
@@ -389,6 +399,16 @@ class ActivityService:
                 return row
             return self.claim_registered(worker)
 
+    def batch_stop_requested(self, trial, created):
+        if isinstance(created, datetime):
+            created = created.isoformat(timespec="microseconds")
+        with self.store.connection() as db:
+            return bool(db.execute(
+                """SELECT 1 FROM backtest_batches b, json_each(b.configuration, '$.members') member
+                   WHERE b.stop_requested >= ? AND json_extract(member.value, '$.trial')=?""",
+                (created, trial),
+            ).fetchone())
+
     def execute_registered(self, work):
         counts = {}
 
@@ -401,6 +421,12 @@ class ActivityService:
         )
         signal = observer.set(report)
         try:
+            if self.batch_stop_requested(work.trial_id, work.created_at):
+                current = self.catalog.load_research_job(work.job_id)
+                if current and not current.cancel_requested_at:
+                    self.catalog.request_running_research_job_cancellation(
+                        job_id=work.job_id, requested_at=timestamp(),
+                    )
             report("Preparing")
             self.executor.execute(work)
             job = self.queue._require_terminal_job(work)
@@ -410,6 +436,7 @@ class ActivityService:
                 if (
                     job.failure_classification == "transient_operational_failure"
                     and not job.cancel_requested_at
+                    and not self.batch_stop_requested(job.trial_id, job.created_at)
                     and len(attempts) < 3
                 ):
                     try:

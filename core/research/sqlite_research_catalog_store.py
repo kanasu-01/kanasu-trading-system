@@ -1,7 +1,7 @@
 """Durable SQLite persistence for M9.2 research catalog lifecycle."""
 
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -3275,7 +3275,7 @@ class SQLiteResearchCatalogStore:
         self,
         study_revision_id: str,
         started_at: datetime,
-        *, request_id: str | None = None,
+        *, request_id: str | None = None, db: sqlite3.Connection | None = None,
     ) -> StudyRevision:
         """Atomically create one deterministic initial job per Trial."""
 
@@ -3295,11 +3295,10 @@ class SQLiteResearchCatalogStore:
                 "started_at must be a timezone-aware datetime"
             )
 
-        with closing(self._connect()) as connection:
+        with (closing(self._connect()) if db is None else nullcontext(db)) as connection:
             try:
-                connection.execute(
-                    "BEGIN IMMEDIATE"
-                )
+                if db is None:
+                    connection.execute("BEGIN IMMEDIATE")
 
                 revision_row = connection.execute(
                     """
@@ -3405,8 +3404,9 @@ class SQLiteResearchCatalogStore:
                 if request_id:
                     if connection.execute(
                         "SELECT 1 FROM activity_attempts WHERE id=? UNION ALL "
-                        "SELECT 1 FROM activity_batch_requests WHERE id=? AND revision!=?",
-                        (request_id, request_id, study_revision_id),
+                        "SELECT 1 FROM activity_batch_requests WHERE id=? AND revision!=? UNION ALL "
+                        "SELECT 1 FROM backtest_batches WHERE id=?",
+                        (request_id, request_id, study_revision_id, request_id),
                     ).fetchone():
                         raise ValueError("Request already belongs to another activity")
                     connection.execute(
@@ -3480,7 +3480,8 @@ class SQLiteResearchCatalogStore:
                                 "initial_batch_started_at"
                             )
 
-                    connection.commit()
+                    if db is None:
+                        connection.commit()
                     return revision
 
                 if existing_job_rows:
@@ -3590,10 +3591,12 @@ class SQLiteResearchCatalogStore:
                     )
                 )
 
-                connection.commit()
+                if db is None:
+                    connection.commit()
 
             except sqlite3.IntegrityError as error:
-                connection.rollback()
+                if db is None:
+                    connection.rollback()
 
                 raise ValueError(
                     "initial ResearchJob queue could not be "
@@ -3601,7 +3604,8 @@ class SQLiteResearchCatalogStore:
                 ) from error
 
             except Exception:
-                connection.rollback()
+                if db is None:
+                    connection.rollback()
                 raise
 
         return started_revision
@@ -6993,6 +6997,7 @@ class SQLiteResearchCatalogStore:
         *,
         job_id: str,
         terminal_at: datetime,
+        attempt_id: str | None = None,
     ) -> tuple[
         Trial,
         ResearchJob,
@@ -7001,9 +7006,9 @@ class SQLiteResearchCatalogStore:
         """
         Atomically acknowledge one cooperative RUNNING cancellation.
 
-        This primitive is valid only before financial execution has
-        started: the job must still have no RunAttempt or reuse lineage.
-        The durable cancellation request is preserved for audit.
+        A pre-execution caller supplies no attempt. An executing worker
+        supplies its linked attempt after observing the request at a safe
+        boundary. Preserve the durable request and any attempt identity.
         """
 
         if (
@@ -7098,11 +7103,13 @@ class SQLiteResearchCatalogStore:
                         "a PENDING Trial"
                     )
 
+                if current.attempt_id != attempt_id:
+                    raise ValueError("Cancellation acknowledgement requires the matching RunAttempt.")
+
                 if any(
                     value is not None
                     for value in (
                         current.terminal_at,
-                        current.attempt_id,
                         current.completion_kind,
                         current.reused_attempt_id,
                         current.reused_evidence_id,
@@ -7113,7 +7120,25 @@ class SQLiteResearchCatalogStore:
                 ):
                     raise ValueError(
                         "cancellation acknowledgement requires "
-                        "an uncompleted pre-attempt ResearchJob"
+                        "an uncompleted ResearchJob"
+                    )
+
+                stamp = terminal_at.isoformat(timespec="microseconds")
+                if attempt_id is not None:
+                    attempt = connection.execute(
+                        """SELECT created_at FROM run_attempts
+                           WHERE attempt_id=? AND state=? AND evidence_id IS NULL
+                           AND result_artifact_id IS NULL AND terminal_at IS NULL
+                           AND experiment_spec_id=(
+                               SELECT experiment_spec_id FROM trials WHERE trial_id=?
+                           )""",
+                        (attempt_id, RunAttemptState.RUNNING.value, current.trial_id),
+                    ).fetchone()
+                    if not attempt or terminal_at < datetime.fromisoformat(attempt[0]):
+                        raise ValueError("Cancellation requires its linked running, unpublished attempt.")
+                    connection.execute(
+                        "UPDATE run_attempts SET state=?,terminal_at=? WHERE attempt_id=?",
+                        (RunAttemptState.CANCELLED.value, stamp, attempt_id),
                     )
 
                 cursor = connection.execute(
@@ -7127,7 +7152,7 @@ class SQLiteResearchCatalogStore:
                         AND state = ?
                         AND cancel_requested_at IS NOT NULL
                         AND terminal_at IS NULL
-                        AND attempt_id IS NULL
+                        AND attempt_id IS ?
                         AND completion_kind IS NULL
                         AND reused_attempt_id IS NULL
                         AND reused_evidence_id IS NULL
@@ -7137,18 +7162,17 @@ class SQLiteResearchCatalogStore:
                     """,
                     (
                         ResearchJobState.CANCELLED.value,
-                        terminal_at.isoformat(
-                            timespec="microseconds"
-                        ),
+                        stamp,
                         job_id,
                         ResearchJobState.RUNNING.value,
+                        attempt_id,
                     ),
                 )
 
                 if cursor.rowcount != 1:
                     raise RuntimeError(
                         "cancellation acknowledgement lost "
-                        "its RUNNING/pre-attempt precondition"
+                        "its RUNNING precondition"
                     )
 
                 other_active_count = (
@@ -7258,7 +7282,7 @@ class SQLiteResearchCatalogStore:
                         "running_cancellation_acknowledged",
                         (
                             "ResearchJob cancellation acknowledged "
-                            "at a cooperative pre-execution checkpoint"
+                            "at a cooperative checkpoint"
                         ),
                     ),
                 )

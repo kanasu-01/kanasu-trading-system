@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from api.activity_service import ActivityService
 from api.research_workers import historical_binding
 from api.routes.activities import router as activities_router
+from api.backtest_workflow import router as backtest_workflow_router
 from api.routes.market import router as market_router
 from api.routes.charts import router as charts_router
 from core.research.activities import Conflict, execution_lease
@@ -176,6 +177,7 @@ async def activity_conflict(_request: Request, error: Conflict):
 
 
 app.include_router(activities_router)
+app.include_router(backtest_workflow_router)
 app.include_router(market_router)
 app.include_router(charts_router)
 app.include_router(diagnostics_router)

@@ -10,6 +10,7 @@ from pydantic import Field
 from core.execution.charge_schedule import ProfileLibrary
 from core.research.activities import Conflict
 from core.security.store import security_store
+from api.models.backtesting_workflow import BacktestConfigurations
 from core.security.workspace import (
     BacktestValues,
     Fields,
@@ -53,7 +54,7 @@ def view(db, name):
 
 
 @router.get("/{name}")
-def load(name: Literal["backtest", "wfa", "startup", "location", "charges"]):
+def load(name: Literal["backtest", "wfa", "startup", "location", "charges", "backtest-plans"]):
     with security_store().transaction() as (db, _):
         return view(db, name)
 
@@ -104,6 +105,11 @@ def charges(body: Update[ProfileLibrary]):
             inputs=body.values,
         )
         return view(db, "charges")
+
+
+@router.put("/backtest-plans")
+def backtest_plans(body: Update[BacktestConfigurations]):
+    return update("backtest-plans", body)
 
 
 @router.put("/startup")

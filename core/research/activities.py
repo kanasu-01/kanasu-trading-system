@@ -42,6 +42,15 @@ CREATE TABLE IF NOT EXISTS activity_batch_requests (
     id TEXT PRIMARY KEY NOT NULL, revision TEXT NOT NULL REFERENCES study_revisions(study_revision_id),
     owner INTEGER NOT NULL CHECK(owner=1)
 );
+CREATE TABLE IF NOT EXISTS backtest_batches (
+    id TEXT PRIMARY KEY NOT NULL,
+    owner INTEGER NOT NULL CHECK(owner=1),
+    study TEXT NOT NULL REFERENCES studies(study_id),
+    created TEXT NOT NULL,
+    stop_requested TEXT,
+    configuration TEXT NOT NULL,
+    fingerprint TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS activity_job_progress (
     job_id TEXT PRIMARY KEY REFERENCES research_jobs(job_id), updated TEXT NOT NULL, progress TEXT NOT NULL
 );
@@ -153,9 +162,10 @@ class Activities:
                 return dict(existing)
             if db.execute(
                 "SELECT 1 FROM activity_batch_requests WHERE id=? UNION ALL "
+                "SELECT 1 FROM backtest_batches WHERE id=? UNION ALL "
                 "SELECT 1 FROM run_attempts WHERE attempt_id=? UNION ALL "
                 "SELECT 1 FROM research_evidence WHERE evidence_id=?",
-                (key, key, "evidence-" + UUID(key).hex),
+                (key, key, key, "evidence-" + UUID(key).hex),
             ).fetchone():
                 raise Conflict("Existing research request. Check saved results.")
             if archive is not None:
@@ -317,6 +327,9 @@ def verify_activities(db):
         return
     if found != tables:
         raise ValueError("Incomplete activity records")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='backtest_batches'").fetchone():
+        from core.research.backtest_batch import verify_batches
+        verify_batches(db)
     for (raw,) in db.execute(
         "SELECT progress FROM activity_attempts UNION ALL "
         "SELECT progress FROM activity_job_progress"

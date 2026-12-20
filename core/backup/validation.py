@@ -70,11 +70,13 @@ def check_owner(db):
         if name.startswith("workspace/"):
             from core.security.workspace import BacktestValues
             from core.security.workspace import Snapshot, ResearchChoices, Startup, Location
+            from api.models.backtesting_workflow import BacktestConfigurations
             from core.execution.charge_schedule import ProfileLibrary
 
             validators = {
                 "workspace/charges": ProfileLibrary,
                 "workspace/backtest": BacktestValues,
+                "workspace/backtest-plans": BacktestConfigurations,
                 "workspace/wfa": ResearchChoices,
                 "workspace/startup": Startup,
                 "workspace/location": Location,
@@ -274,6 +276,7 @@ def validate(paths):
                 for table in (
                     "activity_job_progress",
                     "activity_batch_requests",
+                    "backtest_batches",
                     "activity_attempts",
                     "activity_schedules",
                     "scheduled_runs",

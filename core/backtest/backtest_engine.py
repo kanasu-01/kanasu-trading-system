@@ -83,6 +83,9 @@ class BacktestEngine:
         fills = []
 
         self.runner.start(series)
+        if history_bars is None:
+            for primary in getattr(self.strategy, "prepared_backtest_history", ()):
+                series.append(primary)
         for history in history_bars or []:
             primary = self.strategy.completed(history) if book else history
             if primary:

@@ -29,6 +29,8 @@ def registered_parameters(binding, market):
     # Registered variants use canonical scalar values. Never consult mutable
     # library defaults during a replay, validation window or running session.
     fields = ("signal", "execution", "interval", "specifications", "calendar")
+    if "historical_plan" in market:
+        fields += ("historical_plan",)
     return {
         "configuration": json.dumps(
             {
@@ -57,6 +59,7 @@ class SavedStrategy(BaseStrategy):
                 raise Blocked("Invalid saved strategy parameters.") from exc
         self.ledger = self.opening = None
         self.binding = binding.model_copy(deep=True)
+        self.historical_plan = market.get("historical_plan")
         self.settings = binding.selection.execution
         self.rules, _ = binding.definition.resolve(binding.values)
         r = self.rules
