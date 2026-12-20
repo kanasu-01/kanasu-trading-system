@@ -14,7 +14,7 @@ If the authoritative SOP requirements cannot be verified, do not modify controll
 
 ## 2. Source of Truth
 
-- GitHub repository: `kanasu-01/kanasu-trading-system`
+- Published, version-controlled copy: `kanasu-01/kanasu-trading-system` on GitHub.
 - `milestones.md`: milestone progress overview.
 - Approved and published Human Language Specifications: authoritative intended behavior.
 - Current source code and tests: implementation and verification evidence.
@@ -22,7 +22,11 @@ If the authoritative SOP requirements cannot be verified, do not modify controll
 
 Do not treat proposed or historical specifications as currently approved merely because they exist in GitHub.
 
-## 3. Git-First Development
+## 3. Local-First Development
+
+Develop and test on the local desktop. GitHub holds the published, version-controlled copy.
+Publish approved updates to GitHub at the main stages of development, following the
+applicable specification, publication and completion requirements in the Global SOP.
 
 Before proposing implementation:
 
