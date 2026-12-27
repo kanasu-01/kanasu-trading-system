@@ -101,7 +101,7 @@ export function BacktestScreen() {
               selected={selected}
               choose={choose}
               all={(query) => {
-                changeView({ ...firstView, query });
+                changeView((current) => ({ ...current, query: query || current.query, page: 0 }));
                 go("past");
               }}
             />

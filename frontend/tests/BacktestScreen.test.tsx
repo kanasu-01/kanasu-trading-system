@@ -142,6 +142,36 @@ it("offers the eight newest results in the result box", async () => {
   expect(screen.getByText("12 results · page 1 of 1")).toBeInTheDocument();
 });
 
+it("keeps the Past Results sort, filter and search when opened from the result box", async () => {
+  rows = Array.from({ length: 40 }, (_, i) =>
+    row(39 - i, i % 2 ? { summary: { ...row(39 - i).summary!, strategy: "Other" } } : {}),
+  );
+  open("/backtest?section=past");
+  await screen.findByText("40 results · page 1 of 3");
+  const search = () => screen.getByLabelText("Search past results");
+  const seeAll = (typed?: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Chosen result" }));
+    if (typed) fireEvent.change(screen.getByLabelText("Search results"), { target: { value: typed } });
+    fireEvent.click(screen.getByRole("button", { name: "See all 40 in Past Results" }));
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Profit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Profit ↓" }));
+  fireEvent.change(screen.getByLabelText("Strategy"), { target: { value: "Other" } });
+  fireEvent.change(search(), { target: { value: "stock1" } });
+  go("Past Results", "Details");
+
+  seeAll();
+  expect(search()).toHaveValue("stock1");
+  expect(screen.getByLabelText("Strategy")).toHaveValue("Other");
+  expect(screen.getByRole("button", { name: "Profit ↑" })).toBeInTheDocument();
+
+  go("Past Results", "Details");
+  seeAll("stock2");
+  expect(search()).toHaveValue("stock2");
+  expect(screen.getByLabelText("Strategy")).toHaveValue("Other");
+  expect(screen.getByRole("button", { name: "Profit ↑" })).toBeInTheDocument();
+});
+
 it("counts only closed trades as profit and lists an open position on its own", async () => {
   rows = [row(1)];
   const base = saved("result-1") as unknown as { summary: object };
