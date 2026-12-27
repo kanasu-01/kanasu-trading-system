@@ -39,6 +39,7 @@ export function ResultPicker({ rows = [], selected, choose, all }: Props) {
           <input
             type="search"
             aria-label="Search results"
+            maxLength={128}
             placeholder="Search strategy, stock or date"
             value={query}
             onChange={(e) => search(e.target.value)}

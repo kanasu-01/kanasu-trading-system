@@ -73,7 +73,7 @@ def check_owner(db):
             continue
         if name.startswith("workspace/"):
             from core.security.workspace import BacktestValues
-            from core.security.workspace import Snapshot, ResearchChoices, Startup, Location
+            from core.security.workspace import Snapshot, ResearchChoices, Startup, Location, ResultListView
             from api.models.backtesting_workflow import BacktestConfigurations, SetupDates
             from core.execution.charge_schedule import ProfileLibrary
 
@@ -85,6 +85,7 @@ def check_owner(db):
                 "workspace/wfa": ResearchChoices,
                 "workspace/startup": Startup,
                 "workspace/location": Location,
+                "workspace/backtest-results": ResultListView,
             }
             require(version > 0 and name in validators)
             draft = Snapshot.model_validate_json(payload)

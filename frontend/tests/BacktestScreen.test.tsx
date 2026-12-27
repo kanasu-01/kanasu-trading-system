@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -54,8 +54,18 @@ function saved(id: string) {
 }
 
 let rows: Row[] = [];
+let kept = { version: 0, base: 0, saved: null as number | null, values: {} as object };
 beforeEach(() => {
-  vi.mocked(apiRequest).mockImplementation(async () => [...rows] as never);
+  kept = { version: 0, base: 0, saved: null, values: {} };
+  vi.mocked(apiRequest).mockImplementation(async (path, init) => {
+    if (!path.startsWith("/workspace/")) return [...rows] as never;
+    if (init?.method === "PUT") {
+      const sent = JSON.parse(init.body as string);
+      if (sent.version !== kept.version) throw new Error("Changed elsewhere.");
+      kept = { version: sent.version + 1, base: 0, saved: 1, values: sent.values };
+    }
+    return kept as never;
+  });
   vi.mocked(getSavedBacktest).mockImplementation(async (id) => saved(id));
 });
 afterEach(() => {
@@ -170,6 +180,43 @@ it("keeps the Past Results sort, filter and search when opened from the result b
   expect(search()).toHaveValue("stock2");
   expect(screen.getByLabelText("Strategy")).toHaveValue("Other");
   expect(screen.getByRole("button", { name: "Profit ↑" })).toBeInTheDocument();
+});
+
+it("keeps the Past Results settings after leaving the page or reloading", async () => {
+  rows = Array.from({ length: 40 }, (_, i) =>
+    row(39 - i, i % 2 ? { summary: { ...row(39 - i).summary!, strategy: "Other" } } : {}),
+  );
+  const first = open("/backtest?section=past");
+  await screen.findByText("40 results · page 1 of 3");
+  fireEvent.click(screen.getByRole("button", { name: "Profit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Profit ↓" }));
+  fireEvent.change(screen.getByLabelText("Strategy"), { target: { value: "Other" } });
+  fireEvent.change(screen.getByLabelText("Search past results"), { target: { value: "stock1" } });
+  const chosen = { query: "stock1", strategy: "Other", sort: "profit", down: false, page: 0 };
+  await waitFor(() => expect(kept.values).toEqual(chosen));
+  first.unmount();
+
+  // Another tab saved meanwhile: the next change still gets through.
+  open("/backtest?section=past");
+  await waitFor(() => expect(screen.getByLabelText("Search past results")).toHaveValue("stock1"));
+  expect(screen.getByLabelText("Strategy")).toHaveValue("Other");
+  expect(screen.getByRole("button", { name: "Profit ↑" })).toBeInTheDocument();
+  kept = { ...kept, version: kept.version + 5 };
+  fireEvent.change(screen.getByLabelText("Search past results"), { target: { value: "stock3" } });
+  await waitFor(() => expect(kept.values).toEqual({ ...chosen, query: "stock3" }));
+});
+
+it("still lists Past Results when the saved settings cannot be read or written", async () => {
+  rows = [row(2), row(1)];
+  vi.mocked(apiRequest).mockImplementation(async (path) => {
+    if (path.startsWith("/workspace/")) throw new Error("Unavailable");
+    return [...rows] as never;
+  });
+  open("/backtest?section=past");
+  await screen.findByText("2 results · page 1 of 1");
+  fireEvent.change(screen.getByLabelText("Search past results"), { target: { value: "stock1" } });
+  expect(screen.getByText("1 results · page 1 of 1")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("counts only closed trades as profit and lists an open position on its own", async () => {

@@ -43,6 +43,16 @@ class Startup(Fields):
         return self
 
 
+class ResultListView(Fields):
+    """How the owner last arranged Past Results."""
+
+    query: str = Field("", max_length=128)
+    strategy: str = Field("", max_length=128)
+    sort: Literal["name", "dates", "run", "trades", "drawdown", "profit"] = "run"
+    down: bool = True
+    page: int = Field(0, ge=0, le=100_000)
+
+
 class Location(Fields):
     page: Page
     evidence: Identifier | None = None

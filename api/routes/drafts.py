@@ -16,6 +16,7 @@ from core.security.workspace import (
     Fields,
     Location,
     ResearchChoices,
+    ResultListView,
     Startup,
     change,
     read,
@@ -54,7 +55,7 @@ def view(db, name):
 
 
 @router.get("/{name}")
-def load(name: Literal["backtest", "wfa", "startup", "location", "charges", "backtest-plans", "backtest-setup"]):
+def load(name: Literal["backtest", "wfa", "startup", "location", "charges", "backtest-plans", "backtest-setup", "backtest-results"]):
     with security_store().transaction() as (db, _):
         return view(db, name)
 
@@ -115,6 +116,11 @@ def backtest_plans(body: Update[BacktestConfigurations]):
 @router.put("/backtest-setup")
 def backtest_setup(body: Update[SetupDates | None]):
     return update("backtest-setup", body)
+
+
+@router.put("/backtest-results")
+def backtest_results(body: Update[ResultListView]):
+    return update("backtest-results", body)
 
 
 @router.put("/startup")

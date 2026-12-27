@@ -10,7 +10,8 @@ import { SetupForm } from "./SetupForm";
 import { PastResults } from "./PastResults";
 import { ResultPicker } from "./ResultPicker";
 import { ResultSection } from "./ResultSections";
-import { firstView, tested, title, useResultRows } from "./results";
+import { tested, title, useResultRows } from "./results";
+import { useSavedView } from "./useSavedView";
 import { SectionButton } from "./SectionButton";
 import { isSection, sections, showsResult, type Section } from "./sections";
 import "./backtest.css";
@@ -49,7 +50,7 @@ export function BacktestScreen() {
   }
   const fresh = !!anchor && !!newest && newest !== anchor.seen && newest !== evidence;
   const [submitted, report] = useState("");
-  const [view, changeView] = useState(firstView);
+  const [view, changeView] = useSavedView();
   const [loaded, load] = useState<Loaded>();
   const [attempt, retry] = useState(0);
   const needed = showsResult(section) && selected;

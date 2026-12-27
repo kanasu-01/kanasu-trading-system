@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 
 from api.routes.drafts import Update, update
+from core.backup.validation import check_owner
 from core.research.activities import Conflict
 from core.security.workspace import (
     BacktestValues,
@@ -15,6 +16,7 @@ from core.security.workspace import (
     change,
     finish,
     read,
+    ResultListView,
 )
 from tests import test_backup
 from tests.api import test_owner_security
@@ -81,6 +83,8 @@ def test_versioned_owner_draft(owner_store):
         ("location", {"page": "/api/backtest/run"}),
         ("location", {"page": "/market", "cookie": "private"}),
         ("startup", None),
+        ("backtest-results", {"sort": "password"}),
+        ("backtest-results", {"query": "a" * 129}),
     ],
 )
 def test_allowlist(owner_store, key, values):
@@ -89,6 +93,21 @@ def test_allowlist(owner_store, key, values):
     r = c.put(URL + key, json=body(values))
     assert r.status_code == 422 and "private" not in r.text
     assert c.get(URL + key).json()["version"] == 0
+
+
+def test_past_results_view_is_kept_for_the_owner(owner_store):
+    c = browser()
+    url = URL + "backtest-results"
+    values = {"query": "abc", "strategy": "SMA", "sort": "profit", "down": False, "page": 2}
+    assert c.get(url).status_code == 401
+    signin(c, owner_store)
+    assert c.put(url, json=body(values)).status_code == 200
+    other = browser()
+    signin(other, owner_store)
+    assert other.get(url).json()["values"] == values
+    with owner_store.transaction() as (db, _):
+        db.execute("DELETE FROM sessions")  # as a backup copy does
+        check_owner(db)  # a backup accepts the saved view
 
 
 def test_two_devices_and_idle(owner_store):
@@ -172,6 +191,7 @@ def test_restore_drafts(backup_env):
         ),
         "startup": Startup(mode="last"),
         "location": Location(page="/wfa", attempt=uuid4()),
+        "backtest-results": ResultListView(query="ABC", sort="profit", down=False),
     }
     for name, obj in items.items():
         update(name, Update[type(obj)](**body(obj.model_dump())))

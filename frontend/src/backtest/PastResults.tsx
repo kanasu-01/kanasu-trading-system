@@ -20,7 +20,8 @@ type Props = {
 
 export function PastResults({ rows, selected, view, change, open }: Props) {
   const column = columns.find((c) => c.id === view.sort) ?? columns[2];
-  const strategies = [...new Set(rows.map((r) => r.summary?.strategy).filter(Boolean))];
+  // A remembered filter stays listed while the rows' figures are still loading.
+  const strategies = [...new Set([view.strategy, ...rows.map((r) => r.summary?.strategy)].filter(Boolean))];
   const found = rows
     .filter((r) => matches(r, view.query.trim()))
     .filter((r) => !view.strategy || r.summary?.strategy === view.strategy)
@@ -40,6 +41,7 @@ export function PastResults({ rows, selected, view, change, open }: Props) {
         <input
           type="search"
           aria-label="Search past results"
+          maxLength={128}
           placeholder="Search strategy, stock or date"
           value={view.query}
           onChange={(e) => change({ ...view, query: e.target.value, page: 0 })}
