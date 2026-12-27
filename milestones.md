@@ -52,7 +52,7 @@
 | 46 | M9.8.2 | Authentication and application security | Being implemented |
 | 47 | M9.8.3 | Error handling, logging, diagnostics and service status | Implemented |
 | 48 | M9.8.4 | Reliable background activities, recovery and duplicate prevention | Implemented |
-| 49 | M9.8.5 | Common application interface and navigation | Being implemented |
+| 49 | M9.8.5 | Common application interface and navigation | Implemented |
 | 50 | M9.8.6 | Instruments, market identities and trading sessions | Implemented |
 | 51 | M9.8.7 | Historical market data acquisition and storage, including SQLite versus Parquet evaluation under design 6.6 | Implemented |
 | 52 | M9.8.8 | Live market data and automatic historical data collection | Implemented |
@@ -61,7 +61,7 @@
 | 54 | M9.8.10 | Strategy creation and management | Implemented |
 | 55 | M9.8.11 | Common trading execution and order management | Implemented |
 | 56 | M9.8.12 | Capital, margin, risk, transaction charges and settlement | Implemented |
-| 57 | M9.8.13 | Complete historical Backtesting workflow | Being implemented |
+| 57 | M9.8.13 | Complete historical Backtesting workflow | Implemented |
 | 58 | M9.8.14 | Historical results, reporting and replay | Not implemented |
 | 59 | M9.8.15 | Strategy comparison, refinement and optimization | Not implemented |
 | 60 | M9.8.16 | Walk-Forward Analysis and qualification | Not implemented |
@@ -118,6 +118,10 @@ The deferral does not remove or modify any approved security requirement and doe
 ### M9.8.3 — Completion
 
 The owner approved completion of M9.8.3 after [the implementation](https://github.com/kanasu-01/kanasu-trading-system/commit/5fe5f09ff9e14d6a1cf30c6264d13b8615404ac9) was published and verified. [GitHub Actions run #276](https://github.com/kanasu-01/kanasu-trading-system/actions/runs/49452624348) passed.
+
+### M9.8.13 — Completion
+
+The owner approved completion of M9.8.13 on 27 December 2026, together with its change to M9.8.5 point 2.2. The implementation was published in commits [3b09ac1](https://github.com/kanasu-01/kanasu-trading-system/commit/3b09ac1), [35bac9f](https://github.com/kanasu-01/kanasu-trading-system/commit/35bac9f) and [a472afc](https://github.com/kanasu-01/kanasu-trading-system/commit/a472afc), and the acceptance checks in [f4442d2](https://github.com/kanasu-01/kanasu-trading-system/commit/f4442d2). [GitHub Actions run](https://github.com/kanasu-01/kanasu-trading-system/actions/runs/52137136920) passed. The browser journey in `tests/browser/owner.py` passed on the owner's PC at desktop and phone sizes; GitHub does not run it. Deferred improvements remain in [M9.8.13 section 8](user_spec/M9.8.13.md).
 
 ### M9.8.20A — Outstanding operational verifications
 
