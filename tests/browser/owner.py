@@ -6,6 +6,7 @@ No debug route, clock override or fixture is installed in the application.
 
 import json
 import os
+import re
 from datetime import timedelta
 import secrets
 import shutil
@@ -22,8 +23,88 @@ from playwright.sync_api import expect, sync_playwright
 from starlette.responses import FileResponse
 from starlette.staticfiles import StaticFiles
 
+# A loaded PC can take longer than the 5-second default to redraw.
+expect.set_options(timeout=15_000)
+
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "frontend/dist"
+
+
+def choose_theme(page, name):
+    banner = page.get_by_role("banner")
+    banner.locator("button[aria-label^='Theme:']").click()
+    banner.get_by_role("group", name="Theme").get_by_role("button", name=name, exact=True).click()
+
+
+def expect_theme(page, name):
+    expect(page.get_by_role("banner").get_by_role("button", name=f"Theme: {name}", exact=True)).to_be_visible()
+
+
+SECTIONS = (
+    "Start Backtest", "Track Progress", "Past Results", "Overview", "Price Chart",
+    "Equity & Drawdown", "Trades", "Orders", "Data & Assumptions", "Details", "More Tools",
+)
+
+
+def screen_checks(page, url, result_url):
+    """M9.8.13 9.19: keyboard, both themes and no sideways scrolling, at this width."""
+
+    def fits():
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.locator("#workspace").evaluate("el => el.scrollWidth <= el.clientWidth")
+
+    page.goto(result_url)
+    expect(page.locator(".result-line")).to_be_visible()
+    page.wait_for_load_state("networkidle")
+    button = page.locator(".section-button")
+    menu = page.get_by_role("navigation", name="Backtest sections")
+    for theme in ("Light", "Dark"):
+        choose_theme(page, theme)
+        for name in SECTIONS:
+            button.press("Enter")
+            expect(menu.get_by_role("button")).to_have_count(len(SECTIONS))
+            menu.get_by_role("button", name=name, exact=True).press("Enter")
+            expect(page.locator(".backtest-screen h1")).to_have_text(name)
+            expect(page.get_by_text("Opening saved Backtest", exact=False)).to_have_count(0)
+            fits()
+    button.press("Enter")
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    # 9.3: the heading hides on the way down and returns on the way up.
+    size = page.viewport_size
+    page.set_viewport_size({"width": size["width"], "height": 420})
+    page.goto(result_url)
+    expect(page.get_by_text("Opening saved Backtest", exact=False)).to_have_count(0)
+    expect(page.locator(".result-line")).to_be_visible()
+    heading, workspace = page.locator(".topbar"), page.locator("#workspace")
+    workspace.hover()
+    for _ in range(12):
+        page.mouse.wheel(0, 120)
+        page.wait_for_timeout(100)
+    assert workspace.evaluate("el => el.scrollTop") > 80
+    expect(heading).to_have_class(re.compile(r"\baway\b"))
+    for _ in range(16):
+        page.mouse.wheel(0, -120)
+        page.wait_for_timeout(100)
+    expect(heading).not_to_have_class(re.compile(r"\baway\b"))
+    assert workspace.evaluate("el => el.scrollTop") == 0
+    page.set_viewport_size(size)
+    # 9.5: every page carries the header symbols.
+    for path in ("/", "/market", "/strategies", "/backtest", "/replay", "/wfa", "/paper",
+                 "/portfolio", "/settings", "/account", "/control-panel"):
+        page.goto(url + path)
+        # A page still loading replaces the heading, which would close its menus.
+        page.wait_for_load_state("networkidle")
+        banner = page.get_by_role("banner")
+        expect(banner.locator("a[href='/settings']")).to_be_visible()
+        expect(banner.get_by_role("link", name="Account", exact=True)).to_be_visible()
+        expect(banner.get_by_role("button", name="Log out", exact=True)).to_be_visible()
+        theme_button = banner.locator("button[aria-label^='Theme:']")
+        theme_button.press("Enter")
+        expect(banner.get_by_role("group", name="Theme").get_by_role("button")).to_have_count(3)
+        page.keyboard.press("Escape")
+        expect(banner.get_by_role("group", name="Theme")).to_have_count(0)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def strategy_journey(page, url, width):
@@ -337,6 +418,11 @@ def run(tmp):
                 page.get_by_text("Cancel", exact=True).click()
                 expect(page).to_have_url(url + "/")
                 expect(page.get_by_role("dialog")).to_have_count(0)
+                # 9.5: signed out, the heading offers Settings, Log in and theme symbols.
+                signed_out = page.get_by_role("banner")
+                expect(signed_out.locator("a[href='/settings']")).to_be_visible()
+                expect(signed_out.get_by_role("button", name="Log in", exact=True)).to_be_visible()
+                expect(signed_out.locator("button[aria-label^='Theme:']")).to_be_visible()
                 nav = page.locator("#workspaces")
                 expect(nav).to_have_attribute("data-mode", "hidden" if mobile else "expanded")
                 expect(page.locator("a[href='/portfolio']")).to_have_count(0)
@@ -381,9 +467,17 @@ def run(tmp):
                     page.get_by_role("button", name="Hide menu", exact=True).tap()
                 if os.getenv("SCREEN_DIR"):
                     page.screenshot(path=str(Path(os.environ["SCREEN_DIR"]) / f"home-{width}.png"))
-                page.get_by_label("Theme").select_option("dark")
+                choose_theme(page, "Dark")
                 page.goto(url + "/backtest")
                 login(page, password)
+                # M9.8.13 9.8 and 9.9: no result opens Start Backtest, else the latest result.
+                heading = "Overview" if mobile else "Start Backtest"
+                expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible(timeout=20000)
+                if mobile:
+                    page.locator(".section-button").click()
+                    page.get_by_role("navigation", name="Backtest sections").get_by_role(
+                        "button", name="Start Backtest", exact=True
+                    ).click()
                 launch_form = page.get_by_role("group", name="Configuration", exact=True)
                 expect(launch_form.get_by_role("combobox", name="Select strategy")).to_be_visible()
                 expect(launch_form.get_by_label("From date")).to_be_visible()
@@ -536,7 +630,7 @@ def run(tmp):
                 page.get_by_label("Execution detail").select_option("15m")
                 page.get_by_role("button",name="Check selection").click()
                 expect(page.get_by_text("Checked against the latest release.",exact=False)).to_be_visible()
-                page.get_by_text("Log out",exact=True).click()
+                page.get_by_role("button", name="Log out", exact=True).click()
                 page.get_by_role("dialog").get_by_text("Stay",exact=True).click()
                 page.get_by_role("button",name="Save selection").click()
                 expect(page.get_by_text("Saved revision 1.")).to_be_visible()
@@ -570,7 +664,7 @@ def run(tmp):
                 other_capital.fill("125000")
                 capital.fill("110000")
                 page.route("**/api/workspace/backtest", lambda route: route.abort())
-                page.get_by_text("Log out", exact=True).click()
+                page.get_by_role("button", name="Log out", exact=True).click()
                 page.get_by_text("Save and log out", exact=True).click()
                 expect(page.get_by_role("dialog").get_by_role("alert")).to_be_visible()
                 page.get_by_role("dialog").get_by_text("Stay", exact=True).click()
@@ -603,7 +697,7 @@ def run(tmp):
                 expect(page.get_by_text("Saved for the next startup",exact=False)).to_be_visible()
                 page.goto(url + "/")
                 expect(page).to_have_url(url + "/backtest")
-                expect(page.get_by_label("Select strategy")).to_be_visible()
+                expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible(timeout=20000)
                 page.goto(studies_url)
                 expect(capital).to_have_value(saved)
                 page.goto(url + "/settings")
@@ -620,9 +714,9 @@ def run(tmp):
                 page.evaluate("document.documentElement.style.fontSize=''")
                 page.set_viewport_size({"width": 820, "height": 700})
                 expect(nav).to_have_attribute("data-mode", "compact")
-                page.get_by_label("Theme").select_option("light")
+                choose_theme(page, "Light")
                 expect(capital).to_have_value(saved)
-                page.get_by_label("Theme").select_option("dark")
+                choose_theme(page, "Dark")
                 nav.get_by_role("link", name="Walk-Forward Analysis").click()
                 expect(page).to_have_title("Walk-Forward Analysis · Kanasu")
                 expect(page.get_by_text("To start WFA", exact=False)).to_be_visible()
@@ -638,16 +732,16 @@ def run(tmp):
                 page.get_by_role("button", name="Less").click()
                 if os.getenv("SCREEN_DIR"):
                     page.screenshot(path=str(Path(os.environ["SCREEN_DIR"]) / f"backtest-{width}.png"))
-                page.get_by_text("Log out", exact=True).click()
+                page.get_by_role("button", name="Log out", exact=True).click()
                 page.get_by_text("Stay", exact=True).click()
                 expect(capital).to_have_value(saved)
-                page.get_by_text("Log out", exact=True).click()
+                page.get_by_role("button", name="Log out", exact=True).click()
                 page.get_by_text("Confirm logout", exact=True).click()
                 expect(page).to_have_url(url + "/")
                 expect(
                     page.get_by_role("alert")
                 ).to_have_count(0)
-                expect(page.get_by_label("Theme")).to_have_value("dark")
+                expect_theme(page, "Dark")
                 page.goto(studies_url)
                 login(page, password)
                 expect(capital).to_have_value(saved)
@@ -692,6 +786,12 @@ def run(tmp):
                 expect(done).to_be_visible(timeout=20000)
                 done.click()
                 section.get_by_role("button", name="Open saved outcome").first.click()
+                # M9.8.13 section 9: a saved outcome opens on the one-section screen.
+                expect(page.get_by_role("heading", name="Overview", exact=True)).to_be_visible()
+                page.locator(".section-button").click()
+                page.get_by_role("navigation", name="Backtest sections").get_by_role(
+                    "button", name="Details", exact=True
+                ).click()
                 expect(page.get_by_text("Replay this Backtest")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 original_url = page.url
@@ -716,7 +816,7 @@ def run(tmp):
                 page.get_by_role("button", name="Zoom in").click()
                 assert page.locator("#workspace").evaluate("el => el.scrollWidth <= el.clientWidth")
                 page.get_by_label("Fast SMA", exact=True).uncheck()
-                page.get_by_label("Theme").select_option("light")
+                choose_theme(page, "Light")
                 page.get_by_role("button", name="Reset chart").click()
                 expect(page.get_by_text("Candle 2", exact=False)).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -725,8 +825,10 @@ def run(tmp):
                 page.go_back()
                 expect(page).to_have_url(original_url)
                 expect(page.get_by_text("Replay this Backtest")).to_be_visible()
+                screen_checks(page, url, original_url)
                 began.clear()
                 release.clear()
+                page.goto(studies_url)
                 page.get_by_role("combobox", name="Strategy", exact=True).click()
                 page.get_by_role("option", name=f"Morning {width}").click()
                 page.get_by_label("Timeframe").click()
@@ -788,12 +890,15 @@ def run(tmp):
                 page.get_by_role("link", name="Kanasu").click()
                 page.get_by_text("Discard and continue").click()
                 expect(page).to_have_url(url + "/")
+                # Let the discard finish before going back.
+                expect(page.get_by_text("Welcome to Kanasu")).to_be_visible()
+                page.wait_for_timeout(1000)
                 page.go_back()
                 expect(entry).to_have_value("")
                 peer = context.new_page()
                 peer.goto(url + "/portfolio")
                 expect(peer.get_by_text("Portfolio Dashboard")).to_be_visible()
-                page.get_by_role("banner").get_by_text("Log out").click()
+                page.get_by_role("banner").get_by_role("button", name="Log out", exact=True).click()
                 page.get_by_text("Confirm logout").click()
                 expect(peer.get_by_text("Portfolio Dashboard")).to_have_count(0)
                 expect(peer).to_have_url(url + "/")
@@ -819,7 +924,7 @@ def run(tmp):
                 expect(capital).to_have_count(0)
                 login(page, password)
                 expect(capital).to_have_value("455000")
-                page.get_by_text("Log out", exact=True).click()
+                page.get_by_role("button", name="Log out", exact=True).click()
                 page.get_by_text("Confirm logout", exact=True).click()
                 expect(page).to_have_url(url + "/")
                 expect(
@@ -836,7 +941,7 @@ def run(tmp):
                 login(page, password)
                 expect(page.get_by_text("Account overview")).to_be_visible()
                 page.route("**/api/auth/logout", lambda route: route.abort())
-                page.get_by_role("banner").get_by_text("Log out").click()
+                page.get_by_role("banner").get_by_role("button", name="Log out", exact=True).click()
                 page.get_by_text("Confirm logout").click()
                 expect(
                     page.get_by_text("Logout unconfirmed.", exact=False)
@@ -885,7 +990,7 @@ def run(tmp):
                 other = second.new_page()
                 other.goto(url + "/portfolio")
                 expect(other.get_by_text("Portfolio Dashboard")).to_be_visible()
-                other.get_by_text("Log out", exact=True).click()
+                other.get_by_role("button", name="Log out", exact=True).click()
                 other.get_by_text("Confirm logout").click()
                 expect(other).to_have_url(url + "/")
                 expect(
@@ -905,5 +1010,6 @@ def run(tmp):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as directory:
+    # Windows can hold browser profile files open for a moment after closing.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         run(Path(directory))

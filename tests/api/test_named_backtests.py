@@ -192,6 +192,15 @@ def test_standalone_sessions_skip_closures_and_use_instrument_boundaries():
     assert named_history.session_on(view, listing, holiday.start.date()) == []
 
 
+def test_an_ambiguous_angel_one_mapping_is_refused():
+    book = example()
+    listing = book.listing(ABC, START)
+    binding = named_history.broker_binding(book, listing)
+    second = binding.model_copy(update={"id": binding.id + "-2", "token": binding.token + "-2"})
+    with pytest.raises(Conflict, match="Angel One token"):
+        named_history.broker_binding(book.model_copy(update={"bindings": (*book.bindings, second)}), listing)
+
+
 def test_named_backtest_resolves_once_and_keeps_its_history_after_setup_edit(backup, monkeypatch):
     monkeypatch.setattr(backtest_application, "GitSoftwareIdentityProvider", StaticIdentityProvider)
     service = ActivityService(AppConfig(
@@ -308,6 +317,11 @@ def test_named_backtest_resolves_once_and_keeps_its_history_after_setup_edit(bac
     assert saved.strategy_params["selection"]["setup_revision"] == 1
     recorded = client.get("/api/market/evidence", params={"result": finished["evidence"]})
     assert recorded.status_code == 200 and recorded.json()["market"] == payload["market"]
+
+    # A standalone run creates no Study trial, so nothing can qualify it (M9.8.13 2.2, 5.2).
+    with sqlite3.connect("research.sqlite3") as db:
+        assert db.execute("SELECT COUNT(*) FROM studies").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM trials").fetchone() == (0,)
 
     second = uuid4()
     assert submit(body | {"setup": str(slow)}, second).status_code == 202

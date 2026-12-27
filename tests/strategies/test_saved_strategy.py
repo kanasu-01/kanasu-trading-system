@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from core.market_data.backtest_preparation import evaluable
 from core.backtest.backtest_engine import BacktestEngine
 from core.config.execution_config import ExecutionConfig
 from core.entities.candle import Candle
@@ -256,6 +257,15 @@ def test_pending_entry_is_cancelled_by_a_gap(backup):
         event["status"] == "Cancelled" and event["reason"].startswith("Candle gap")
         for event in result.bar_records[-1].decision_snapshot["orders"]
     )
+
+
+def test_gaps_that_leave_nothing_to_evaluate_are_not_a_zero_trade_result(backup):
+    binding = bind(backup, stop="Price")
+    candles = bars(*[flat] * 7)
+    assert evaluable(SavedStrategy(binding, gapped(market(), 6)), [], candles[:6])
+    # Every second candle is missing, so the two-candle indicator never rebuilds.
+    kept = [candles[i] for i in (0, 2, 4, 6)]
+    assert not evaluable(SavedStrategy(binding, gapped(market(), 1, 3, 5)), [], kept)
 
 
 def test_standalone_uses_terms_at_each_fill_and_records_them_for_replay(backup):
