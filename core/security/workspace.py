@@ -23,6 +23,7 @@ Page = Literal[
     "/settings",
     "/settings/system",
     "/settings/system/logs",
+    "/control-panel",
     "/replay",
 ]
 

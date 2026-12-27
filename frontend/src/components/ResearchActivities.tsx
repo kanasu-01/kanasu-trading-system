@@ -30,6 +30,13 @@ type Activity = {
     total_bars?: number;
     instrument?: string;
     strategy?: string;
+    gaps?: {
+      period: string;
+      interval: string;
+      start: string;
+      end: string;
+      reason?: string;
+    }[];
   };
 };
 type Job = {
@@ -399,6 +406,17 @@ export function ResearchActivities({
               </p>
             )}
             {a.reason && <p>{a.reason}</p>}
+            {!!p.gaps?.length && (
+              <details open>
+                <summary>Missing historical periods ({p.gaps.length})</summary>
+                <ul>{p.gaps.map((gap) => (
+                  <li key={gap.period + gap.start}>
+                    {gap.period} · {gap.interval} · {marketTime(gap.start)} to {marketTime(gap.end)}
+                    {gap.reason && " · " + gap.reason}
+                  </li>
+                ))}</ul>
+              </details>
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-3">
               {active.includes(a.state) && a.state !== "stopping" && (
                 <Button

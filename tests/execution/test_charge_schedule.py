@@ -170,7 +170,7 @@ def test_settlement_holiday_preserves_restricted_proceeds(backup):
     due = START + timedelta(minutes=20)
     m["specifications"][0]["proceeds_release"] = [(START.date(), due)]
     s = SavedStrategy(configured(backup, charges=example_profile()), m)
-    assert s.record_sale(s.listings[0], START, 9870) == "Unresolved"
+    assert s.record_sale(s.listings[0], START, 9870) == ("Unresolved", False)
     assert s.unsettled(due + timedelta(days=1)) == 9870
 
 

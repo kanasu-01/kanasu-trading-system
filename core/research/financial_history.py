@@ -62,10 +62,13 @@ def historical_journal(account, result, strategy, revision, symbol):
                 )
                 if fill.event == "BUY":
                     hold = journal.reservations.get(event["order"])
-                    require(
-                        hold and hold.amount == event["released"], "Missing reservation"
-                    )
-                    journal.release(at, hold)
+                    if event.get("fill_terms"):
+                        require(hold is None and event["released"] == 0, "Unexpected reservation")
+                    else:
+                        require(
+                            hold and hold.amount == event["released"], "Missing reservation"
+                        )
+                        journal.release(at, hold)
                 else:
                     require(
                         journal.positions[symbol].trade_id == event["position"],

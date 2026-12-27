@@ -2,8 +2,10 @@
 
 from datetime import datetime, timedelta
 
-from core.market_data.admission import backtest, selected_market
+from core.market_data.admission import CheckedHistory, backtest, selected_market
 from core.market_data.historical_coverage import TimeRange
+from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
+from core.market_data.reference import IST
 from core.market_data.selection import MINUTES
 from core.research.activities import Conflict
 from core.research.models.dataset import PriceAdjustmentBasis
@@ -16,6 +18,14 @@ class PreparationUnavailable(Conflict):
     def __init__(self, start, end, reason):
         self.start, self.end = start, end
         super().__init__(reason)
+
+
+def verify_calendar_days(sessions, first, last):
+    covered = {s.start.astimezone(IST).date() for s in sessions}
+    for offset in range((last - first).days + 1):
+        day = first + timedelta(days=offset)
+        if day.weekday() < 5 and day not in covered:
+            raise Conflict(f"Verify the trading calendar for {day} in Market Data.")
 
 
 def preparation_start(book, market, request, strategy):
@@ -62,8 +72,6 @@ def provider_for(registry, key):
 
 
 def observations(retrieval, context, period, key, provider, market):
-    from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
-
     token = selected_market.set(market)
     try:
         data = retrieval.retrieve(
@@ -84,6 +92,46 @@ def verify_tariff_coverage(strategy, market):
         at = datetime.fromisoformat(session["start"])
         for side in ("BUY", "SELL"):
             strategy.charge_lines(at, side, 1, 1)
+
+
+def prepare_standalone(store, request, binding, market, source):
+    context = DatasetContext(request.symbol, request.timeframe, request.timezone)
+    period = TimeRange(request.start, request.end)
+    strategy = SavedStrategy(binding, market)
+    book, _ = store.current(market["version"])
+    start = preparation_start(book, market, request, strategy)
+    preparation = None
+    if start:
+        prep_period = TimeRange(start, request.start)
+        back = request.model_copy(update={"start": start, "end": request.start})
+        try:
+            listing = strategy.listings[0]
+            calendar = (
+                s for s in book.sessions if not s.instrument
+                and (s.exchange, s.segment) == (listing.exchange, listing.segment)
+                and (s.continuous or s.phase == "Holiday")
+            )
+            verify_calendar_days(
+                calendar, start.astimezone(IST).date(), request.start.astimezone(IST).date()
+            )
+            verified = backtest(store, back, defer_fill_terms=market.get("defer_fill_terms", False))
+            if verified["version"] != market["version"] or (
+                {c["source"] for c in verified["data"]} != {c["source"] for c in market["data"]}
+            ):
+                raise Conflict("Indicator preparation must use the same market release and source.")
+            candles = CheckedHistory(source, verified, store).retrieve(context, prep_period)
+            complete_preparation(binding, market, verified, candles)
+        except (Conflict, ValueError, IncompleteHistoricalCoverageError) as exc:
+            raise PreparationUnavailable(start, request.start, f"Check earlier indicator history in Market Data. {exc}") from exc
+        preparation = {
+            "market": verified, "start": start.isoformat(), "end": request.start.isoformat(),
+            "digest": dataset_fingerprint(context, prep_period, candles),
+        }
+    try:
+        candles = CheckedHistory(source, market, store).retrieve(context, period)
+    except IncompleteHistoricalCoverageError as exc:
+        raise Conflict("Recover missing historical candles for the selected dates in Market Data.") from exc
+    return preparation, dataset_fingerprint(context, period, candles)
 
 
 def prepare_market(service, request, binding):
@@ -133,13 +181,38 @@ def prepare_market(service, request, binding):
 
 
 def complete_preparation(binding, test, warmup, candles):
+    return prepared_strategy(binding, test, warmup, candles).prepared_backtest_history
+
+
+def prepared_strategy(binding, test, warmup, candles):
     strategy = SavedStrategy(binding, test | {
         "calendar": [*warmup["calendar"], *test["calendar"]],
     })
     completed = [primary for candle in candles if (primary := strategy.completed(candle))]
-    if len(completed) < strategy.decision_bars():
+    # With disclosed gaps the strategy rebuilds during the run instead.
+    if not strategy.gaps and len(completed) < strategy.decision_bars():
         raise Conflict(
             f"Indicator preparation requires {strategy.decision_bars()} complete strategy "
             f"candles. Verified {len(completed)}."
         )
-    return tuple(completed)
+    strategy.reset()
+    strategy.prepared_backtest_history = tuple(completed)
+    return strategy
+
+
+def evaluable(strategy, warmup, test):
+    """Some scored candle has the required consecutive preparation behind it."""
+    run, last, required = 0, None, strategy.decision_bars()
+    found = False
+    for scored, candles in ((False, warmup), (True, test)):
+        for candle in candles:
+            primary = strategy.completed(candle)
+            if not primary:
+                continue
+            if last and strategy.gap_between(last + strategy.step, primary.timestamp + strategy.step):
+                run = 0
+            if scored and run >= required:
+                found = True
+            run, last = run + 1, primary.timestamp
+    strategy.reset()
+    return found

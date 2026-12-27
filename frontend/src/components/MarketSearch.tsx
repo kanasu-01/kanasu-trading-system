@@ -2,6 +2,7 @@ import { Facts } from "./MarketEvidence";
 import { useState, type ReactNode } from "react";
 import { useMarket } from "./useMarket";
 import { marketTime } from "@/lib/display";
+import { rankListings } from "@/lib/marketSearch";
 import "./market.css";
 
 export type Listing = {
@@ -21,6 +22,7 @@ export type Listing = {
   side: string | null;
   use: string;
   simulation: string;
+  aliases?: string[];
 };
 export type Catalogue = {
   version: number;
@@ -31,6 +33,7 @@ export type Catalogue = {
   check?: { state: string; checked: string };
   items: Listing[];
 };
+
 function History({ item, book }: { item: Listing; book: Catalogue }) {
   const { data, status } = useMarket(
     "/market/details?" +
@@ -84,29 +87,20 @@ export function MarketSearch({
   const [filters, filter] = useState<Record<string, string>>({});
   const [detail, inspect] = useState("");
   const [limit, more] = useState(30);
-  const term = q.trim().toLowerCase();
-  const exact = (r: Listing) =>
-    [r.name, r.symbol].some((v) => v.toLowerCase() === term);
-  const items = (book?.items ?? [])
-    .filter(
-      (r) =>
-        [r.symbol, r.name, r.id].some((s) => s.toLowerCase().includes(term)) &&
-        Object.entries(filters).every(
-          ([k, v]) =>
-            !v ||
-            (k === "strike"
-              ? Number(r.strike) === Number(v)
-              : k === "underlying"
-                ? (r.underlying || "").toLowerCase().includes(v.toLowerCase())
-                : r[k as keyof Listing] === v),
-        ),
-    )
-    .sort(
-      (a, b) =>
-        Number(exact(b)) - Number(exact(a)) ||
-        a.symbol.localeCompare(b.symbol) ||
-        b.start.localeCompare(a.start),
-    );
+  const items = rankListings(
+    (book?.items ?? []).filter((r) =>
+      Object.entries(filters).every(
+        ([k, v]) =>
+          !v ||
+          (k === "strike"
+            ? Number(r.strike) === Number(v)
+            : k === "underlying"
+              ? (r.underlying || "").toLowerCase().includes(v.toLowerCase())
+              : r[k as keyof Listing] === v),
+      ),
+    ),
+    q,
+  );
   return (
     <div className="market">
       <label>

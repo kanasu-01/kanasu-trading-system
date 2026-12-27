@@ -113,17 +113,21 @@ class MarketStore:
             book = Catalogue.model_validate_json(Path(path).read_bytes())
             if book.verified > datetime.now(timezone.utc):
                 raise ValueError("Future verification.")
+            reference_digest = fingerprint(encode(book.model_dump(mode="json")))
             with self.activities.connection(True) as db:
                 previous = read(db, "catalogue")
                 version = previous["revision"] if previous else 0
-                data = book.model_dump(mode="json")
-                if previous and Catalogue.model_validate(previous["catalogue"]) == book:
+                if previous and (
+                    previous.get("reference_digest") == reference_digest
+                    or Catalogue.model_validate(previous["catalogue"]) == book
+                ):
                     state = "Verified unchanged"
                 else:
                     if previous:
                         old = Catalogue.model_validate(previous["catalogue"])
                         if book.verified <= old.verified:
                             raise ValueError("Stale update.")
+                        book = retain_instrument_master(book, old)
                         for attr in (
                             "listings",
                             "bindings",
@@ -170,7 +174,10 @@ class MarketStore:
                                         continue
                                 if r not in values and not retained(r, values):
                                     raise ValueError("Incomplete update.")
-                    append(db, "catalogue", version + 1, dict(catalogue=data))
+                    append(db, "catalogue", version + 1, dict(
+                        catalogue=book.model_dump(mode="json"),
+                        reference_digest=reference_digest,
+                    ))
                     state = "Updated"
                 check(db, state)
         except (ValueError, OSError):
@@ -193,7 +200,9 @@ class MarketStore:
             rows = [
                 read(db, k, v)
                 for k, v in db.execute(
-                    "SELECT key,revision FROM market_versions WHERE key NOT IN ('catalogue','checks') AND key NOT LIKE 'paper:%' ORDER BY at DESC"
+                    """SELECT key,revision FROM market_versions
+                       WHERE key NOT IN ('catalogue','checks') AND key NOT LIKE 'paper:%'
+                       ORDER BY at DESC, rowid DESC"""
                 )
             ]
             return rows, read(db, "checks")
@@ -255,6 +264,44 @@ class MarketStore:
                 ),
             )
             return read(db, key)
+
+
+def retain_instrument_master(book, old):
+    from core.market_data.instrument_publication import SOURCE
+
+    result = {}
+    for field in ("listings", "bindings"):
+        incoming = list(getattr(book, field))
+        existing = getattr(old, field)
+        discovered = [record for record in existing if record.source == SOURCE]
+        if not discovered:
+            continue
+        key = (
+            (lambda r: r.id) if field == "listings"
+            else (lambda r: (r.instrument, r.provider))
+        )
+        for record in discovered:
+            for index, row in enumerate(incoming):
+                if key(row) != key(record) or row.end <= record.start or row.start >= record.end:
+                    continue
+                if row == record:
+                    break
+                prefix = row.model_copy(update={"end": record.start})
+                if row.start < record.start and prefix in existing:
+                    incoming[index] = prefix
+                    continue
+                raise ValueError("Dated reference conflicts with a verified instrument update.")
+            else:
+                if field == "listings" and any(
+                    row.id != record.id and row.exchange == record.exchange
+                    and row.start < record.end and record.start < row.end
+                    and (row.symbol == record.symbol or (row.isin and row.isin == record.isin))
+                    for row in incoming
+                ):
+                    raise ValueError("Dated reference assigns a different identity to a current listing.")
+                incoming.append(record)
+        result[field] = incoming
+    return Catalogue.model_validate(book.model_dump() | result) if result else book
 
 
 def retained(old, rows):

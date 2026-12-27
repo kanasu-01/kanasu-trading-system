@@ -20,13 +20,15 @@ import { useContext } from "react";
 import { SessionContext } from "@/auth/session";
 import { RecordsTable } from "@/components/RecordsTable";
 import { InstrumentSelect } from "@/components/InstrumentSelect";
-import { gain, money, rate as formatPercent, marketTime } from "@/lib/display";
+import { money, marketTime } from "@/lib/display";
 import { useEffect, useState } from "react";
 
 import { Link, useSearchParams, useLocation } from "react-router-dom";
 import { ResearchActivities } from "@/components/ResearchActivities";
 import { SavedBacktests } from "@/components/SavedBacktests";
 import { PerformancePanel } from "@/PerformancePanel";
+import { StandaloneFacts } from "@/components/StandaloneFacts";
+import { summaryItems, tradeColumns } from "@/components/resultTables";
 import { logs, System } from "@/diagnostics/system";
 import { apiRequest, ApiRequestError } from "@/api/apiClient";
 import {
@@ -51,7 +53,6 @@ import type {
   BacktestConfigResponse,
   BacktestRunRequest,
   BacktestRunResponse,
-  BacktestSummary,
 } from "@/types/backtest";
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -108,85 +109,6 @@ function toRfc3339(value: string, timeZone: string): string {
   }
 
   return `${value}:00${offset}`;
-}
-
-function summaryItems(
-  summary: BacktestSummary,
-  hasSnapshot: boolean,
-): Array<{
-  label: string;
-  value: string | number;
-}> {
-  const completed = [
-    {
-      label: "Completed Trades",
-      value: summary.completed_trade_count,
-    },
-    {
-      label: "Profitable Trades",
-      value: summary.net_profitable_trade_count,
-    },
-    {
-      label: "Losing Trades",
-      value: summary.net_losing_trade_count,
-    },
-    {
-      label: "Breakeven Trades",
-      value: summary.net_breakeven_trade_count,
-    },
-    {
-      label: "Profitable Trade Rate",
-      value: formatPercent(summary.net_profitable_trade_rate_pct),
-    },
-  ];
-  const returns = [
-    {
-      label: "Mean Positive Return",
-      value: formatPercent(summary.mean_positive_instrument_return_pct),
-    },
-    {
-      label: "Mean Negative Return",
-      value: formatPercent(summary.mean_negative_instrument_return_pct),
-    },
-    {
-      label: "Mean Instrument Return",
-      value: formatPercent(summary.mean_instrument_return_pct),
-    },
-  ];
-  const financial = [
-    {
-      label: "Gross Realized PnL",
-      value: gain(summary.gross_realized_pnl),
-    },
-    {
-      label: "Net Realized PnL",
-      value: gain(summary.net_realized_pnl),
-    },
-    {
-      label: "Mean Net PnL / Trade",
-      value: gain(summary.mean_net_pnl_per_completed_trade),
-    },
-    {
-      label: "Account PnL",
-      value: gain(summary.account_pnl),
-    },
-    {
-      label: "Account Return",
-      value: formatPercent(summary.account_return_pct),
-    },
-  ];
-  return [
-    ...(hasSnapshot ? [] : [...completed, ...financial]),
-    ...returns,
-    {
-      label: "Completed trade charges",
-      value: money(summary.completed_trade_transaction_cost_total),
-    },
-    {
-      label: "Max Equity Drawdown",
-      value: formatPercent(summary.max_equity_drawdown_pct),
-    },
-  ];
 }
 
 const inputClassName =
@@ -1647,6 +1569,10 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                 </CardContent>
               </Card>
 
+              {backtestResult.standalone && (
+                <StandaloneFacts facts={backtestResult.standalone} />
+              )}
+
               {backtestResult.bar_records?.length ? (
                 <PerformancePanel
                   dataset={dataset}
@@ -1665,6 +1591,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                 {summaryItems(
                   backtestResult.summary,
                   Boolean(backtestResult.bar_records?.length),
+                  Boolean(backtestResult.standalone),
                 ).map((item) => (
                   <MetricCard
                     key={item.label}
@@ -1721,60 +1648,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
                       rows={backtestResult.trades}
                       name="Trades"
                       dataset={dataset}
-                      columns={[
-                        { label: "Symbol", get: (r) => r.symbol },
-                        { label: "Direction", get: (r) => r.direction },
-                        { label: "Quantity", get: (r) => r.quantity },
-                        {
-                          label: "Entry",
-                          type: "time",
-                          get: (r) => r.entry_time,
-                        },
-                        {
-                          label: "Entry price (INR)",
-                          type: "price",
-                          get: (r) => r.entry_price,
-                        },
-                        {
-                          label: "Stop (INR)",
-                          type: "price",
-                          get: (r) => r.stop_price,
-                        },
-                        {
-                          label: "Exit",
-                          type: "time",
-                          get: (r) => r.exit_time,
-                        },
-                        {
-                          label: "Exit price (INR)",
-                          type: "price",
-                          get: (r) => r.exit_price,
-                        },
-                        { label: "Exit reason", get: (r) => r.exit_reason },
-                        {
-                          label: "Gross realized PnL (INR)",
-                          type: "change",
-                          get: (r) => r.gross_pnl,
-                          sum: true,
-                        },
-                        {
-                          label: "Charges (INR)",
-                          type: "amount",
-                          get: (r) => r.transaction_cost,
-                          sum: true,
-                        },
-                        {
-                          label: "Net realized PnL (INR)",
-                          type: "change",
-                          get: (r) => r.net_pnl,
-                          sum: true,
-                        },
-                        {
-                          label: "Instrument return (%)",
-                          type: "percent",
-                          get: (r) => r.instrument_return_pct,
-                        },
-                      ]}
+                      columns={tradeColumns(backtestResult)}
                     />
                   )}
                 </CardContent>

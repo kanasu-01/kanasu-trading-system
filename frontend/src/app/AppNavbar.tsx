@@ -1,10 +1,15 @@
-import { useContext, useLayoutEffect, useState } from "react";
+import { useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import {
   ChartNoAxesCombined,
   Menu,
   Settings,
   UserRound,
+  LogIn,
+  LogOut,
+  Monitor,
+  Moon,
+  Sun,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -12,8 +17,53 @@ import {
 import { System } from "@/diagnostics/system";
 import { SessionContext } from "@/auth/session";
 import { destinations, Navigation } from "./navigation";
+import { usePopover } from "./usePopover";
 
-export function AppNavbar() {
+export type HeaderExtras = { center?: ReactNode; end?: ReactNode };
+
+const themes = [
+  { value: "system", name: "System", Icon: Monitor },
+  { value: "light", name: "Light", Icon: Sun },
+  { value: "dark", name: "Dark", Icon: Moon },
+];
+
+function ThemeMenu({ theme }: { theme: string }) {
+  const { open, show, box } = usePopover();
+  const current = themes.find((t) => t.value === theme) ?? themes[0];
+  return (
+    <div className="popover" ref={box}>
+      <button
+        className="icon"
+        aria-label={"Theme: " + current.name}
+        title={"Theme: " + current.name}
+        aria-expanded={open}
+        onClick={() => show(!open)}
+      >
+        <current.Icon size={19} aria-hidden />
+      </button>
+      {open && (
+        <div className="popover-panel theme-list" role="group" aria-label="Theme">
+          {themes.map(({ value, name, Icon }) => (
+            <button
+              key={value}
+              aria-pressed={value === theme}
+              onClick={() => {
+                localStorage.setItem("kanasu.theme", value);
+                window.dispatchEvent(new Event("kanasu:theme"));
+                show(false);
+              }}
+            >
+              <Icon size={19} aria-hidden />
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AppNavbar({ center, end, away }: HeaderExtras & { away?: boolean }) {
   const { mode, setMode, narrow } = useContext(Navigation);
   const closeMenu = () => {
     if (narrow) setMode("hidden");
@@ -46,7 +96,9 @@ export function AppNavbar() {
   }, []);
   const hidden = mode === "hidden";
   return (
-    <header className="topbar">
+    <header
+      className={"topbar" + (center || end ? " with-extras" : "") + (away ? " away" : "")}
+    >
       <a className="skip" href="#workspace">
         Skip to workspace
       </a>
@@ -70,19 +122,8 @@ export function AppNavbar() {
         <ChartNoAxesCombined aria-hidden />
         Kanasu
       </NavLink>
+      {center && <div className="header-center">{center}</div>}
       <div className="actions">
-        <select
-          aria-label="Theme"
-          value={theme}
-          onChange={(e) => {
-            localStorage.setItem("kanasu.theme", e.target.value);
-            window.dispatchEvent(new Event("kanasu:theme"));
-          }}
-        >
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
         <NavLink
           to="/settings"
           onClick={closeMenu}
@@ -106,19 +147,24 @@ export function AppNavbar() {
               <UserRound size={19} />
             </NavLink>
             <button
+              className="icon"
+              aria-label="Log out"
+              title="Log out"
               onClick={() => {
                 closeMenu();
                 auth.logout();
               }}
             >
-              Log out
+              <LogOut size={19} aria-hidden />
             </button>
           </>
         ) : (
-          <button className="primary" onClick={auth?.login}>
-            Log in
+          <button className="icon" aria-label="Log in" title="Log in" onClick={auth?.login}>
+            <LogIn size={19} aria-hidden />
           </button>
         )}
+        <ThemeMenu theme={theme} />
+        {end}
       </div>
     </header>
   );
@@ -126,6 +172,7 @@ export function AppNavbar() {
 
 export function Sidebar() {
   const { mode, setMode } = useContext(Navigation);
+  const owner = useContext(SessionContext)?.owner;
   const compact = mode === "compact";
   const hide = () => {
     setMode("hidden");
@@ -145,7 +192,7 @@ export function Sidebar() {
       {destinations.map(({ group, items }) => (
         <div key={group} role="group" aria-label={group}>
           {!compact && <p className="eyebrow">{group}</p>}
-          {items.map(({ path, name, icon: Icon }) => (
+          {items.filter(({ path }) => path !== "/control-panel" || owner).map(({ path, name, icon: Icon }) => (
             <NavLink
               key={path}
               to={path}

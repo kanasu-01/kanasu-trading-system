@@ -1,6 +1,6 @@
 """Typed historical Backtest plans and saved configuration records."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -11,6 +11,28 @@ from api.models.common_models import StrictApiModel
 from core.market_data.reference import Index
 from core.research.activities import encode
 from core.strategies.library import Selection
+
+
+class SetupDates(StrictApiModel):
+    strategy: UUID | None = None
+    setup: UUID | None = None
+    version: int | None = Field(None, ge=1)
+    first: date | None = None
+    last: date | None = None
+
+
+class StartSetup(SetupDates):
+    strategy: UUID
+    setup: UUID
+    version: int = Field(ge=1)
+    first: date
+    last: date
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.first > self.last:
+            raise ValueError("From date must be on or before To date.")
+        return self
 
 
 class Universe(StrictApiModel):

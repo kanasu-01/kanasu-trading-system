@@ -21,6 +21,7 @@ type Attempt = {
   };
   values: Record<string, string>;
   summary?: BacktestRunResponse["summary"];
+  before_fees?: boolean;
   evidence?: string;
 };
 type Stats = Partial<BacktestRunResponse["summary"]> & {
@@ -242,7 +243,8 @@ function History({
           {a.summary && (
             <>
               <p>
-                Net ₹{a.summary.account_pnl} · Return{" "}
+                {a.before_fees ? "Profit before fees" : "Net"} ₹
+                {a.summary.account_pnl} · Return{" "}
                 {a.summary.account_return_pct}% · Drawdown{" "}
                 {a.summary.max_equity_drawdown_pct}% ·{" "}
                 {a.summary.completed_trade_count} completed trades · Win rate{" "}
@@ -571,6 +573,7 @@ export function Library() {
     const summary = link.performance[source];
     return {
       summary,
+      before_fees: undefined,
       inputs: {
         strategy_params: link.selection,
         start: summary.start ?? link.start,
@@ -751,6 +754,7 @@ export function Library() {
                   </button>
                   {r && (
                     <>
+                      <Link to={"/strategies?setups=" + entry.id}>Named setups</Link>
                       <button
                         onClick={() => {
                           const name = window.prompt("Rename strategy", r.name);
@@ -820,10 +824,10 @@ export function Library() {
                           Revision {i + 1} · {savedAt(v.saved)}
                         </h3>
                         <Revision value={v.definition} />
-                        {state === "Current" && (
+                        {state === "Current" && !v.definition.execution_mode && (
                           <Link
                             to={
-                              "/backtest?strategy=" + entry.id + ":" + (i + 1)
+                              "/backtest?view=studies&strategy=" + entry.id + ":" + (i + 1)
                             }
                           >
                             Open Backtesting with revision {i + 1}
@@ -869,7 +873,14 @@ export function Library() {
                     {latestRun(entry)?.inputs.start} to{" "}
                     {latestRun(entry)?.inputs.end} ·{" "}
                     {Object.keys(metrics)
-                      .map((k) => k + " " + (metric(entry, k) ?? "Unavailable"))
+                      .map(
+                        (k) =>
+                          (k === "Net profit" && latestRun(entry)?.before_fees
+                            ? "Profit before fees"
+                            : k) +
+                          " " +
+                          (metric(entry, k) ?? "Unavailable"),
+                      )
                       .join(" · ")}
                   </p>
                 )}

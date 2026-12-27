@@ -61,7 +61,7 @@ def release(path, version=None):
     return Catalogue.model_validate(row["catalogue"]), row["revision"], check
 
 
-def cash(book, symbol, at, key=None):
+def cash(book, symbol, at, key=None, *, defer_fill_terms=False):
     listing = unique(
         [
             r
@@ -75,23 +75,23 @@ def cash(book, symbol, at, key=None):
         "No unique NSE listing. Verify the symbol and effective dates.",
     )
     if (
-        not listing.executable(at)
+        not listing.active(at)
         or listing.kind != "Equity"
-        or listing.lot != 1
         or listing.multiplier not in (None, 1)
+        or (not defer_fill_terms and (not listing.executable(at) or listing.lot != 1))
     ):
         raise ValueError("Check trading status and supported cash specifications.")
     return listing
 
 
-def history(book, version, symbol, interval, period, key=None, *, native=False):
+def history(book, version, symbol, interval, period, key=None, *, native=False, defer_fill_terms=False):
     if not book:
         raise Conflict("Load verified market records before starting.")
     now = datetime.now(IST)
     if period.end > now:
         raise Conflict("Choose completed history.")
     try:
-        item = cash(book, symbol, period.start, key)
+        item = cash(book, symbol, period.start, key, defer_fill_terms=defer_fill_terms)
         status = role_status(book, item.id, interval, period, now)
         if status != "Available":
             raise Conflict(
@@ -115,7 +115,7 @@ def history(book, version, symbol, interval, period, key=None, *, native=False):
         terms = []
         calendar = []
         for span in spans:
-            listing = cash(book, symbol, span.start, key)
+            listing = cash(book, symbol, span.start, key, defer_fill_terms=defer_fill_terms)
             if listing.id != item.id:
                 raise Conflict("Listing changed. Split the requested period.")
             if listing not in terms:
@@ -148,7 +148,7 @@ def history(book, version, symbol, interval, period, key=None, *, native=False):
         ]
         if len({c["basis"] for c in data}) != 1:
             raise Conflict("Check the price adjustment basis.")
-        return dict(
+        result = dict(
             source_interval=source_interval,
             version=version,
             source=book.source,
@@ -160,20 +160,26 @@ def history(book, version, symbol, interval, period, key=None, *, native=False):
             data=data,
             aggregation="Session open / complete bars v1",
         )
+        if defer_fill_terms:
+            result["defer_fill_terms"] = True
+        return result
     except ValueError as exc:
         raise Conflict(str(exc)) from exc
 
 
-def backtest(store, request, original=None, *, provider=None, native=False):
+def backtest(store, request, original=None, *, provider=None, native=False, defer_fill_terms=False):
     book, version = store.current()
     pin = original.get("archive") if original else None
-    if pin:
+    if original and (pin or defer_fill_terms):
         book, version = store.current(original["version"])
     period = TimeRange(request.start, request.end)
     archive = getattr(store, "archive", None)
     if archive and book and (not original or pin):
         try:
-            item = cash(book, request.symbol, request.start, request.instrument_id)
+            item = cash(
+                book, request.symbol, request.start, request.instrument_id,
+                defer_fill_terms=defer_fill_terms,
+            )
         except ValueError as exc:
             raise Conflict(str(exc)) from exc
         candidates = {
@@ -215,6 +221,7 @@ def backtest(store, request, original=None, *, provider=None, native=False):
                     dataset,
                     period,
                     revision=pin["revision"] if pin else None,
+                    require_trading_terms=not defer_fill_terms,
                 )
             pin = identify(observed)
             coverage = Coverage(
@@ -236,6 +243,7 @@ def backtest(store, request, original=None, *, provider=None, native=False):
         TimeRange(request.start, request.end),
         request.instrument_id,
         native=native,
+        defer_fill_terms=defer_fill_terms,
     )
     if pin:
         result["archive"] = pin
@@ -263,13 +271,58 @@ def identify(observed):
     )
 
 
+def standalone_archive_rows(archive, db, book, dataset, market, revision=None):
+    from core.market_data.archive import legacy_rows, slots
+    from core.market_data.reference import Listing
+
+    coverage, = market["data"]
+    start, end = (datetime.fromisoformat(coverage[k]) for k in ("start", "end"))
+    windows = {}
+    for span in market["calendar"]:
+        a, b = (datetime.fromisoformat(span[k]) for k in ("start", "end"))
+        windows.update(slots([(a, b)], dataset.interval))
+    if db is None:
+        return []
+    listing = Listing.model_validate(market["specifications"][0])
+    rows = legacy_rows(
+        db, book, dataset, start, end, windows=windows, listing=listing, require_trading_terms=False
+    )
+    rows.update(archive.read(db, dataset, start, end, revision))
+    usable = []
+    for stamp, close in windows.items():
+        row = rows.get(stamp)
+        if (row and not row["disputed"] and row["bar"].end == close
+                and row["bar"].volume is not None):
+            try:
+                row["bar"].check_candle()
+            except Conflict:
+                continue
+            usable.append(row)
+    return usable
+
+
+def standalone_archive_evidence(archive, db, book, dataset, market, revision=None):
+    rows = standalone_archive_rows(archive, db, book, dataset, market, revision)
+    return dict(status="Complete" if rows else "Missing", bars=rows, source=dataset.source,
+                versions=sorted({row["revision"] for row in rows}))
+
+
 class CheckedHistory:
-    def __init__(self, source, evidence, market=None):
+    def __init__(self, source, evidence, market=None, digest=None):
         self.market = market
         self.source = source
         self.evidence = evidence
+        self.digest = digest
 
     def retrieve(self, context, request):
+        rows = self._retrieve(context, request)
+        if self.digest:
+            from core.research.reproducibility import dataset_fingerprint
+            if dataset_fingerprint(context, request, rows) != self.digest:
+                raise Conflict("Historical prices differ from the accepted Backtest inputs.")
+        return rows
+
+    def _retrieve(self, context, request):
         if pin := self.evidence.get("archive"):
             book, _ = self.market.current(self.evidence["version"])
             dataset = Dataset(
@@ -279,9 +332,15 @@ class CheckedHistory:
             )
             archive = self.market.archive
             with archive.connection() as db:
-                data = inspect(
-                    archive, db, book, dataset, request, revision=pin["revision"]
-                )
+                if self.evidence.get("standalone_candles"):
+                    data = standalone_archive_evidence(
+                        archive, db, book, dataset, self.evidence, pin["revision"]
+                    )
+                else:
+                    data = inspect(
+                        archive, db, book, dataset, request, revision=pin["revision"],
+                        require_trading_terms=not self.evidence.get("defer_fill_terms"),
+                    )
             if identify(data) != pin:
                 raise Conflict("History no longer matches the saved inputs.")
             prices = [r["bar"] for r in data["bars"]]
@@ -355,6 +414,11 @@ class CheckedHistory:
 
 def verify_times(evidence, bars, interval, request):
     step = timedelta(minutes=MINUTES[interval])
+    # A standalone run records its unresolved gaps and verified no-trade periods.
+    skipped = [
+        (datetime.fromisoformat(p["start"]), datetime.fromisoformat(p["end"]))
+        for p in (*evidence.get("gaps", ()), *evidence.get("no_trades", ()))
+    ]
     expected = []
     for span in evidence["calendar"]:
         start, end, opening, close = [
@@ -364,7 +428,8 @@ def verify_times(evidence, bars, interval, request):
         if (start - opening) % step or (end != close and (end - opening) % step):
             raise Conflict("Choose complete intervals aligned to the trading session.")
         while start < end:
-            expected.append(start)
+            if not any(a <= start < b for a, b in skipped):
+                expected.append(start)
             start += step
     if [b.timestamp for b in bars] != expected:
         raise IncompleteHistoricalCoverageError([request])

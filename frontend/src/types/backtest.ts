@@ -87,7 +87,7 @@ export interface BacktestTrade {
   entry_price: number;
   exit_time: string;
   exit_price: number;
-  stop_price: number;
+  stop_price: number | null;
   quantity: number;
   direction: string;
   exit_reason: string;
@@ -97,7 +97,35 @@ export interface BacktestTrade {
   instrument_return_pct: number;
 }
 
+export interface StandaloneFacts {
+  before_fees: boolean;
+  coverage: {
+    requested?: { from: string; to: string };
+    observed?: { start: string; end: string };
+    warmup?: { start: string; end: string } | null;
+    gaps?: {
+      period: string;
+      interval: string;
+      start: string;
+      end: string;
+      reason: string;
+    }[];
+    no_trades?: { start: string; end: string }[];
+    excluded_sessions?: { date: string; reason: string }[];
+    assumed_sessions?: number;
+  };
+  assumptions: string[];
+  open_position: {
+    quantity: number;
+    entry_price: number;
+    last_price: number;
+    priced_at: string;
+    unrealized_pnl: number;
+  } | null;
+}
+
 export interface BacktestRunResponse {
+  standalone?: StandaloneFacts;
   run_id: string;
   evidence_id: string;
   evidence_status: "ACCEPTED" | "INCOMPLETE" | "FAILED";

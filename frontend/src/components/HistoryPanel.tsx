@@ -384,7 +384,7 @@ function Workspace({
       <fieldset disabled={busy}>
         <h2>Historical Data</h2>
         <details>
-          <summary>Historical reference and legacy records</summary>
+          <summary>Verified historical reference and legacy records</summary>
           <p>
             Load the verified release configured on the server. Earlier versions
             are preserved. Legacy prices require an explicit link to the

@@ -1,16 +1,23 @@
 import { RecordsTable } from "@/components/RecordsTable";
 import { money, gain, marketTime, rate as percent } from "@/lib/display";
 import type { BarRecord } from "./types/BarRecord";
-type Props = { dataset: string; records: BarRecord[]; cursor: number };
+type Props = {
+  dataset: string;
+  records: BarRecord[];
+  cursor: number;
+  part?: "figures" | "executions";
+};
+type Fill = BarRecord["executions"][number];
 
-export function PerformancePanel({ records, cursor, dataset }: Props) {
+export function PerformancePanel({ records, cursor, dataset, part }: Props) {
   const bar = records[cursor];
   const info = bar?.financials;
   if (!info || !bar.executions) {
     return <p>Recorded executions and financial position unavailable.</p>;
   }
 
-  const metrics = {
+  const beforeFees = Boolean(records[0].decision_snapshot.standalone);
+  const all = {
     "Initial capital": money(info.initial_capital),
     Cash: money(bar.cash),
     "Account equity": money(bar.equity),
@@ -32,11 +39,33 @@ export function PerformancePanel({ records, cursor, dataset }: Props) {
     "Breakeven Trades": info.net_breakeven_trade_count,
     "Close mark": bar.close,
   };
+  // A before-fees run has one profit figure and no charge lines.
+  const metrics = beforeFees
+    ? {
+        "Initial capital": all["Initial capital"],
+        Cash: all.Cash,
+        "Account equity": all["Account equity"],
+        "Account Profit before fees": all["Account PnL"],
+        "Account Return": all["Account Return"],
+        "Open quantity": all["Open quantity"],
+        "Position value": all["Position value"],
+        "Unrealized Profit before fees": all["Gross unrealized PnL"],
+        "Realized Profit before fees": all["Gross Realized PnL"],
+        "Mean Profit before fees / Trade": all["Mean Net PnL / Trade"],
+        "Profitable Trade Rate": all["Profitable Trade Rate"],
+        "Completed Trades": all["Completed Trades"],
+        "Profitable Trades": all["Profitable Trades"],
+        "Losing Trades": all["Losing Trades"],
+        "Breakeven Trades": all["Breakeven Trades"],
+        "Close mark": all["Close mark"],
+      }
+    : all;
   const fills = records
     .slice(0, cursor + 1)
     .flatMap((record) => record.executions);
   return (
     <section className="space-y-3 text-sm" aria-label="Simulated account">
+      {part !== "executions" && <>
       <h3 className="font-semibold">
         Simulated account · {marketTime(bar.timestamp)} · Return on initial
         capital
@@ -54,6 +83,8 @@ export function PerformancePanel({ records, cursor, dataset }: Props) {
           Trade averages and win rate require a completed trade.
         </p>
       )}
+      </>}
+      {part !== "figures" && <>
       <h3 className="font-semibold">Confirmed simulated executions</h3>
       {!fills.length ? (
         <p>No executions yet.</p>
@@ -67,32 +98,33 @@ export function PerformancePanel({ records, cursor, dataset }: Props) {
             { label: "Event", get: (r) => r.event },
             { label: "Qty", get: (r) => r.quantity },
             { label: "Fill price (INR)", type: "price", get: (r) => r.price },
-            {
+            ...(beforeFees ? [] : ([{
               label: "Brokerage (INR)",
               type: "amount",
-              get: (r) => r.charges.brokerage,
+              get: (r: Fill) => r.charges.brokerage,
               sum: true,
             },
             {
               label: "Taxes (INR)",
               type: "amount",
-              get: (r) => r.charges.taxes,
+              get: (r: Fill) => r.charges.taxes,
               sum: true,
             },
             {
               label: "Charges (INR)",
               type: "amount",
-              get: (r) => r.charges.total_cost,
+              get: (r: Fill) => r.charges.total_cost,
               sum: true,
-            },
+            }] as const)),
             {
-              label: "Trade net PnL (INR)",
+              label: beforeFees ? "Profit before fees (INR)" : "Trade net PnL (INR)",
               type: "change",
               get: (r) => r.net_pnl,
             },
           ]}
         />
       )}
+      </>}
     </section>
   );
 }

@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
@@ -26,7 +27,15 @@ DIST = ROOT / "frontend/dist"
 
 
 def strategy_journey(page, url, width):
-    page.goto(url + "/strategies")
+    # Start with a legacy draft to exercise the existing revision and Study workflows.
+    strategy = str(uuid4())
+    draft = page.request.put(
+        f"{url}/api/workspace/strategy/{strategy}",
+        headers={"Origin": url, "X-Kanasu": "1"},
+        data={"version": 0, "request": str(uuid4()), "values": {}},
+    )
+    assert draft.ok
+    page.goto(f"{url}/strategies?edit={strategy}")
 
     def button(label):
         return page.get_by_role("button", name=label, exact=True)
@@ -50,7 +59,6 @@ def strategy_journey(page, url, width):
             return page.get_by_role("combobox", name=label, exact=True)
         return page.get_by_label(label, exact=True)
 
-    button("Create Strategy").press("Enter")
     title = f"Morning {width}"
     field("Strategy name").fill(title)
     field("Style").select_option("Intraday")
@@ -58,7 +66,11 @@ def strategy_journey(page, url, width):
     page.reload()
     expect(field("Strategy name")).to_have_value(title)
     section(2)
+    page.get_by_label("Include historical listings").check()
     field("Signal instrument").fill("NSE-EQ-RELIANCE")
+    expect(page.get_by_role("option", name="RELIANCE · NSE Equity", exact=False)).to_be_visible()
+    field("Signal instrument").press("ArrowDown")
+    field("Signal instrument").press("Enter")
     button("Use same instrument").click()
     field("Candle interval").select_option("15m")
     field("Direction").select_option("Long")
@@ -190,6 +202,7 @@ def run(tmp):
                 "/",
                 "/account",
                 "/market",
+                "/control-panel",
                 "/strategies",
                 "/paper",
                 "/portfolio",
@@ -233,6 +246,7 @@ def run(tmp):
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     url = f"https://127.0.0.1:{port}"
+    studies_url = url + "/backtest?view=studies"
     os.environ["KANASU_ORIGIN"] = url
 
     def start():
@@ -370,6 +384,18 @@ def run(tmp):
                 page.get_by_label("Theme").select_option("dark")
                 page.goto(url + "/backtest")
                 login(page, password)
+                launch_form = page.get_by_role("group", name="Configuration", exact=True)
+                expect(launch_form.get_by_role("combobox", name="Select strategy")).to_be_visible()
+                expect(launch_form.get_by_label("From date")).to_be_visible()
+                expect(launch_form.get_by_label("To date")).to_be_visible()
+                expect(launch_form.get_by_role("button", name="Start Backtest")).to_be_disabled()
+                if mobile:
+                    page.get_by_role("button", name="Open menu").tap()
+                nav.get_by_role("link", name="Control Panel").click()
+                expect(page.get_by_role("heading", name="Instrument Master")).to_be_visible()
+                expect(page.get_by_role("button", name="Download instrument master data")).to_be_enabled()
+                expect(page.get_by_role("button", name="Update instruments list")).to_be_disabled()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 page.goto(url + "/settings")
                 page.get_by_text("New research profile", exact=True).click()
                 page.get_by_label("Profile name").fill(f"Charges {width}")
@@ -515,7 +541,7 @@ def run(tmp):
                 page.get_by_role("button",name="Save selection").click()
                 expect(page.get_by_text("Saved revision 1.")).to_be_visible()
                 assert not executions and not errors
-                page.goto(url + "/backtest")
+                page.goto(studies_url)
                 page.get_by_role("button", name="Browse market listings", exact=True).click()
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button",name=f"Load dates and listing · Historical cash {width}").click()
@@ -531,12 +557,12 @@ def run(tmp):
                 page.get_by_role("link", name="System & Services", exact=True).click()
                 expect(page.get_by_role("heading", name="Backup")).to_be_visible()
                 expect(page.get_by_text("Independent storage unconfigured")).to_be_visible()
-                page.goto(url + "/backtest")
+                page.goto(studies_url)
                 capital = page.get_by_label("Initial Capital")
                 expect(capital).to_have_value(initial)
                 # Independent tab keeps its version until the owner reloads it.
                 peer = context.new_page()
-                peer.goto(url + "/backtest")
+                peer.goto(studies_url)
                 other_capital = peer.get_by_label("Initial Capital")
                 expect(other_capital).to_have_value(initial)
                 # Hold the second tab offline for drafts until the first saves.
@@ -577,12 +603,14 @@ def run(tmp):
                 expect(page.get_by_text("Saved for the next startup",exact=False)).to_be_visible()
                 page.goto(url + "/")
                 expect(page).to_have_url(url + "/backtest")
+                expect(page.get_by_label("Select strategy")).to_be_visible()
+                page.goto(studies_url)
                 expect(capital).to_have_value(saved)
                 page.goto(url + "/settings")
                 page.once("dialog",lambda d:d.accept())
                 page.get_by_role("button",name="Reset General").click()
                 expect(page.get_by_text("Saved for the next startup",exact=False)).to_be_visible()
-                page.goto(url + "/backtest")
+                page.goto(studies_url)
                 expect(capital).to_have_value(saved)
                 page.set_viewport_size({"width": height, "height": width})
                 expect(capital).to_have_value(saved)
@@ -620,7 +648,7 @@ def run(tmp):
                     page.get_by_role("alert")
                 ).to_have_count(0)
                 expect(page.get_by_label("Theme")).to_have_value("dark")
-                page.goto(url + "/backtest")
+                page.goto(studies_url)
                 login(page, password)
                 expect(capital).to_have_value(saved)
                 assert not executions
@@ -658,7 +686,7 @@ def run(tmp):
                     release.set()
                 context = launch()
                 page = context.new_page()
-                page.goto(url + "/backtest")
+                page.goto(studies_url)
                 section = page.get_by_role("region", name="Backtest batch activities")
                 done = section.get_by_text("1 completed of 1 proposed", exact=False).first
                 expect(done).to_be_visible(timeout=20000)
@@ -775,7 +803,7 @@ def run(tmp):
                 ).to_have_count(0)
                 page.go_back()
                 expect(page.get_by_text("Account overview")).to_have_count(0)
-                page.goto(url + "/backtest")
+                page.goto(studies_url)
                 login(page, password)
                 capital = page.get_by_label("Initial Capital")
                 expect(capital).to_have_value(saved)

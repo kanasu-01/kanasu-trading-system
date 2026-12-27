@@ -110,12 +110,10 @@ class WorkingOrder:
             new = True
             price = terms.trigger if extreme is not None else price
         if terms.limit:
-            margin = tick if beyond else Decimal(0)
-            if (
-                price > terms.limit - margin
-                if self.buy
-                else price < terms.limit + margin
-            ):
+            margin = tick if beyond and tick is not None else Decimal(0)
+            limit = terms.limit - margin if self.buy else terms.limit + margin
+            within = price < limit if self.buy else price > limit
+            if not within and (price != limit or (beyond and tick is None)):
                 return None, new, new and extreme is not None
             if extreme is not None and not new:
                 price = terms.limit
@@ -132,8 +130,6 @@ class OrderHistory:
 
     def receive(self, event):
         if "charge_components" in event:
-            from decimal import Decimal
-
             values = [Decimal(v) for v in event["charge_components"].values()]
             if (
                 any(not v.is_finite() or v < 0 for v in values)
@@ -200,8 +196,14 @@ class OrderHistory:
                     "Expired",
                     "Cancelled",
                 )
+            sized_at_fill = (
+                status == "Updated" and event.get("sized_at_fill") is True
+                and event["purpose"] == "Entry" and not previous["quantity"]
+                and event["quantity"] > 0 and not event["reserved"]
+            )
             if status not in allowed or (
                 prior != "Requested" and previous["quantity"] != event["quantity"]
+                and not sized_at_fill
             ):
                 raise ValueError("Invalid order transition")
         if (
@@ -210,6 +212,16 @@ class OrderHistory:
             or (status == "Filled" and (event["remaining"] or not event["filled"]))
         ):
             raise ValueError("Incorrect confirmed balance")
+        if terms := event.get("fill_terms"):
+            tick = Decimal(terms["tick"])
+            lot = terms["lot"]
+            if (
+                status != "Filled" or type(lot) is not int or lot <= 0
+                or event["filled"] % lot or not tick.is_finite() or tick <= 0
+                or Decimal(str(event["price"])) % tick
+                or datetime.fromisoformat(terms["effective_from"]) > at
+            ):
+                raise ValueError("Fill does not match its recorded trading terms")
         self.at = at
         self.sequence += 1
         self.last[oid] = event

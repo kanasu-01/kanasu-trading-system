@@ -66,6 +66,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Owner access", () => {
   it.each([
     "/settings",
+    "/control-panel",
     "/account",
     "/wfa?attempt=private",
     "/backtest?evidence=private",

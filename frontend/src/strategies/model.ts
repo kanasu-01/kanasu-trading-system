@@ -33,6 +33,7 @@ export type Side = {
   repeat?: boolean | { parameter: string };
   sizes?: Size[];
   protections?: Protection[];
+  protectionEnabled?: boolean;
 };
 export type Moment = { basis: string; minutes?: Num };
 export type Schedule = {
@@ -98,6 +99,19 @@ export type Draft = {
   category: string;
   parameters: Param[];
   rules: Rules;
+  execution_mode?: "Same instrument" | "Separate instrument" | "Contract rule";
+};
+export type Setup = {
+  name: string;
+  revision: number;
+  exchange: string;
+  signal: string;
+  execution?: string | null;
+  underlying?: string | null;
+  interval: string;
+  overrides: Record<string, string>;
+  capital: number;
+  settings: import("@/components/orderSettings").Settings;
 };
 export type Entry = {
   exchange?: string;
@@ -119,6 +133,7 @@ export type Entry = {
       { name: string; versions: Record<string, string>[]; deleted: boolean }
     >;
     default?: string;
+    setups?: Record<string, Setup[]>;
   };
 };
 export type Review = {

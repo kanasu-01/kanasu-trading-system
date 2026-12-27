@@ -15,6 +15,10 @@ class Blocked(ValueError):
     """A required decision could not be authorized."""
 
 
+class MissingFillTerms(RuntimeError):
+    """A standalone simulation cannot price or size an eligible fill."""
+
+
 class Conditional(Record):
     when: Expression | None = None
 
@@ -129,7 +133,7 @@ class Level(Record):
         elif self.basis == "Percent":
             n *= entry / 100
         price = n if self.basis == "Price" else entry + sign * n
-        if price <= 0 or tick <= 0 or price % tick or sign * (price - entry) <= 0:
+        if price <= 0 or (tick is not None and (tick <= 0 or price % tick)) or sign * (price - entry) <= 0:
             raise Blocked("Check protective level, tick and side of entry")
         return price
 

@@ -1,4 +1,6 @@
 from dataclasses import dataclass
+import os
+import tempfile
 from pathlib import Path
 from uuid import UUID
 
@@ -6,7 +8,9 @@ from pydantic import TypeAdapter
 from core.backtest.backtest_result import BacktestResult
 from core.backtest.bar_record import BarRecord
 from core.entities.trade import Trade
-from core.research.saved_backtest import load_saved_backtest
+from core.research.saved_backtest import (
+    LegacyBacktest, SavedBacktestMissing, load_saved_backtest,
+)
 
 from api.models.backtest_models import (
     BacktestEquityPoint,
@@ -14,6 +18,8 @@ from api.models.backtest_models import (
     BacktestRunResponse,
     BacktestSummaryResponse,
     BacktestTradeResponse,
+    ResultListRow,
+    ResultSummary,
 )
 from core.backtest.performance_metrics import PerformanceMetrics
 from core.config.app_config import AppConfig
@@ -47,6 +53,7 @@ from core.research.sqlite_research_evidence_store import (
     SQLiteResearchEvidenceStore,
 )
 from core.runtime.backtest_runtime import (
+    DeterministicBacktestComputationError,
     execute_backtest_candles,
     retrieve_backtest_candles,
 )
@@ -55,6 +62,7 @@ from core.runtime.runtime_context import RuntimeContext
 from core.strategies.strategy_factory import create_strategy
 from core.strategies.saved_strategy import SavedStrategy
 from core.strategies.library import Selection, Binding
+from core.strategies.policies import MissingFillTerms
 from core.market_data.admission import CheckedHistory
 from core.research.activities import Conflict
 
@@ -164,6 +172,8 @@ def execute_backtest_request(
     app_config: AppConfig | None = None,
     binding: dict | None = None,
     historical_source: HistoricalSource | None = None,
+    preparation: dict | None = None,
+    coverage: dict | None = None,
     attempt_id: str | None = None,
     software_identity_provider: SoftwareIdentityProvider | None = None,
     successor_context: (
@@ -233,7 +243,23 @@ def execute_backtest_request(
         saved = Binding.model_validate(binding)
         if saved.selection != request.strategy_params:
             raise Conflict("Saved strategy differs from the submitted selection.")
-        strategy = SavedStrategy(saved, source.evidence)
+        if preparation:
+            from datetime import datetime
+            from core.market_data.backtest_preparation import prepared_strategy
+            from core.market_data.historical_coverage import TimeRange
+
+            period = TimeRange(
+                datetime.fromisoformat(preparation["start"]), datetime.fromisoformat(preparation["end"])
+            )
+            earlier = CheckedHistory(
+                source.source, preparation["market"], source.market, digest=preparation["digest"]
+            ).retrieve(dataset_context, period)
+            strategy = prepared_strategy(
+                saved, source.evidence, preparation["market"], earlier
+            )
+        else:
+            strategy = SavedStrategy(saved, source.evidence)
+        strategy.coverage = coverage
     else:
         strategy = create_strategy(config)
 
@@ -254,13 +280,18 @@ def execute_backtest_request(
     )
 
     if successor_context is None:
-        research_execution = orchestrator.execute(
-            historical_source=source,
-            strategy=strategy,
-            config=config,
-            runtime_context=runtime_context,
-            dataset_context=dataset_context,
-        )
+        try:
+            research_execution = orchestrator.execute(
+                historical_source=source,
+                strategy=strategy,
+                config=config,
+                runtime_context=runtime_context,
+                dataset_context=dataset_context,
+            )
+        except DeterministicBacktestComputationError as error:
+            if isinstance(error.original_error, MissingFillTerms):
+                raise error.original_error from None
+            raise
     else:
         research_execution = (
             SuccessorBacktestResearchCoordinator(
@@ -298,11 +329,111 @@ def execute_backtest_request(
     )
 
 
+ASSUMED_TERMS = {
+    "lot size": "Lot size: traded in multiples of 1 share where no verified lot size applied.",
+    "price step": "Price step: ₹0.01 used where no verified tick applied.",
+    "settlement": "Settlement: bought shares or sale proceeds assumed available at the start of the next trading session.",
+}
+
+
+def _standalone_facts(result: BacktestResult):
+    """Before-fees basis, coverage, assumptions and open position saved in the bars."""
+    bars = result.bar_records
+    saved = bars and bars[0].decision_snapshot.get("standalone")
+    if not saved:
+        return None
+    used = set()
+    for bar in bars:
+        for order in bar.decision_snapshot.get("orders", ()):
+            used.update(order.get("fill_terms", {}).get("assumed", ()))
+            if order.get("settlement_assumed"):
+                used.add("settlement")
+    last = bars[-1]
+    position = None
+    if last.position_size:
+        position = dict(
+            quantity=last.position_size, entry_price=last.decision_snapshot.get("entry_price"),
+            last_price=last.close, priced_at=last.timestamp.isoformat(),
+            unrealized_pnl=last.financials.unrealized_pnl,
+        )
+    return saved | dict(
+        assumptions=[text for key, text in ASSUMED_TERMS.items() if key in used],
+        open_position=position,
+    )
+
+
 def list_saved_backtests():
     config = load_app_config()
     return SQLiteResearchEvidenceStore(
         config.research_database_path, read_only=True,
     ).list_backtest_results()
+
+
+def _summary_file(evidence_id: str) -> Path:
+    # Derived from immutable evidence, so it can be deleted and rebuilt at any time.
+    database = Path(load_app_config().research_database_path)
+    return database.parent / "backtest_list_cache" / (evidence_id + ".v2.json")
+
+
+def _cached_summary(evidence_id: str) -> ResultSummary | None:
+    try:
+        return ResultSummary.model_validate_json(_summary_file(evidence_id).read_bytes())
+    except (OSError, ValueError):
+        return None
+
+
+def list_backtest_rows() -> list[ResultListRow]:
+    """The saved results with any figures already worked out. Reads no result artifact."""
+    return [
+        ResultListRow(**row, summary=_cached_summary(row["evidence_id"]))
+        for row in list_saved_backtests()
+    ]
+
+
+def summarize_saved_backtest(evidence_id: str) -> ResultSummary:
+    """Work out one row's figures from its verified saved result."""
+    if all(row["evidence_id"] != evidence_id for row in list_saved_backtests()):
+        raise SavedBacktestMissing
+    cached = _cached_summary(evidence_id)
+    if cached:
+        return cached
+    try:
+        result = get_saved_backtest(evidence_id)
+    except LegacyBacktest:
+        return ResultSummary()
+    facts = result.standalone or {}
+    requested = facts.get("coverage", {}).get("requested", {})
+    definition = (result.strategy_params or {}).get("definition", {})
+    name = definition.get("name") or result.strategy_id
+    summary = ResultSummary(
+        strategy="SMACrossOver" if name == "sma_crossover" else name,
+        first=requested.get("from") or result.start.date().isoformat(),
+        last=requested.get("to") or result.end.date().isoformat(),
+        trades=len(result.trades),
+        drawdown_pct=result.summary.max_equity_drawdown_pct,
+        # Before fees means closed trades only; an open position is shown separately.
+        profit=result.summary.net_realized_pnl if facts else result.summary.account_pnl,
+        before_fees=bool(facts),
+        incomplete_candles=bool(facts.get("coverage", {}).get("gaps")),
+    )
+    _keep_summary(_summary_file(evidence_id), summary)
+    return summary
+
+
+def _keep_summary(target: Path, summary: ResultSummary) -> None:
+    # A saved copy only speeds up the list, so failing to keep it is not an error.
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=target.parent, suffix=".tmp", delete=False,
+        ) as draft:
+            draft.write(summary.model_dump_json())
+        try:
+            os.replace(draft.name, target)
+        finally:
+            Path(draft.name).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def get_saved_backtest(evidence_id: str) -> BacktestRunResponse:
@@ -364,6 +495,7 @@ def _result_response(
         )
 
     return BacktestRunResponse(
+        standalone=_standalone_facts(result),
         run_id=result.session_id,
         attempt_id=attempt_id,
         evidence_id=evidence_id,

@@ -588,3 +588,41 @@ dialog p[role="alert"],
     font-size: 1rem;
   }
 }
+
+/* Header symbols and small panels, shared by every page. */
+.popover {
+  position: relative;
+}
+.popover-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  box-shadow: 0 14px 30px rgb(0 0 0 / 0.35);
+  padding: 0.5rem;
+}
+.topbar .actions .theme-list {
+  display: grid;
+  gap: 0.25rem;
+}
+.topbar .actions .theme-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.topbar .actions .theme-list button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.topbar .actions button.icon {
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.topbar .actions button.icon:hover {
+  border-color: var(--line);
+}

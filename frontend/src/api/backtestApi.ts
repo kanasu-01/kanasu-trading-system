@@ -54,7 +54,8 @@ export async function getSavedBacktest(evidenceId: string) {
     throw Error("Invalid result address. Choose a saved Backtest.");
   const result = await apiRequest<BacktestRunResponse>(
     `/backtest/results/${encodeURIComponent(evidenceId)}`,
-    undefined,
+    // A long result is checked in full before it is shown.
+    { signal: AbortSignal.timeout(120_000) },
     "Saved Backtest is unavailable.",
   ).catch((error) => {
     if (error.status === 403)

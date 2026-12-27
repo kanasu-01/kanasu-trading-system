@@ -228,7 +228,7 @@ class BacktestTradeResponse(StrictApiModel):
     exit_time: datetime
     exit_price: float
 
-    stop_price: float
+    stop_price: float | None
     quantity: int = Field(gt=0)
 
     direction: str
@@ -269,6 +269,7 @@ class BacktestRunResponse(StrictApiModel):
     initial_capital: float | None = None
     strategy_params: dict | None = None
     bar_records: list[BarRecord] | None = None
+    standalone: dict | None = Field(None, exclude_if=lambda v: v is None)
 
 
 class SavedBacktestOption(StrictApiModel):
@@ -277,3 +278,20 @@ class SavedBacktestOption(StrictApiModel):
     symbol: str
     timeframe: str | None
     status: str
+
+
+class ResultSummary(StrictApiModel):
+    """Figures for one saved result in the result list. None means not recorded."""
+
+    strategy: str | None = None
+    first: str | None = None
+    last: str | None = None
+    trades: int | None = None
+    drawdown_pct: float | None = None
+    profit: float | None = None
+    before_fees: bool | None = None
+    incomplete_candles: bool | None = None
+
+
+class ResultListRow(SavedBacktestOption):
+    summary: ResultSummary | None = None

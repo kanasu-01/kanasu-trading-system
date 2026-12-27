@@ -147,6 +147,8 @@ class TradeExecutionEngine:
     def _charges(
         self, turnover: float, quantity=None, at=None, side="BUY"
     ) -> BrokerageResult:
+        if isinstance(self.strategy, SavedStrategy) and self.strategy.defer_fill_terms:
+            return BrokerageResult(0.0, 0.0, 0.0)  # Standalone results are before fees.
         if isinstance(self.strategy, SavedStrategy) and self.strategy.charge_profile:
             lines, _ = self.strategy.charge_lines(at, side, turnover, quantity)
             total = sum(lines.values())
@@ -285,11 +287,10 @@ class TradeExecutionEngine:
                     timestamp=candle.timestamp,
                     reason=ExecutionRejectionReason.INVALID_ENTRY,
                 )
-        if (
-            stop_price is None
-            or not isfinite(stop_price)
-            or entry_price <= 0
-            or stop_price <= 0
+        signal_exit_only = isinstance(self.strategy, SavedStrategy) and self.strategy.signal_exit_only
+        if entry_price <= 0 or (
+            (not signal_exit_only and stop_price is None)
+            or (stop_price is not None and (not isfinite(stop_price) or stop_price <= 0))
         ):
             self.logger.info("TRADE REJECTED | Invalid entry price or stop")
             return self._entry_rejected(
@@ -298,7 +299,7 @@ class TradeExecutionEngine:
                 reason=ExecutionRejectionReason.INVALID_ENTRY,
             )
 
-        if require_stop_below_fill and stop_price >= entry_price:
+        if require_stop_below_fill and stop_price is not None and stop_price >= entry_price:
             self.logger.info("TRADE REJECTED | Stop is not below actual entry fill")
             return self._entry_rejected(
                 symbol=symbol,
@@ -310,7 +311,9 @@ class TradeExecutionEngine:
         self._require_finite(portfolio_state.equity, "authoritative equity")
         self._require_finite(portfolio_state.cash, "authoritative cash")
 
-        if use_current_equity_sizing:
+        if signal_exit_only:
+            qty = requested
+        elif use_current_equity_sizing:
             qty = self.risk_manager.calculate_position_size_for_equity(
                 account_equity=portfolio_state.equity,
                 entry_price=entry_price,
@@ -352,7 +355,7 @@ class TradeExecutionEngine:
         qty, charges = affordable
         entry_transaction_cost = charges.total_cost
 
-        if not self.portfolio_risk_manager.can_open_new_trade(
+        if not signal_exit_only and not self.portfolio_risk_manager.can_open_new_trade(
             open_trade_risks_pct=[],
             new_trade_risk_pct=self.risk_manager.risk_per_trade_pct,
         ):
@@ -388,7 +391,7 @@ class TradeExecutionEngine:
         self.most_recent_execution = ("BUY", entry_price, qty)
         self.logger.info(
             f"LONG ENTRY | Price={entry_price:.2f} | "
-            f"Qty={qty} | Stop={stop_price:.2f}"
+            f"Qty={qty} | Stop={stop_price}"
         )
         return (
             ExecutionFeedback(

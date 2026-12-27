@@ -70,6 +70,7 @@ class Listing(Fact):
     id: Text
     name: Text
     symbol: Text
+    aliases: tuple[Text, ...] = Field((), exclude_if=lambda v: not v)
     exchange: Literal["NSE", "BSE"]
     segment: Text
     kind: Kind
@@ -303,7 +304,7 @@ class LegacyHistory(Fact):
 class Catalogue(Record):
     source: Text
     verified: AwareDatetime
-    listings: tuple[Listing, ...] = Field(min_length=1)
+    listings: tuple[Listing, ...]
     bindings: tuple[Binding, ...] = ()
     sessions: tuple[Session, ...] = ()
     membership: tuple[Members, ...] = ()
@@ -314,6 +315,13 @@ class Catalogue(Record):
 
     @model_validator(mode="after")
     def consistent(self):
+        if not self.listings and (
+            not self.sessions
+            or not any(session.continuous for session in self.sessions)
+            or any(session.instrument is not None for session in self.sessions)
+            or any((self.bindings, self.membership, self.coverage, self.prices, self.actions, self.legacy))
+        ):
+            raise ValueError("A release without listings requires a market-wide session calendar.")
         disjoint(self.listings, lambda r: r.id)
         disjoint(self.legacy, lambda r: (r.symbol, r.interval, r.timezone, r.binding))
         disjoint(self.legacy, lambda r: (r.instrument, r.interval, r.source, r.basis))

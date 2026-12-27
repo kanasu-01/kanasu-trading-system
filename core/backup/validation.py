@@ -64,19 +64,24 @@ def check_owner(db):
                     item = Strategy.model_validate(stored.values)
                     for revision in item.revisions:
                         revision.definition.resolve()
+                    for versions in item.setups.values():
+                        require(bool(versions))
+                        for setup in versions:
+                            setup.bind(item.at(setup.revision))
                     if item.default:
                         require(item.default in item.sets and not item.sets[item.default].deleted)
             continue
         if name.startswith("workspace/"):
             from core.security.workspace import BacktestValues
             from core.security.workspace import Snapshot, ResearchChoices, Startup, Location
-            from api.models.backtesting_workflow import BacktestConfigurations
+            from api.models.backtesting_workflow import BacktestConfigurations, SetupDates
             from core.execution.charge_schedule import ProfileLibrary
 
             validators = {
                 "workspace/charges": ProfileLibrary,
                 "workspace/backtest": BacktestValues,
                 "workspace/backtest-plans": BacktestConfigurations,
+                "workspace/backtest-setup": SetupDates,
                 "workspace/wfa": ResearchChoices,
                 "workspace/startup": Startup,
                 "workspace/location": Location,
@@ -86,7 +91,7 @@ def check_owner(db):
             if draft.values is not None:
                 validators[name].model_validate(draft.values)
             else:
-                require(name in ("workspace/backtest","workspace/wfa"))
+                require(name in ("workspace/backtest", "workspace/backtest-setup", "workspace/wfa"))
             continue
         require(
             name in ("backtest", "paper", "charts") and version > 0 and isinstance(json.loads(payload), dict)
@@ -126,9 +131,11 @@ def check_paper(db):
 
 def check_research(db, path, root):
     version = validate_research_snapshot(db)
+    from core.market_data.instrument_master import verify_instrument_master
     from core.market_data.market_store import verify_market
     verify_activities(db)
     verify_market(db)
+    verify_instrument_master(db)
     if version >= 8:
         check_paper(db)
     catalog = SQLiteResearchCatalogStore(path, read_only=True)

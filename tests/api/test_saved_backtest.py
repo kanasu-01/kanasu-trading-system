@@ -5,7 +5,9 @@ import pytest
 
 import api.backtest_application as application
 from api.models.backtest_models import BacktestRunRequest
-from api.routes.backtest_routes import saved_backtest, saved_backtests
+from api.routes.backtest_routes import (
+    result_row, result_rows, saved_backtest, saved_backtests,
+)
 from core.config.app_config import AppConfig
 from core.entities.candle import Candle
 from core.research.software_identity import SoftwareIdentity
@@ -165,3 +167,46 @@ def test_unavailable_legacy_account_and_mismatched_attribution(execute):
         load_backtest_history("research.sqlite", "artifacts", second.evidence_id, owner_id=1)
     saved = saved_backtest(second.evidence_id)
     assert saved.model_dump(mode="json") == second.model_dump(mode="json")
+
+
+def test_result_rows_give_list_figures_without_touching_evidence(execute, monkeypatch):
+    assert result_rows() == []
+    saved = execute()
+    row, = result_rows()
+    assert row.evidence_id == saved.evidence_id and row.summary is None
+    assert "summary" not in saved_backtests()[0]  # Replay's list carries no outcomes.
+    before = {p: p.read_bytes() for p in Path(".").rglob("*") if p.is_file()}
+    summary = result_row(saved.evidence_id)
+    assert summary.strategy == "SMACrossOver"
+    assert (summary.first, summary.last) == ("2026-01-05", "2026-01-05")
+    assert summary.trades == len(saved.trades)
+    assert summary.profit == saved.summary.account_pnl
+    assert summary.drawdown_pct == saved.summary.max_equity_drawdown_pct
+    assert summary.before_fees is False and summary.incomplete_candles is False
+    assert all(p.read_bytes() == data for p, data in before.items())
+    monkeypatch.setattr(application, "get_saved_backtest", lambda *_: pytest.fail("reread"))
+    assert result_rows()[0].summary == summary == result_row(saved.evidence_id)
+    assert result_row("evidence-missing").status_code == 404
+    assert result_row("..").status_code == 404
+
+
+def test_list_profit_before_fees_leaves_out_an_open_position(execute, monkeypatch):
+    saved = execute()
+    held = saved.model_copy(update={
+        "standalone": {"coverage": {}},
+        "summary": saved.summary.model_copy(update={"account_pnl": 200.0, "net_realized_pnl": 0.0}),
+    })
+    monkeypatch.setattr(application, "get_saved_backtest", lambda _: held)
+    assert result_row(saved.evidence_id).profit == 0
+
+
+def test_result_row_survives_a_clash_while_keeping_its_copy(execute, monkeypatch):
+    saved = execute()
+
+    def busy(*_):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(application.os, "replace", busy)
+    assert result_row(saved.evidence_id).trades == len(saved.trades)
+    assert not list(Path("backtest_list_cache").glob("*"))
+    monkeypatch.undo()

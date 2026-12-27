@@ -8,10 +8,15 @@ from uuid import uuid4
 from api import backtest_application as backtests
 from api.history_service import HistoryService
 from api.models.backtest_models import BacktestRunRequest
+from api.named_history import (
+    CoverageBlocked, MissingCandles, coverage_record, prepare as prepare_named_history,
+)
 from api.research_workers import registered_workers
 from core.config.historical_source_policy import HistoricalSourcePolicy
 from core.logging.events import check, context, emit
 from core.market_data.admission import backtest, CheckedHistory
+from core.market_data.backtest_preparation import prepare_standalone
+from core.market_data.instrument_master import InstrumentMaster
 from core.market_data.market_store import MarketStore
 from core.market_data.historical_retrieval import IncompleteHistoricalCoverageError
 from core.research.activities import ACTIVE, Activities, Conflict, configuration
@@ -24,6 +29,7 @@ from core.research.wfa_activities import WfaActivities
 from core.runtime.activity import Cancelled, observer
 from core.security.store import security_store
 from core.strategies.library import Selection
+from core.strategies.policies import Blocked, MissingFillTerms
 from core.strategies.saved_strategy import SavedStrategy
 
 
@@ -70,6 +76,7 @@ class ActivityService:
         self.catalog = SQLiteResearchCatalogStore(config.research_database_path)
         self.store = Activities(self.catalog)
         self.market = MarketStore(self.store)
+        self.instrument_master = InstrumentMaster(self.store)
         self.history = HistoryService(self)
         from api.live_service import LiveService
         self.live = LiveService(self)
@@ -83,33 +90,43 @@ class ActivityService:
         self.unavailable = Event()
         self.batch_turn = False
 
-    def submit(self, key, request):
+    def submit(self, key, request, *, named_setup=None, market_version=None):
         existing = self.store.existing(key)
         if existing:
             if (
                 existing["kind"] != "Backtest"
                 or existing["previous"]
                 or configuration(existing)["request"] != request.model_dump(mode="json")
+                or configuration(existing).get("named_setup") != named_setup
             ):
                 raise Conflict("Request identity conflicts with the original Backtest.")
             return existing
         identity = backtests.GitSoftwareIdentityProvider().resolve()
         payload = dict(
             request=request.model_dump(mode="json"),
-            market=backtest(self.market, request),
             risk=self.config.risk_per_trade_pct,
             source=HistoricalSourcePolicy.LOCAL_ONLY.value,
             software=identity.repository_revision,
             clean=identity.worktree_clean,
         )
+        if named_setup:
+            payload.update(named_setup=named_setup, market_version=market_version)
+        else:
+            payload["market"] = backtest(self.market, request)
         if isinstance(request.strategy_params, Selection):
+            if bool(request.strategy_params.setup) != bool(named_setup):
+                raise Conflict("Start named setups from the Backtesting launch form.")
             with security_store().transaction() as (db, _):
                 binding = request.strategy_params.bind(db)
-                try:
+            payload["binding"] = binding.model_dump(mode="json")
+            try:
+                if not named_setup:
                     SavedStrategy(binding, payload["market"])
-                except ValueError as exc:
-                    raise Conflict(str(exc)) from exc
-                payload["binding"] = binding.model_dump(mode="json")
+            except ValueError as exc:
+                raise Conflict(str(exc)) from exc
+            with security_store().transaction() as (db, _):
+                if request.strategy_params.bind(db) != binding:
+                    raise Conflict("The saved configuration changed. Review the Backtest inputs.")
                 row = self.store.submit(key, "Backtest", payload, archive=self.history.archive)
         else:
             row = self.store.submit(key, "Backtest", payload, archive=self.history.archive)
@@ -155,7 +172,7 @@ class ActivityService:
             self.wfa.results(row, verify=True)
         elif self._evidence(row):
             raise Conflict("An existing result requires reconciliation. Check saved Backtests.")
-        else:
+        elif not payload.get("named_setup"):
             backtest(
                 self.market,
                 BacktestRunRequest.model_validate(payload["request"]),
@@ -189,7 +206,12 @@ class ActivityService:
             _, saved, _, manifest, _ = load_saved_backtest(
                 self.store.path, self.config.research_artifact_root, evidence_id
             )
-            request = BacktestRunRequest.model_validate(configuration(row)["request"])
+            # A named run is simulated, and saved, over the candle times it resolved to.
+            # The claimed row predates preparation, so read the stored inputs again.
+            saved_inputs = configuration(self.store.get(key))
+            request = BacktestRunRequest.model_validate(
+                saved_inputs.get("scored_request", saved_inputs["request"])
+            )
             if (
                 attempt != saved
                 or dict(evidence.provenance).get("financial_version") != "1"
@@ -220,6 +242,7 @@ class ActivityService:
         """Called under the server lease, after job and standalone attempt recovery."""
         self.schedules.recover()
         self.history.recover()
+        self.instrument_master.recover()
         for row in self.store.history():
             if row["state"] not in ACTIVE or row["state"] == "queued":
                 continue
@@ -319,7 +342,46 @@ class ActivityService:
                     context.get() | dict(strategy=request.strategy_id, instrument=request.symbol)
                 )
                 self.store.report(key, "preparing", {"stage": "Retrieving candles"})
-                market = backtest(self.market, request, payload.get("market"))
+                if payload.get("named_setup") and "market" not in payload:
+                    from core.strategies.library import Binding
+
+                    binding = Binding.model_validate(payload["binding"])
+                    def report_preparation(stage):
+                        self.store.report(key, "preparing", {"stage": stage})
+
+                    try:
+                        if request.start.hour == request.start.minute == 0:
+                            raise Conflict("Use candle-based session coverage.")
+                        market = backtest(self.market, request, defer_fill_terms=True)
+                        if market["version"] != payload["market_version"]:
+                            raise Conflict("Market reference changed.")
+                        prep, digest = prepare_standalone(
+                            self.market, request, binding, market, backtests.create_historical_source(config)
+                        )
+                        scored = request
+                    except (Conflict, ValueError, IncompleteHistoricalCoverageError):
+                        try:
+                            scored, market, prep, digest = prepare_named_history(
+                                self, request, binding, payload["market_version"], report_preparation
+                            )
+                        except Blocked as error:
+                            raise CoverageBlocked(str(error)) from error
+                    payload = self.store.bind_backtest_prices(
+                        key, dict(market=market, preparation=prep, test_digest=digest,
+                                  scored_request=scored.model_dump(mode="json"),
+                                  coverage=coverage_record(payload["named_setup"], market, prep)),
+                        self.history.archive
+                    )
+                if payload.get("named_setup") and "scored_request" in payload:
+                    request = BacktestRunRequest.model_validate(payload["scored_request"])
+                    market = payload["market"]
+                    if not market.get("standalone_candles"):
+                        market = backtest(
+                            self.market, request, market,
+                            defer_fill_terms=market.get("defer_fill_terms", False),
+                        )
+                else:
+                    market = backtest(self.market, request, payload.get("market"))
                 source = CheckedHistory(
                     backtests.create_historical_source(
                         replace(
@@ -329,12 +391,28 @@ class ActivityService:
                     ),
                     market,
                     self.market,
+                    digest=payload.get("test_digest"),
                 )
                 backtests.execute_backtest_request(
                     request, app_config=config, attempt_id=key, historical_source=source,
                     **({"binding": payload["binding"]} if "binding" in payload else {}),
+                    preparation=payload.get("preparation"),
+                    **({"coverage": payload["coverage"]} if "coverage" in payload else {}),
                 )
             self.reconcile(row)
+        except (CoverageBlocked, MissingCandles, MissingFillTerms) as error:
+            if isinstance(error, MissingCandles):
+                progress = {"stage": "Insufficient data to evaluate", "gaps": error.gaps}
+            elif isinstance(error, MissingFillTerms):
+                progress = {"stage": "Unsupported trading terms"}
+            else:
+                progress = {"stage": "Coverage check blocked"}
+            try:
+                self.store.report(key, "preparing", progress)
+            except Cancelled:
+                self.store.finish(key, "cancelled", "Stopped at a safe boundary.")
+            else:
+                self.store.finish(key, "failed", str(error))
         except Cancelled:
             if row["kind"] == "WFA" and len(self.wfa.results(row)) == len(payload["selected"]):
                 self.reconcile(row)
@@ -480,6 +558,14 @@ class ActivityService:
                 emit("schedule_failed", "ERROR", transition="Action Required")
                 return
 
+    def run_instrument_master(self):
+        while not self.stop.is_set():
+            try:
+                self.instrument_master.tick()
+            except Exception:
+                emit("schedule_failed", "ERROR", service="Instrument Master", transition="Action Required")
+            self.stop.wait(1)
+
     def start(self):
         self.pool = self.queue.worker_pool()
         from core.app.session_manager import provider
@@ -491,6 +577,10 @@ class ActivityService:
         if self.schedules.handlers:
             self.scheduler = Thread(target=self.run_schedules, name="kanasu-schedules")
             self.scheduler.start()
+        self.instrument_scheduler = Thread(
+            target=self.run_instrument_master, name="kanasu-instrument-master"
+        )
+        self.instrument_scheduler.start()
 
     def close(self):
         self.stop.set()
@@ -503,3 +593,4 @@ class ActivityService:
             provider.live = None
         if self.schedules.handlers:
             self.scheduler.join()
+        self.instrument_scheduler.join()

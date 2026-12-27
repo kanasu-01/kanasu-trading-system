@@ -115,10 +115,12 @@ export function Assumptions({
   value,
   set,
   interval,
+  fees = true,
 }: {
   value: Settings;
   set: (s: Settings) => void;
   interval: string;
+  fees?: boolean;
 }) {
   const intervals = compatible(interval);
   return (
@@ -184,10 +186,14 @@ export function Assumptions({
         accepts the limit itself.
       </p>
       <p>Assumes sufficient liquidity for the full quantity.</p>
-      <ProfileChoice
-        value={value.charges}
-        set={(charges) => set({ ...value, charges })}
-      />
+      {fees ? (
+        <ProfileChoice
+          value={value.charges}
+          set={(charges) => set({ ...value, charges })}
+        />
+      ) : (
+        <p>Standalone Backtests show Profit before fees.</p>
+      )}
       {!intervals.includes(value.resolution) && (
         <p role="alert">Select a compatible execution interval.</p>
       )}
@@ -253,12 +259,20 @@ export function Orders({
       {events.some(
         (e) =>
           e.incomplete ||
-          e.proceeds_release === "Unresolved" ||
+          (e.proceeds_release === "Unresolved" && !e.settlement_assumed) ||
           e.delivery_due === "Unresolved",
       ) && (
         <p role="alert">
           Incomplete financial evidence. Results include known amounts only.
           Check outstanding charges and settlement.
+        </p>
+      )}
+      {events.some(
+        (e) => e.settlement_assumed && e.proceeds_release === "Unresolved",
+      ) && (
+        <p>
+          Sale proceeds are pending. They are assumed available at the start of
+          the next trading session.
         </p>
       )}
       {warnings.length > 0 && (

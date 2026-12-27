@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import AwareDatetime
 
 from api.live_service import Watch
@@ -25,6 +25,28 @@ from core.research.activities import Conflict, configuration
 from core.research.saved_backtest import LegacyBacktest, SavedBacktestMissing, load_saved_backtest
 
 router = APIRouter(prefix="/api/market")
+
+
+@router.get("/instrument-master")
+def instrument_master(request: Request):
+    return workers(request).instrument_master.status()
+
+
+@router.post("/instrument-master/download")
+def download_instrument_master(request: Request):
+    return workers(request).instrument_master.download()
+
+
+@router.post("/instrument-master/update")
+def update_instrument_master(
+    request: Request, snapshot: str | None = Query(None, pattern=r"^[a-f0-9]{64}$")
+):
+    return workers(request).instrument_master.apply(snapshot)
+
+
+@router.post("/instrument-master/schedule")
+def instrument_master_schedule(request: Request, enabled: bool):
+    return workers(request).instrument_master.change_schedule(enabled)
 
 
 @router.get("")

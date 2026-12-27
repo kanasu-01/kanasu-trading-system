@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from pydantic_core import to_jsonable_python
 
+from core.entities.candle import Candle
 from core.execution.execution_feedback import ExecutionFeedbackType as Event
 from core.market_data.reference import Listing, Session, IST
 from core.market_data.selection import MINUTES
@@ -14,8 +15,12 @@ from core.portfolio.paper_records import PaperChange
 from core.strategies.base_strategy import BaseStrategy
 from core.strategies.conditions import Evaluation
 from core.strategies.library import Binding
-from core.strategies.policies import Blocked, choose, restrictions, tighten
+from core.strategies.policies import Blocked, MissingFillTerms, choose, restrictions, tighten
 from core.strategies.signal import SignalType
+
+
+def spans(value):
+    return datetime.fromisoformat(value["start"]), datetime.fromisoformat(value["end"])
 
 
 def money(n):
@@ -60,6 +65,12 @@ class SavedStrategy(BaseStrategy):
         self.ledger = self.opening = None
         self.binding = binding.model_copy(deep=True)
         self.historical_plan = market.get("historical_plan")
+        # Set only for standalone named Backtests: before fees, with approved assumptions.
+        self.defer_fill_terms = market.get("defer_fill_terms", False)
+        self.gaps = [spans(g) for g in market.get("gaps", ())]
+        self.skips = self.gaps + [spans(g) for g in market.get("no_trades", ())]
+        self.coverage = None
+        self.assumed_terms = []
         self.settings = binding.selection.execution
         self.rules, _ = binding.definition.resolve(binding.values)
         r = self.rules
@@ -76,7 +87,13 @@ class SavedStrategy(BaseStrategy):
             raise Blocked(
                 "Separate instruments require verified contract prices and settlement support. Select the signal stock for cash execution."
             )
-        if any(not p.stop for p in r.long.protections):
+        self.signal_exit_only = not r.long.protectionEnabled
+        if self.signal_exit_only and (
+            not self.defer_fill_terms or not binding.selection.setup
+            or not self.settings or self.settings.liquidate
+        ):
+            raise Blocked("Use a standalone named Backtest with open positions retained when protection is disabled.")
+        if not self.signal_exit_only and any(not p.stop for p in r.long.protections):
             raise Blocked(
                 "Long cash execution requires an initial stop for every protection choice."
             )
@@ -97,9 +114,8 @@ class SavedStrategy(BaseStrategy):
         if not self.listings or any(
             i.kind != "Equity"
             or i.id != r.signal
-            or i.lot != 1
             or i.multiplier not in (1, None)
-            or not i.tick
+            or (not self.defer_fill_terms and (i.lot != 1 or not i.tick))
             for i in self.listings
         ):
             raise Blocked("Verify supported cash terms.")
@@ -132,7 +148,43 @@ class SavedStrategy(BaseStrategy):
 
     @property
     def charge_profile(self):
+        # A standalone result is before fees, whatever its saved setup says.
+        if self.defer_fill_terms:
+            return None
         return self.settings.charges if self.settings else None
+
+    def fill_listing(self, at):
+        if self.defer_fill_terms:
+            listing, self.assumed_terms = self.standalone_terms(at)
+            return listing
+        listing = next((i for i in self.listings if i.executable(at)), None)
+        if listing is None:
+            raise Blocked("Verify execution instrument and active listing.")
+        return listing
+
+    def standalone_terms(self, at):
+        """Verified terms applicable at the fill, else the approved assumption for each."""
+        name = f"{self.listings[0].symbol} ({self.rules.execution})"
+        stamp = at.astimezone(IST).isoformat(sep=" ")
+        records = [i for i in self.listings if i.contains(at) and i.known <= at]
+        if len(records) > 1:
+            raise MissingFillTerms(f"Conflicting listing records for {name} at {stamp}.")
+        record = records[0] if records else None
+        if record and not record.active(at):
+            raise MissingFillTerms(f"{name} is not tradable at {stamp}. Check its listing status.")
+        lot, tick = (record.lot, record.tick) if record else (None, None)
+        assumed = [term for term, value in (("lot size", lot), ("price step", tick)) if not value]
+        if not assumed:
+            return record, assumed
+        values = dict(lot=lot or 1, tick=tick or Decimal("0.01"))
+        if not record:
+            # Another date's record only identifies the instrument. Its terms do not apply.
+            values.update(
+                start=at, known=at, end=at + timedelta(days=1), status="Active",
+                delivery_due=(), delivery_confirmed=(), proceeds_due=(), proceeds_release=(),
+                source="No listing record for this date",
+            )
+        return (record or self.listings[0]).model_copy(update=values), assumed
 
     def charge_lines(self, at, side, turnover, quantity):
         at = self.terms_time(at)
@@ -145,6 +197,27 @@ class SavedStrategy(BaseStrategy):
         return self.charge_profile.quote(
             listing, at, product, side, turnover, quantity, paid=paid
         )
+
+    def settlement_due(self, listing, field, at):
+        """Return (time or None, assumed). Only an absent verified term is assumed."""
+        schedule = getattr(listing, field)
+        day = at.astimezone(IST).date()
+        if self.defer_fill_terms and day not in dict(schedule):
+            later = (s.start for s in self.sessions if s.start.astimezone(IST).date() > day)
+            return min(later, default=None), True
+        return self.settlement_time(schedule, at), False
+
+    def gap_between(self, start, end):
+        """An unresolved candle gap overlaps this part of the run."""
+        return any(a < end and b > start for a, b in self.gaps)
+
+    def skipped(self, start, end):
+        """Every observation in this range is a recorded gap or no-trade period."""
+        while start < end:
+            if not any(a <= start < b for a, b in self.skips):
+                return False
+            start += self.observation_step
+        return True
 
     def unsettled(self, at):
         return sum(value for due, value in self.receivables if due is None or due > at)
@@ -166,15 +239,15 @@ class SavedStrategy(BaseStrategy):
         if self.delivery_confirmed and self.delivery_confirmed <= at:
             return "Settled"
         if not self.delivery_due:
-            return "Unresolved"
+            return "Awaiting delivery" if self.delivery_assumed else "Unresolved"
         if at >= self.delivery_due:
             return "Due, awaiting confirmation"
         return "Awaiting delivery"
 
     def record_sale(self, listing, at, amount):
-        due = self.settlement_time(listing.proceeds_release, at)
+        due, assumed = self.settlement_due(listing, "proceeds_release", at)
         self.receivables.append((due, max(amount, 0)))
-        return due.isoformat() if due else "Unresolved"
+        return due.isoformat() if due else "Unresolved", assumed
 
     def require_paper_terms(self):
         if self.charge_profile and self.charge_profile.mode != "Verified":
@@ -396,11 +469,14 @@ class SavedStrategy(BaseStrategy):
                     )
         self.missing_charges = False
         self.delivery_due = self.delivery_confirmed = None
+        self.delivery_assumed = False
+        self.since = 0
         self.receivables = []
         self.bucket = []
         self.reserved = 0.0
         self.held_sessions = 0
         self.entered = self.best = self.protection = self.open_position = None
+        self.protection_tick = None
         self.last_rejection = None
         self.uncertain = False
         self.rows = []
@@ -481,6 +557,8 @@ class SavedStrategy(BaseStrategy):
             + ((candle.timestamp - session.start) // self.step) * self.step
         )
         end = min(start + self.step, session.end)
+        if self.skips:
+            return self.completed_with_gaps(candle, start, end)
         if candle.timestamp == start:
             self.bucket = []
         if (
@@ -494,8 +572,27 @@ class SavedStrategy(BaseStrategy):
         bars, self.bucket = self.bucket, []
         if bars[0].timestamp != start:
             return None
-        from core.entities.candle import Candle
+        return self.combine(start, bars)
 
+    def completed_with_gaps(self, candle, start, end):
+        """A primary candle needs every observation except confirmed no-trade ones."""
+        if self.bucket and self.bucket[0].timestamp < start:
+            self.bucket = []
+        no_trades = self.skips[len(self.gaps):]
+        expected, at = [], start
+        while at < end:
+            if not any(a <= at < b for a, b in no_trades):
+                expected.append(at)
+            at += self.observation_step
+        self.bucket.append(candle)
+        if candle.timestamp != expected[-1]:
+            return None
+        bars, self.bucket = self.bucket, []
+        if [b.timestamp for b in bars] != expected:
+            return None
+        return self.combine(start, bars)
+
+    def combine(self, start, bars):
         return Candle(
             start,
             bars[0].open,
@@ -508,6 +605,10 @@ class SavedStrategy(BaseStrategy):
     def append(self, candle):
         at = candle.timestamp
         session = self.at(at)
+        if self.rows and self.gap_between(self.last_bar + self.step, at + self.step):
+            # Indicators restart from here and then wait for a fresh signal.
+            self.since = len(self.rows)
+            self.armed = True
         self.rows.append(
             {
                 "state": "Complete",
@@ -535,13 +636,18 @@ class SavedStrategy(BaseStrategy):
         now = min(at + self.step, self.current_session.end)
         r = self.rules
         side = r.long
-        evaluation = Evaluation(self.rows, self.context)
+        rows = self.rows[self.since:]
+        evaluation = Evaluation(rows, self.context)
         entry = evaluation.read(side.entry)
         exit_rule = evaluation.read(side.exit)
+        required = self.decision_bars() if self.gaps else 0
+        rebuilding = bool(self.gaps) and len(rows) <= required
+        entry_result = None if rebuilding else entry.result
+        exit_result = None if rebuilding else exit_rule.result
         self.debug = {
             "revision": self.binding.selection.revision,
-            "entry": entry.result,
-            "exit": exit_rule.result,
+            "entry": entry_result,
+            "exit": exit_result,
             "entry_inputs": list(entry.inputs),
             "exit_inputs": list(exit_rule.inputs),
             "account": self.context.copy(),
@@ -554,8 +660,10 @@ class SavedStrategy(BaseStrategy):
         self.feedback = self.last_rejection = None
         self.uncertain = False
         fresh = self.armed
-        if entry.result is not None:
+        if entry.result is not None and (not rebuilding or len(rows) == required):
             self.armed = not entry.result
+        if rebuilding:
+            self.debug["rebuilding"] = f"Rebuilding indicators after a candle gap ({len(rows)} of {required})"
         forced = False
         try:
             _, breaches = restrictions(
@@ -592,9 +700,9 @@ class SavedStrategy(BaseStrategy):
                     self.current_session
                 ).isoformat()
                 forced = True
-            return SignalType.SELL if forced or exit_rule.result else None
+            return SignalType.SELL if forced or exit_result else None
         if (
-            not entry.result
+            not entry_result
             or not (fresh or side.repeat)
             or self.pending
             or self.suspension
@@ -603,10 +711,9 @@ class SavedStrategy(BaseStrategy):
             return None
         try:
             self.timing(evaluation, now)
-            protection = choose(side.protections, evaluation)
-            stop, target = self.levels(
-                protection, evaluation, money(series[-1].close), at
-            )
+            protection = None if self.signal_exit_only else choose(side.protections, evaluation)
+            tick = None if self.defer_fill_terms else self.fill_listing(at).tick
+            stop, target = self.levels(protection, evaluation, money(series[-1].close), tick)
             caps, breaches = restrictions(r.limits, evaluation)
             self.breach(breaches)
             if breaches:
@@ -617,8 +724,8 @@ class SavedStrategy(BaseStrategy):
             self.pending = (evaluation, protection, size, caps, now)
             self.debug.update(
                 size=side.sizes.index(size) + 1,
-                protection=side.protections.index(protection) + 1,
-                estimated_stop=float(stop),
+                protection=side.protections.index(protection) + 1 if protection else None,
+                estimated_stop=float(stop) if stop is not None else None,
                 estimated_target=float(target) if target else None,
             )
             return SignalType.BUY
@@ -646,7 +753,8 @@ class SavedStrategy(BaseStrategy):
         self.best = max(self.best, money(high))
         candidates = []
         item = next((i for i in self.listings if i.executable(candle.timestamp)), None)
-        if item:
+        tick = item.tick if item else self.protection_tick
+        if tick:
             for rule in self.protection.adjustments:
                 # Only price-based adjustments can advance between completed
                 # strategy candles. Indicator and condition inputs stay pinned.
@@ -655,7 +763,7 @@ class SavedStrategy(BaseStrategy):
                 try:
                     candidates.append(
                         rule.candidate(
-                            evaluation, money(self.position), self.best, item.tick
+                            evaluation, money(self.position), self.best, tick
                         )
                     )
                 except (ValueError, ArithmeticError) as exc:
@@ -714,11 +822,8 @@ class SavedStrategy(BaseStrategy):
                 self.suspension = action
         return self.suspension in ("Close and suspend", "Terminate")
 
-    def levels(self, protection, evaluation, price, at):
-        item = next((i for i in self.listings if i.executable(at)), None)
-        if not item:
-            raise Blocked("Check trading status.")
-        stop, target = protection.levels(evaluation, price, item.tick)
+    def levels(self, protection, evaluation, price, tick):
+        stop, target = protection.levels(evaluation, price, tick) if protection else (None, None)
         evaluation.context["rewardRisk"] = (
             float((target - price) / (price - stop)) if target else None
         )
@@ -741,7 +846,8 @@ class SavedStrategy(BaseStrategy):
         self.timing(evaluation, at)
         entry = money(price)
         at = self.terms_time(at)
-        stop, target = self.levels(protection, evaluation, entry, at)
+        listing = self.fill_listing(at)
+        stop, target = self.levels(protection, evaluation, entry, listing.tick)
         actual, breaches = restrictions(self.rules.limits, evaluation)
         if breaches or choose(self.rules.long.sizes, evaluation) != size:
             raise Blocked("Entry settings invalidated by fill price.")
@@ -750,8 +856,8 @@ class SavedStrategy(BaseStrategy):
         if self.missing_charges:
             raise Blocked("Unresolved exit charges. Verify the schedule.")
         available = money(account.cash) - money(self.unsettled(at))
-        if self.charge_profile and size.method == "Quantity":
-            units = int(size.amount)
+        if (self.charge_profile or self.defer_fill_terms) and size.method == "Quantity":
+            units = int(size.amount) * listing.lot
             required = entry * units + money(
                 charges(price * units, units, at).total_cost
             )
@@ -764,24 +870,24 @@ class SavedStrategy(BaseStrategy):
             stop=stop,
             equity=money(account.equity),
             available=available,
-            lot=1,
+            lot=listing.lot,
             multiplier=Decimal(1),
             unit_funds=entry,
             costs=lambda n: (
                 money(charges(n * price, n, at).total_cost),
-                money(charges(n * float(stop), n, at, "SELL").total_cost),
+                money(charges(n * float(stop), n, at, "SELL").total_cost) if stop is not None else Decimal(0),
             ),
             **caps,
         )
         if (
-            self.rules.long.protectionOrder.offset
-            * next(i.tick for i in self.listings if i.executable(at))
+            stop is not None and self.rules.long.protectionOrder.offset
+            * listing.tick
             >= stop
         ):
             raise Blocked("Protective limit must be positive.")
         self.protection = protection
         self.target = float(target) if target else None
-        return float(stop), qty, size.method == "Quantity"
+        return float(stop) if stop is not None else None, qty, size.method == "Quantity"
 
     def on_execution_feedback(self, feedback):
         self.pending = None

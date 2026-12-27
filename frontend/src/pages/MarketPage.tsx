@@ -4,7 +4,7 @@ import { HistoryPanel } from "@/components/HistoryPanel";
 import { SessionContext } from "@/auth/session";
 import { Dialog } from "@/auth/Dialogs";
 import { useEffect, useState, useRef, useContext } from "react";
-import { useBlocker, useLocation } from "react-router-dom";
+import { Link, useBlocker, useLocation } from "react-router-dom";
 import { AppLayout } from "@/app/AppLayout";
 import { apiRequest } from "@/api/apiClient";
 import { marketTime } from "@/lib/display";
@@ -299,6 +299,7 @@ export function MarketPage() {
             <div className="split">
               <section>
                 <h2>Instrument register</h2>
+                <Link to="/control-panel">Open Instrument Master</Link>
                 <div className="fields">
                   <label>
                     Browse at · IST

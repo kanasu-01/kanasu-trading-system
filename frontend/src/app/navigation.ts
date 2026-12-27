@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Settings,
   ChartSpline,
+  SlidersHorizontal,
 } from "lucide-react";
 import { system, logs } from "@/diagnostics/system";
 
@@ -58,7 +59,10 @@ export const destinations: {
   },
   {
     group: "System",
-    items: [{ path: "/settings", name: "Settings", icon: Settings }],
+    items: [
+      { path: "/settings", name: "Settings", icon: Settings },
+      { path: "/control-panel", name: "Control Panel", icon: SlidersHorizontal },
+    ],
   },
 ];
 export const titles: Record<string, string> = {

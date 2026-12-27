@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readInputs, saveInputs } from "@/app/workspace";
 import { Expression, Rows } from "@/strategies/Fields";
-import { Names, type Expr } from "@/strategies/model";
+import { Names, type Draft, type Expr } from "@/strategies/model";
 
 afterEach(() => {
   cleanup();
@@ -200,4 +200,66 @@ it("offers distinct lock and trailing choices and retains their activation", asy
   expect(
     set.mock.calls[0][0].rules.long.protections[0].adjustments[0],
   ).toMatchObject({ basis: "Points", activation: 10 });
+});
+
+it("commits a catalogue identity only on explicit selection and keeps saved historical identities", async () => {
+  const { Section } = await import("@/strategies/Sections");
+  const reliance = {
+    id: "NSE-EQ-RELIANCE",
+    symbol: "RELIANCE",
+    name: "Reliance Industries",
+    exchange: "NSE",
+    kind: "Equity",
+    use: "Check period",
+    start: "2026-01-01T00:00:00Z",
+  };
+  const historical = {
+    ...reliance,
+    id: "NSE-EQ-PAST",
+    symbol: "PAST",
+    name: "Earlier listing",
+    use: "Outside verified trading life",
+  };
+  const change = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ items: [historical, reliance] })),
+  );
+  function Editor() {
+    const [draft, set] = useState<Draft>({
+      name: "Breakout",
+      category: "",
+      description: "",
+      parameters: [],
+      rules: { signal: historical.id },
+    });
+    return (
+      <Section
+        d={draft}
+        section={1}
+        set={(next) => {
+          change(next);
+          set(next);
+        }}
+      />
+    );
+  }
+  render(<Editor />);
+  const field = screen.getByRole("combobox", { name: "Signal instrument" });
+  expect(await screen.findByDisplayValue("PAST · NSE Equity")).toBe(field);
+  fireEvent.change(field, { target: { value: "industries" } });
+  expect(screen.getByRole("option", { name: /RELIANCE/ })).toBeVisible();
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(field).toHaveValue("PAST · NSE Equity");
+  fireEvent.change(field, { target: { value: "nse-eq-reliance" } });
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(change.mock.lastCall?.[0].rules.signal).toBe(reliance.id);
+  expect(field).toHaveValue("RELIANCE · NSE Equity");
+  fireEvent.click(screen.getByRole("button", { name: "Clear signal instrument" }));
+  expect(change.mock.lastCall?.[0].rules.signal).toBeUndefined();
+  fireEvent.click(screen.getByLabelText("Include historical listings"));
+  fireEvent.change(field, { target: { value: "earlier" } });
+  expect(screen.getByRole("option", { name: /Earlier listing/ })).toBeVisible();
 });

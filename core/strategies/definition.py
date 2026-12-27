@@ -85,7 +85,8 @@ class Direction(Record):
     exit: Expression
     repeat: bool = False
     sizes: tuple[Size, ...] = Field(min_length=1, max_length=64)
-    protections: tuple[Protection, ...] = Field(min_length=1, max_length=64)
+    protections: tuple[Protection, ...] = Field((), max_length=64)
+    protectionEnabled: bool = Field(True, exclude_if=lambda enabled: enabled)
 
     @model_validator(mode="after")
     def valid(self):
@@ -97,19 +98,19 @@ class Direction(Record):
             raise ValueError("Place the unconditional choice last.")
         if self.sizes[-1].when:
             raise ValueError("Choose a fallback size or Skip.")
-        if any(s.method == "Risk" for s in self.sizes) and any(
-            not p.stop for p in self.protections
+        if self.protectionEnabled and not self.protections:
+            raise ValueError("Add protection or explicitly disable linked protection.")
+        if not self.protectionEnabled and self.protections:
+            raise ValueError("Remove protection choices when linked protection is disabled.")
+        if any(s.method == "Risk" for s in self.sizes) and (
+            not self.protectionEnabled or any(not p.stop for p in self.protections)
         ):
             raise ValueError("Risk sizing requires an initial stop.")
         return self
 
 
-class Rules(Record):
+class RuleLogic(Record):
     style: Literal["Intraday", "Positional"]
-    signal: Text
-    execution: Text | None = None
-    rule: Rule | None = None
-    interval: Interval
     long: Direction | None = None
     short: Direction | None = None
     schedules: tuple[Schedule, ...] = Field(min_length=1, max_length=64)
@@ -124,12 +125,23 @@ class Rules(Record):
 
     @model_validator(mode="after")
     def valid(self):
-        if bool(self.execution) == bool(self.rule):
-            raise ValueError("Choose an execution instrument or a contract rule.")
         if not (self.long or self.short):
             raise ValueError("Choose a direction.")
+        if any(side and not side.protectionEnabled for side in (self.long, self.short)):
+            if self.short or self.style != "Positional":
+                raise ValueError("Disabling linked protection requires a positional long strategy.")
+            if self.leave or self.maxMinutes or self.maxCandles or self.maxSessions:
+                raise ValueError("Remove the session exit and holding limits for an exit-signal-only strategy.")
+            if any(size.method not in ("Quantity", "Skip") for size in self.long.sizes):
+                raise ValueError("Choose fixed quantity for a strategy without linked protection.")
+            if any(
+                r.measure in ("Risk per trade", "Minimum reward/risk")
+                or r.response in ("Close and suspend", "Terminate")
+                for r in self.limits
+            ):
+                raise ValueError("Remove stop-dependent limits and limits that close positions.")
         if self.style == "Intraday" and (
-            not self.cutoff or not self.leave or self.interval == "1d"
+            not self.cutoff or not self.leave
         ):
             raise ValueError(
                 "Intraday requires an intraday interval, cutoff and session exit."
@@ -152,37 +164,6 @@ class Rules(Record):
         if any(not s.when for s in self.schedules[:-1]):
             raise ValueError("Put the fallback schedule last.")
         return self
-
-    def check_roles(self, book):
-        if not book:
-            raise ValueError("Verify market reference records before saving.")
-        items = {r.id: r for r in book.listings}
-        signal = items.get(self.signal)
-        if not signal:
-            raise ValueError("Choose a listed signal instrument.")
-        if self.rule:
-            if (
-                signal.kind == "Option"
-                or self.rule.underlying != (signal.underlying or signal.id)
-                or signal.kind == "Future"
-                and self.rule.kind != "Option"
-            ):
-                raise ValueError("Check the underlying and contract type.")
-        elif self.execution not in items or not related(signal, items[self.execution]):
-            raise ValueError(
-                "Choose a related instrument. An index is observation-only."
-            )
-
-    def instruments(self, book, at):
-        signal = book.listing(self.signal, at)
-        actual = (
-            book.resolve(self.rule, at)[0]
-            if self.rule
-            else book.listing(self.execution, at)
-        )
-        if not related(signal, actual):
-            raise ValueError("Incompatible instrument roles.")
-        return signal, actual
 
     def inspect(self, evaluation):
         readings = {}
@@ -228,26 +209,7 @@ class Rules(Record):
                 else f"{m.minutes} minutes {m.basis.lower()}"
             )
 
-        trade = self.execution
-        if self.rule:
-            r = self.rule
-            trade = " ".join(
-                str(v)
-                for v in (
-                    r.underlying,
-                    r.kind,
-                    r.side,
-                    r.date_of_expiry or r.expiry,
-                    r.steps,
-                    (r.strike or r.money) if r.side else None,
-                    r.timing,
-                )
-                if v
-            )
-        lines = [
-            f"{self.style} · {self.interval} · Observe {self.signal}",
-            f"Trade {trade}",
-        ]
+        lines = self.market_summary()
         for name, side in (("Long", self.long), ("Short", self.short)):
             if side is None:
                 continue
@@ -263,7 +225,8 @@ class Rules(Record):
                 [
                     f"{'Buy' if name == 'Long' else 'Sell'} entry · {side.entryOrder.describe()}",
                     f"{'Sell' if name == 'Long' else 'Buy'} exit · {side.exitOrder.describe()}",
-                    f"Linked stop {terms.kind} · {terms.validity} · {terms.offset} ticks beyond trigger · Target limit {terms.targetValidity} where enabled",
+                    f"Linked stop {terms.kind} · {terms.validity} · {terms.offset} ticks beyond trigger · Target limit {terms.targetValidity} where enabled"
+                    if side.protectionEnabled else "Linked protection disabled",
                 ]
             )
             for i, row in enumerate(side.protections, 1):
@@ -310,6 +273,81 @@ class Rules(Record):
                 f"{row.measure} · {row.threshold} {row.unit}{activation} · {row.response} · {when(row)}"
             )
         return {"summary": lines, "history": history}
+
+
+class Rules(RuleLogic):
+    signal: Text
+    execution: Text | None = None
+    rule: Rule | None = None
+    interval: Interval
+
+    @model_validator(mode="after")
+    def bound(self):
+        if bool(self.execution) == bool(self.rule):
+            raise ValueError("Choose an execution instrument or a contract rule.")
+        if self.style == "Intraday" and self.interval == "1d":
+            raise ValueError("Intraday requires an intraday interval, cutoff and session exit.")
+        return self
+
+    def check_roles(self, book):
+        if not book:
+            raise ValueError("Verify market reference records before saving.")
+        items = {r.id: r for r in book.listings}
+        signal = items.get(self.signal)
+        if not signal:
+            raise ValueError("Choose a listed signal instrument.")
+        if self.rule:
+            if (
+                signal.kind == "Option"
+                or self.rule.underlying != (signal.underlying or signal.id)
+                or signal.kind == "Future"
+                and self.rule.kind != "Option"
+            ):
+                raise ValueError("Check the underlying and contract type.")
+        elif self.execution not in items or not related(signal, items[self.execution]):
+            raise ValueError("Choose a related instrument. An index is observation-only.")
+
+    def instruments(self, book, at):
+        signal = book.listing(self.signal, at)
+        actual = (
+            book.resolve(self.rule, at)[0]
+            if self.rule
+            else book.listing(self.execution, at)
+        )
+        if not related(signal, actual):
+            raise ValueError("Incompatible instrument roles.")
+        return signal, actual
+
+    def market_summary(self):
+        trade = self.execution
+        if self.rule:
+            r = self.rule
+            trade = " ".join(str(v) for v in (
+                r.underlying, r.kind, r.side, r.date_of_expiry or r.expiry,
+                r.steps, (r.strike or r.money) if r.side else None, r.timing,
+            ) if v)
+        return [f"{self.style} · {self.interval} · Observe {self.signal}", f"Trade {trade}"]
+
+
+class ContractRule(Rule):
+    underlying: None = None
+
+
+ExecutionMode = Literal["Same instrument", "Separate instrument", "Contract rule"]
+
+
+class ReusableRules(RuleLogic):
+    execution_mode: ExecutionMode
+    rule: ContractRule | None = None
+
+    @model_validator(mode="after")
+    def relationship(self):
+        if bool(self.rule) != (self.execution_mode == "Contract rule"):
+            raise ValueError("Choose the execution relationship and applicable contract rule.")
+        return self
+
+    def market_summary(self):
+        return [f"{self.style} · {self.execution_mode}", "The named setup supplies market and timeframe."]
 
 
 def allowed_fields():
@@ -389,6 +427,7 @@ class Draft(Record):
     category: str = Field("Unclassified", max_length=96)
     rules: dict = Field(default_factory=dict)
     parameters: tuple[Parameter, ...] = Field((), max_length=100)
+    execution_mode: ExecutionMode | None = Field(None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def safe(self):
@@ -442,9 +481,10 @@ class Draft(Record):
                 raise ValueError(
                     f"{k} must be less than {p.below} with matching types."
                 )
-        return Rules.model_validate(
-            substitute(self.rules, parsed, kinds={k: p.kind for k, p in params.items()})
-        ), effective
+        rules = substitute(self.rules, parsed, kinds={k: p.kind for k, p in params.items()})
+        if self.execution_mode:
+            return ReusableRules.model_validate(rules | {"execution_mode": self.execution_mode}), effective
+        return Rules.model_validate(rules), effective
 
     def alternatives(self):
         from itertools import product
@@ -482,4 +522,4 @@ class Draft(Record):
         return {"total": count, "excluded": excluded, "examples": examples}
 
     def logic(self):
-        return self.model_dump(mode="json", include={"rules", "parameters"})
+        return self.model_dump(mode="json", include={"rules", "parameters", "execution_mode"})

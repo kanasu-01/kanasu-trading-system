@@ -38,7 +38,9 @@ export function Inspection({
   time,
   choose,
   unit,
+  beforeFees = false,
 }: {
+  beforeFees?: boolean;
   rows: Point[];
   style: Style;
   time?: number;
@@ -110,7 +112,8 @@ export function Inspection({
                 </strong>
                 <p>
                   {bar.strategy} · {f.event} · {f.quantity} at ₹{fmt(f.price)} ·
-                  Net realized ₹{fmt(f.net_pnl)} · Reason{" "}
+                  {beforeFees ? "Profit before fees" : "Net realized"} ₹
+                  {fmt(f.net_pnl)} · Reason{" "}
                   {f.reason ??
                     (f.event === "TARGET_EXIT" ? "Take-profit" : f.event === "STOP_EXIT" ? "Stop-loss" : "Unavailable")}
                 </p>

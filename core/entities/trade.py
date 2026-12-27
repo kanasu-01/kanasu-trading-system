@@ -15,7 +15,7 @@ class Trade:
 
     exit_price: float
 
-    stop_price: float
+    stop_price: float | None
 
     quantity: int
 

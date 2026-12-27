@@ -27,7 +27,7 @@ def references(db, dataset, versions):
     active = False
     for row in db.execute("SELECT * FROM activity_attempts"):
         payload = configuration(row)
-        for record in [payload, *payload.get("selected", [])]:
+        for record in [payload, payload.get("preparation") or {}, *payload.get("selected", [])]:
             market = record.get("market") or {}
             pin = market.get("archive")
             if pin and versions.intersection(pin["versions"]):
@@ -161,7 +161,7 @@ def remove(service, request, activities):
 
 def check_pins(history, payload, *, research, restoring=False):
     """Run under the research write lock on admission, and on consistent backup cuts."""
-    for record in [payload, *payload.get("selected", [])]:
+    for record in [payload, payload.get("preparation") or {}, *payload.get("selected", [])]:
         market = record.get("market") or {}
         pin = market.get("archive")
         if not pin:
@@ -199,7 +199,7 @@ def check_pins(history, payload, *, research, restoring=False):
 
 def verify_inputs(history, release, market, pin):
     """Rebuild the recorded candles on the pinned database cut, including legacy inputs."""
-    from core.market_data.admission import identify
+    from core.market_data.admission import identify, standalone_archive_evidence
     from core.market_data.archive import Archive
     from core.market_data.history_plan import inspect
     from core.market_data.reference import Catalogue, Period
@@ -210,8 +210,12 @@ def verify_inputs(history, release, market, pin):
     dataset = Dataset(
         instrument=market["signal"], source=pin["source"], interval=market["interval"]
     )
-    observed = inspect(
-        Archive, history, book, dataset, period, revision=pin["revision"]
-    )
+    if market.get("standalone_candles"):
+        observed = standalone_archive_evidence(Archive, history, book, dataset, market, pin["revision"])
+    else:
+        observed = inspect(
+            Archive, history, book, dataset, period, revision=pin["revision"],
+            require_trading_terms=not market.get("defer_fill_terms"),
+        )
     if identify(observed) != pin:
         raise Conflict("Historical prices differ from the saved research inputs.")

@@ -156,10 +156,14 @@ class BacktestEngine:
                         confirmation="Beyond" if book.beyond else "Touch",
                         sufficient_liquidity=True,
                     )
-                    if s.charge_profile:
+                    if s.defer_fill_terms and index == 0:
+                        # Saved with the result so reopening shows the same coverage.
+                        s.debug["standalone"] = {"before_fees": True, "coverage": s.coverage or {}}
+                    if s.charge_profile or s.defer_fill_terms:
                         account = self.execution_engine.portfolio_manager.snapshot()
+                        if s.charge_profile:
+                            s.debug["charge_mode"] = s.charge_profile.mode
                         s.debug.update(
-                            charge_mode=s.charge_profile.mode,
                             delivery_status=s.delivery_status(at)
                             if s.rules.style == "Positional" and account.position_size
                             else None,

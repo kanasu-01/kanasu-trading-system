@@ -8,6 +8,7 @@ import { CandleChart } from "@/components/ChartViews";
 import { Section } from "./Sections";
 import { Names, post, type Review, type Draft } from "./model";
 import { Library } from "./Library";
+import { NamedSetups } from "./NamedSetups";
 import "./strategies.css";
 
 const sections = [
@@ -117,10 +118,10 @@ function Builder({ id }: { id: string }) {
     sides = [r.long, r.short].filter(Boolean);
   const started = [
     !!draft.name && r.style,
-    r.signal && r.interval && (r.execution || r.rule) && sides.length,
+    (draft.execution_mode || (r.signal && r.interval && (r.execution || r.rule))) && sides.length,
     sides.length && sides.every((s) => s?.entry && s.exit),
     sides.length && sides.every((s) => s?.sizes?.length),
-    sides.length && sides.every((s) => s?.protections?.length),
+    sides.length && sides.every((s) => s?.protectionEnabled === false || s?.protections?.length),
     r.schedules?.length,
     true,
     review && !review.issues.length,
@@ -322,11 +323,14 @@ function Builder({ id }: { id: string }) {
 export default function Strategies() {
   const [params] = useSearchParams();
   const id = params.get("edit");
+  const setups = params.get("setups");
   return (
     <AppLayout>
       <main className="strategies">
         {id && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id) ? (
           <Builder key={id} id={id} />
+        ) : setups ? (
+          <NamedSetups key={setups} id={setups} />
         ) : (
           <Library />
         )}

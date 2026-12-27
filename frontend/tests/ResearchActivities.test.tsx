@@ -30,6 +30,23 @@ const view = {
 };
 const json = (payload: unknown) => Response.json(payload);
 
+it("shows the exact blocked Backtest periods without a result link", async () => {
+  vi.stubGlobal("fetch", vi.fn(() => json({
+    ...view,
+    activities: [{
+      ...row, kind: "Backtest", state: "failed", reason: "Required historical candles remain missing.",
+      progress: { gaps: [{
+        period: "warm-up", interval: "15m",
+        start: "2026-01-09T09:15:00+05:30", end: "2026-01-09T09:30:00+05:30",
+      }] },
+    }],
+  })));
+  render(<MemoryRouter><ResearchActivities submitted="" open={vi.fn()} /></MemoryRouter>);
+  expect(await screen.findByText("Missing historical periods (1)")).toBeVisible();
+  expect(screen.getByText(/warm-up · 15m · .*09:15.*09:30/)).toBeVisible();
+  expect(screen.queryByText("Open result")).toBeNull();
+});
+
 it("shows actual WFA progress, requests a stop and waits for the recorded outcome", async () => {
   let state = "running";
   const fetch = vi.fn((_url: string, init: RequestInit) => {

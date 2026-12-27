@@ -101,6 +101,14 @@ Use an isolated deployment with generated credentials, a separate persistent sec
 3. Sign in with a disposable owner. Restart the browser and reboot a physical device with normal persistent cookies enabled. Verify access on reopening, then revoke from the trusted console and verify denial. Repeat across a service restart and staging release replacement with the original volume mounted. Verify the account, security history and active login restrictions survive. Confirm missing storage prevents startup in a separate disposable instance.
 4. Only with separate authorization and non-production provider access, verify the provider's actual data-only grant where supported. Use Account to authenticate, check connectivity and a fresh data read, let provider access expire, then reconnect and confirm another data read. Verify owner access continues, manual disconnect stops provider data and local research remains available. Never use a real order as a test.
 
+## Register local Angel One candles for Backtesting
+
+Set `KANASU_ANGELONE_LOCAL_HISTORY` in the Kanasu backend environment to readable private SQLite download paths. Separate paths with the operating system's path separator. Use files outside served directories.
+
+Each download contains a `source` table of `field` and `value` pairs and a `candles` table with `ts`, `open`, `high`, `low`, `close`, and `volume`. The source identifies the permanent instrument, broker symbol, exchange, ISIN, interval, provider, Instrument Master binding, timezone and verified price basis. Register downloads with documented provenance and a verified `price_basis` of `raw`. An unknown price basis requires verification at the source before registration.
+
+**Start Backtest** reads registered files during coverage preparation and retains usable observations in the primary archive under the existing data-use policy. Registering a source does not launch a backtest. Kanasu reports unreadable files and conflicting or unverified candles in the activity.
+
 ## Isolated development verification
 
 Keep development and test configuration separate. Use disposable data directories and `HISTORICAL_SOURCE_POLICY=LOCAL_ONLY`. Run the API on loopback, for example with `python -m uvicorn api.main:app --host 127.0.0.1 --port 8100 --no-access-log --forwarded-allow-ips=127.0.0.1`. For Vite development, configure a trusted local certificate and private key outside the checkout using `KANASU_TLS_CERT` and `KANASU_TLS_KEY`, and match the API origin to the HTTPS Vite origin. The loopback proxy defaults to port 8100. Never expose the development server publicly.

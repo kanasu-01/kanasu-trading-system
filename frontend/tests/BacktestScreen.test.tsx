@@ -1,0 +1,177 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { apiRequest } from "@/api/apiClient";
+import { getSavedBacktest } from "@/api/backtestApi";
+import { BacktestScreen } from "@/backtest/BacktestScreen";
+import type { Row } from "@/backtest/results";
+
+vi.mock("@/app/AppLayout", () => ({
+  AppLayout: ({ header, children }: { header: { center: ReactNode; end: ReactNode }; children: ReactNode }) => (
+    <>
+      <header>
+        {header.center}
+        {header.end}
+      </header>
+      {children}
+    </>
+  ),
+}));
+vi.mock("@/components/ResearchActivities", () => ({ ResearchActivities: () => null }));
+vi.mock("@/backtest/SetupForm", () => ({ SetupForm: () => <p>Start form</p> }));
+vi.mock("@/components/MarketEvidence", () => ({ Evidence: () => null }));
+vi.mock("@/api/apiClient", () => ({ apiRequest: vi.fn() }));
+vi.mock("@/api/backtestApi", () => ({ getSavedBacktest: vi.fn() }));
+
+function row(i: number, extra: Partial<Row> = {}): Row {
+  return {
+    evidence_id: "result-" + i,
+    created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+    symbol: "STOCK" + i,
+    timeframe: "15m",
+    status: "Success",
+    summary: {
+      strategy: "SMACrossOver", first: "2026-07-01", last: "2026-12-21",
+      trades: i, drawdown_pct: i / 100, profit: i - 50, before_fees: true, incomplete_candles: false,
+    },
+    ...extra,
+  };
+}
+
+function saved(id: string) {
+  return {
+    run_id: "run", evidence_id: id, evidence_status: "ACCEPTED", status: "Success",
+    symbol: "RELIANCE", timeframe: "15m", strategy_id: "strategy", start: "2026-07-01T09:15:00+05:30",
+    end: "2026-12-21T15:30:00+05:30", timezone: "Asia/Kolkata", initial_capital: 10000,
+    strategy_params: {}, equity_curve: [], trades: [], bar_records: [], attempt_id: null,
+    summary: {
+      completed_trade_count: 0, net_profitable_trade_count: 0, net_losing_trade_count: 0,
+      net_breakeven_trade_count: 0, account_pnl: 12, account_return_pct: null,
+      max_equity_drawdown_pct: 1, net_profitable_trade_rate_pct: null,
+    },
+  } as never;
+}
+
+let rows: Row[] = [];
+beforeEach(() => {
+  vi.mocked(apiRequest).mockImplementation(async () => [...rows] as never);
+  vi.mocked(getSavedBacktest).mockImplementation(async (id) => saved(id));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+function Address() {
+  return <output data-testid="address">{useLocation().search}</output>;
+}
+const open = (url = "/backtest") =>
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      <BacktestScreen />
+      <Address />
+    </MemoryRouter>,
+  );
+function go(current: string, next: string) {
+  fireEvent.click(screen.getByRole("button", { name: current + " ▾" }));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Backtest sections" })).getByRole("button", { name: next }));
+}
+
+it("opens on Start Backtest while there is no result and offers the eleven sections", async () => {
+  rows = [];
+  open();
+  expect(await screen.findByRole("heading", { name: "Start Backtest" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Chosen result" })).toHaveTextContent("No result yet");
+  fireEvent.click(screen.getByRole("button", { name: "Start Backtest ▾" }));
+  const menu = screen.getByRole("navigation", { name: "Backtest sections" });
+  expect(within(menu).getAllByRole("button")).toHaveLength(11);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("navigation", { name: "Backtest sections" })).toBeNull();
+  go("Start Backtest", "Trades");
+  expect(screen.getByText("No result yet.", { exact: false })).toBeInTheDocument();
+  expect(getSavedBacktest).not.toHaveBeenCalled();
+});
+
+it("shows the latest result and announces a newer one without switching", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  rows = [row(2), row(1)];
+  open();
+  expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Chosen result" })).toHaveTextContent("STOCK2");
+  expect(screen.getByRole("button", { name: "Chosen result" })).toHaveTextContent("Latest");
+  expect(await screen.findAllByText("Not recorded")).not.toHaveLength(0);
+  expect(getSavedBacktest).toHaveBeenCalledWith("result-2");
+  rows = [row(3), row(2), row(1)];
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(await screen.findByText("New result ready")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Chosen result" })).toHaveTextContent("STOCK2");
+  fireEvent.click(screen.getByRole("button", { name: "Open" }));
+  expect(screen.getByRole("button", { name: "Chosen result" })).toHaveTextContent("STOCK3");
+  expect(screen.queryByText("New result ready")).toBeNull();
+});
+
+it("searches, sorts and pages 100 results and opens only the chosen one", async () => {
+  rows = Array.from({ length: 100 }, (_, i) => row(99 - i));
+  open("/backtest?section=past");
+  expect(await screen.findByText("100 results · page 1 of 7")).toBeInTheDocument();
+  const bodyRows = () => screen.getAllByRole("row").slice(1);
+  expect(bodyRows()).toHaveLength(15);
+  expect(bodyRows()[0]).toHaveTextContent("STOCK99");
+  fireEvent.click(screen.getByRole("button", { name: "Profit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Profit ↓" }));
+  expect(bodyRows()[0]).toHaveTextContent("STOCK0");
+  expect(bodyRows()[0]).toHaveTextContent("before fees");
+  fireEvent.change(screen.getByLabelText("Search past results"), { target: { value: "stock42" } });
+  expect(bodyRows()).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "SMACrossOver · STOCK42 · 15m" }));
+  expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+  expect(screen.getByTestId("address")).toHaveTextContent("evidence=result-42");
+  expect(getSavedBacktest).toHaveBeenLastCalledWith("result-42");
+  go("Overview", "Past Results");
+  expect(screen.getByLabelText("Search past results")).toHaveValue("stock42");
+});
+
+it("offers the eight newest results in the result box", async () => {
+  rows = Array.from({ length: 12 }, (_, i) => row(11 - i));
+  open("/backtest?evidence=result-3&section=details");
+  await screen.findByRole("heading", { name: "Details" });
+  fireEvent.click(await screen.findByRole("button", { name: "Chosen result" }));
+  expect(screen.getAllByRole("listitem")).toHaveLength(8);
+  fireEvent.click(screen.getByRole("button", { name: "See all 12 in Past Results" }));
+  expect(screen.getByText("12 results · page 1 of 1")).toBeInTheDocument();
+});
+
+it("counts only closed trades as profit and lists an open position on its own", async () => {
+  rows = [row(1)];
+  const base = saved("result-1") as unknown as { summary: object };
+  vi.mocked(getSavedBacktest).mockResolvedValue({
+    ...base,
+    summary: { ...base.summary, account_pnl: 200, net_realized_pnl: 0 },
+    standalone: {
+      before_fees: true, assumptions: [], coverage: {},
+      open_position: {
+        quantity: 10, entry_price: 1400, last_price: 1420, unrealized_pnl: 200,
+        priced_at: "2026-12-21T15:15:00+05:30",
+      },
+    },
+  } as never);
+  open();
+  const tile = async (label: string) => (await screen.findByText(label)).parentElement!;
+  expect(await tile("Profit before fees")).toHaveTextContent("₹0.00");
+  expect(await tile("Profit before fees")).not.toHaveTextContent("200");
+  expect(await tile("Open position (not sold)")).toHaveTextContent(/10 shares.*200\.00 open profit/);
+});
+
+it("tries a failed result row once more", async () => {
+  rows = [row(1, { summary: null })];
+  let calls = 0;
+  vi.mocked(apiRequest).mockImplementation(async (path: string) => {
+    if (path === "/backtest/result-rows") return [...rows] as never;
+    if (++calls === 1) throw new Error("clash");
+    return row(1).summary as never;
+  });
+  open("/backtest?section=past");
+  expect(await screen.findByText(/before fees/)).toBeInTheDocument();
+  expect(calls).toBe(2);
+});

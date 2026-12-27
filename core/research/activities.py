@@ -260,6 +260,24 @@ class Activities:
                 (encode(progress), now(), state, key),
             )
 
+    def bind_backtest_prices(self, key, inputs, archive):
+        from core.market_data.retention import check_pins
+
+        with self.connection(True) as db:
+            row = self._get(db, key)
+            if row["state"] == "stopping":
+                raise Cancelled
+            payload = configuration(row)
+            if row["state"] != "preparing" or not payload.get("named_setup") or "market" in payload:
+                raise Conflict("The Backtest data preparation is no longer active.")
+            payload.update(inputs)
+            with archive.connection() as history:
+                check_pins(history, payload, research=db)
+            raw = encode(payload)
+            db.execute("UPDATE activity_attempts SET configuration=?,fingerprint=?,updated=? WHERE id=?",
+                       (raw, fingerprint(raw), now(), key))
+            return payload
+
     def finish(self, key, state, reason=None, evidence=None):
         with self.connection(True) as db:
             row = self._get(db, key)

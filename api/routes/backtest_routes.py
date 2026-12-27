@@ -18,12 +18,16 @@ from api.backtest_application import (
     backtest_request_status,
     execute_backtest_request,
     get_saved_backtest,
+    list_backtest_rows,
     list_saved_backtests,
+    summarize_saved_backtest,
 )
 from api.models.backtest_models import (
     BacktestConfigResponse,
     BacktestRunRequest,
     BacktestRunResponse,
+    ResultListRow,
+    ResultSummary,
     SavedBacktestOption,
 )
 from api.models.common_models import ApiErrorResponse
@@ -174,6 +178,31 @@ def saved_backtests():
         logger.exception("Saved Backtest list unavailable")
         return _unavailable(
             500, "history_unavailable", "Saved Backtests are unavailable."
+        )
+
+
+# Separate from /results: Replay chooses from that list and must not see outcomes.
+@router.get("/result-rows", response_model=list[ResultListRow])
+def result_rows():
+    try:
+        return list_backtest_rows()
+    except Exception:
+        logger.exception("Saved Backtest list unavailable")
+        return _unavailable(
+            500, "history_unavailable", "Saved Backtests are unavailable."
+        )
+
+
+@router.get("/result-rows/{evidence_id}", response_model=ResultSummary)
+def result_row(evidence_id: str):
+    try:
+        return summarize_saved_backtest(evidence_id)
+    except SavedBacktestMissing:
+        return _unavailable(404, "result_missing", "Saved Backtest not found.")
+    except Exception:
+        logger.exception("Saved Backtest verification failed")
+        return _unavailable(
+            409, "result_unverified", "Saved Backtest records could not be verified."
         )
 
 

@@ -26,6 +26,8 @@ from core.strategies.library import (
     load,
     manage,
     save_draft,
+    NamedSetup,
+    save_setup,
 )
 
 router = APIRouter(prefix="/api")
@@ -41,7 +43,7 @@ def view(db, identity):
         "version": version,
         "base": snapshot.base if has else current,
         "saved": snapshot.saved if has else None,
-        "values": snapshot.values if has else item.editable() if item else Draft(),
+        "values": snapshot.values if has else item.editable() if item else Draft(execution_mode="Same instrument"),
     }
 
 
@@ -71,6 +73,8 @@ def issues(error):
 
 @router.post("/strategies/inspect")
 def inspect_conditions(request: Request, body: Draft, query: Query, at: int):
+    if body.execution_mode:
+        raise Conflict("Choose a named setup with verified history before inspecting signals.")
     service = workers(request)
     try:
         rules, _ = body.resolve()
@@ -108,7 +112,8 @@ def inspect_conditions(request: Request, body: Draft, query: Query, at: int):
 def review(request: Request, body: Draft):
     try:
         rules, values = body.resolve()
-        rules.check_roles(workers(request).market.current()[0])
+        if not body.execution_mode:
+            rules.check_roles(workers(request).market.current()[0])
         return dict(
             **rules.review(), values=values, alternatives=body.alternatives(), issues=[]
         )
@@ -212,6 +217,18 @@ def action(request: Request, identity: UUID, body: Update[Action]):
         raise Conflict(issues(exc)[0]["message"]) from exc
 
 
+@router.put("/strategies/{identity}/setups/{setup_id}")
+def put_setup(request: Request, identity: UUID, setup_id: UUID, body: Update[NamedSetup]):
+    book, _ = workers(request).market.current()
+    try:
+        with security_store().transaction() as (db, now):
+            return {"revision": save_setup(
+                db, identity, setup_id, body.values, body.version, body.request, now, book
+            )}
+    except ValueError as exc:
+        raise Conflict(issues(exc)[0]["message"]) from exc
+
+
 @router.get("/strategies")
 def library(request: Request):
     result = []
@@ -295,6 +312,8 @@ def history(request: Request, identity: UUID):
                 ):
                     raise Conflict("Mismatched strategy evidence.")
                 item["summary"] = saved.summary
+                if saved.standalone:
+                    item["before_fees"] = True
             except (ValueError, RuntimeError, OSError):
                 item["reason"] = "Evidence could not be verified."
         result.append(item)

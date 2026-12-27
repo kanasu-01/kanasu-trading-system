@@ -4,7 +4,7 @@ import json
 import sqlite3
 import time
 from datetime import datetime
-from threading import Thread
+from threading import Lock, Thread
 
 from core.app.session_manager import provider
 from core.backup.config import BackupError
@@ -32,14 +32,17 @@ from core.research.activities import Conflict, encode, fingerprint, now
 from core.runtime.dataset_context import DatasetContext
 
 
+_historical_fetch = Lock()
+
+
 def connected():
     return provider.status()["authentication"] == "Authenticated"
 
 
-def fetch(item, binding, interval, period, exchange):
+def fetch(item, binding, interval, period, exchange, *, delay=0):
     broker = create_angelone_broker(paper_mode=True, enable_historical_api=True)
     adapter = BindingAwareHistoricalFeedProvider(
-        HistoricalFeed(broker, request_delay_sec=0)
+        HistoricalFeed(broker, request_delay_sec=delay)
     )
     bound = ProviderInstrumentBinding(
         binding.id,
@@ -51,11 +54,12 @@ def fetch(item, binding, interval, period, exchange):
         effective_from=max(binding.start, binding.known),
         effective_to=binding.end,
     )
-    return adapter.fetch(
-        DatasetContext(item.symbol, interval, "Asia/Kolkata"),
-        TimeRange(period.start, period.end),
-        provider_binding=bound,
-    ).candles
+    with _historical_fetch:
+        return adapter.fetch(
+            DatasetContext(item.symbol, interval, "Asia/Kolkata"),
+            TimeRange(period.start, period.end),
+            provider_binding=bound,
+        ).candles
 
 
 def backup():

@@ -1072,6 +1072,8 @@ def validate_stable_backtest_result_payload(
             "transaction_cost",
             "pnl_pct",
         ):
+            if field == "stop_price" and trade[field] is None:
+                continue
             _require_result_finite_number(
                 trade[field],
                 label=(
@@ -1085,7 +1087,7 @@ def validate_stable_backtest_result_payload(
                 "must be positive for a closed trade"
             )
 
-        if trade["stop_price"] < 0:
+        if trade["stop_price"] is not None and trade["stop_price"] < 0:
             raise ValueError(
                 f"Backtest trade {index} stop_price "
                 "cannot be negative"

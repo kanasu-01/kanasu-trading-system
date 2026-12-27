@@ -1,5 +1,6 @@
 """One chronological order lifecycle for saved strategies and simulated fills."""
 
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -33,22 +34,24 @@ class OrderBook:
 
     def terms_at(self, at):
         self.strategy.at(at)
-        listing = next((x for x in self.strategy.listings if x.executable(at)), None)
-        if not listing:
-            raise Blocked("Verify execution instrument and active listing.")
-        self.listing = listing
-        return listing.tick
+        self.listing = self.strategy.fill_listing(at)
+        return self.listing.tick
 
     def record(self, o, at, status, reason="", **extra):
         self.sequence += 1
-        if self.strategy.charge_profile:
-            profile = self.strategy.charge_profile
-            state = self.engine.portfolio_manager.snapshot()
-            pending = self.strategy.unsettled(at)
+        profile = self.strategy.charge_profile
+        if self.strategy.defer_fill_terms:
+            extra["charges_enabled"] = False
+        elif profile:
             extra.update(
                 charge_mode=profile.mode,
                 charge_profile=profile.name,
                 charges_enabled=profile.mode != "Zero",
+            )
+        if profile or self.strategy.defer_fill_terms:
+            state = self.engine.portfolio_manager.snapshot()
+            pending = self.strategy.unsettled(at)
+            extra.update(
                 cash=state.cash,
                 equity=state.equity,
                 outstanding_proceeds=pending,
@@ -152,31 +155,21 @@ class OrderBook:
                 "Entry",
                 at,
                 self.side.entryOrder,
-                int(size.amount) if size.method == "Quantity" else 0,
+                int(size.amount) if size.method == "Quantity" and not s.defer_fill_terms else 0,
                 signal=candle.close,
             )
             try:
                 if self.restriction:
                     raise Blocked(self.restriction)
+                if s.defer_fill_terms:
+                    o.terms.check(True)
+                    self.record(o, at, "Accepted", signal=candle.close)
+                    return
                 estimate_at = s.terms_time(at)
                 tick = self.terms_at(estimate_at)
                 o.terms.check(True, tick)
                 estimate = float(o.terms.limit or o.terms.trigger or candle.close)
-                account = self.engine.portfolio_manager.snapshot()
-                stop, qty, fixed = s.price_entry(
-                    at, estimate, account, self.engine._charges
-                )
-                maximum = self.engine.risk_manager.calculate_position_size_for_equity(
-                    account_equity=account.equity, entry_price=estimate, stop_price=stop
-                )
-                if (
-                    not maximum
-                    or (fixed and qty > maximum)
-                    or not self.engine.drawdown_manager.can_trade()
-                ):
-                    raise Blocked("Risk limit at submission")
-                o.quantity = min(qty, maximum)
-                o.validate_listing(self.listing, s.rules.execution, estimate_at)
+                o.quantity = self.entry_quantity(o, at, estimate_at, estimate)
                 value = o.quantity * estimate
                 o.reserved = (
                     value
@@ -203,6 +196,23 @@ class OrderBook:
                     else s.suspension
                 )
             self.request_exit(at, symbol, purpose, candle.close)
+
+    def entry_quantity(self, order, at, listing_at, price):
+        engine = self.engine
+        strategy = self.strategy
+        account = engine.portfolio_manager.snapshot()
+        stop, qty, fixed = strategy.price_entry(at, price, account, engine._charges)
+        maximum = qty if strategy.signal_exit_only else engine.risk_manager.calculate_position_size_for_equity(
+            account_equity=account.equity, entry_price=price, stop_price=stop
+        )
+        if not maximum or (fixed and qty > maximum) or not engine.drawdown_manager.can_trade():
+            raise Blocked("Risk limit for entry")
+        lot = self.listing.lot
+        quantity = min(qty, maximum // lot * lot)
+        replace(order, quantity=quantity).validate_listing(
+            self.listing, strategy.rules.execution, listing_at
+        )
+        return quantity
 
     def require_exit(self, at, symbol, reason):
         """Accept a full-liquidation decision without calculating margin here."""
@@ -236,7 +246,8 @@ class OrderBook:
             signal=signal,
         )
         try:
-            terms.check(False, self.terms_at(self.strategy.terms_time(at)))
+            tick = None if self.strategy.defer_fill_terms else self.terms_at(self.strategy.terms_time(at))
+            terms.check(False, tick)
         except ValueError as exc:
             self.close(o, at, "Rejected", str(exc))
             return
@@ -256,7 +267,7 @@ class OrderBook:
         pos = self.engine._get_open_position(symbol)
         if not pos:
             return
-        if "Stop" not in self.active:
+        if pos.stop_price is not None and "Stop" not in self.active:
             stop = self.create(
                 "Stop", at, self.stop_terms(pos.stop_price, tick), pos.quantity
             )
@@ -297,9 +308,10 @@ class OrderBook:
         if stop and not stop.triggered:
             level = self.engine._get_open_position(symbol).stop_price
             if Decimal(str(level)) > stop.terms.trigger:
-                stop.terms = self.stop_terms(
-                    level, self.terms_at(at if live else at - timedelta(microseconds=1))
+                tick = self.strategy.protection_tick if self.strategy.defer_fill_terms else (
+                    self.terms_at(at if live else at - timedelta(microseconds=1))
                 )
+                stop.terms = self.stop_terms(level, tick)
                 self.record(stop, at, "Updated", "Trailing stop tightened")
 
     def expire(self, at, reason):
@@ -356,6 +368,9 @@ class OrderBook:
         session = s.at(at)
         if self.effective_at and at < self.effective_at:
             raise Blocked("Observation precedes order eligibility")
+        gap = not update and self.previous is not None and s.gap_between(
+            self.previous + s.observation_step, at
+        )
         if not update:
             if (at - session.start) % s.observation_step or (
                 self.previous is not None
@@ -364,15 +379,18 @@ class OrderBook:
                     or (
                         self.session == session
                         and at != self.previous + s.observation_step
+                        and not s.skipped(self.previous + s.observation_step, at)
                     )
                 )
             ):
                 raise Blocked("Missing or misaligned execution observation")
             self.previous = at
-        tick = self.terms_at(at)
+        tick = None if s.defer_fill_terms else self.terms_at(at)
         if self.session and session != self.session:
             self.expire(self.session.end, "Session ended")
         self.session = session
+        if gap and "Entry" in self.active:
+            self.close(self.active["Entry"], at, "Cancelled", "Candle gap. Wait for a fresh signal")
         engine.drawdown_manager.update_equity_period(
             at, engine.portfolio_manager.snapshot().equity
         )
@@ -392,7 +410,7 @@ class OrderBook:
         if liquidation and "Entry" in self.active:
             self.close(self.active["Entry"], at, "Cancelled", "End-of-test liquidation")
         if self.link:
-            self.protect(at, symbol, tick)
+            self.protect(at, symbol, tick or s.protection_tick)
             if (
                 not self.obligation
                 and rules.leave
@@ -416,7 +434,7 @@ class OrderBook:
                 o = self.active.get(purpose)
                 if not o:
                     continue
-                if o.validate_listing(self.listing, rules.execution, at):
+                if not s.defer_fill_terms and o.validate_listing(self.listing, rules.execution, at):
                     raise Blocked("Pre-expiry exit required.")
                 if not o.active:
                     o.active = True
@@ -434,9 +452,20 @@ class OrderBook:
                 if intrabar:
                     observed = candle.low if o.buy else candle.high
                     extreme = candle.high if o.buy else candle.low
-                reference, new, uncertain = o.match(
-                    observed, tick, self.beyond, extreme=extreme
-                )
+                if s.defer_fill_terms:
+                    # A price can rule out a fill before the increment is known.
+                    reference, new, uncertain = o.match(
+                        observed, None, self.beyond, extreme=extreme
+                    )
+                    if reference is not None or uncertain:
+                        tick = tick or self.terms_at(at)
+                        reference, new, uncertain = o.match(
+                            observed, tick, self.beyond, extreme=extreme
+                        )
+                else:
+                    reference, new, uncertain = o.match(
+                        observed, tick, self.beyond, extreme=extreme
+                    )
                 if new:
                     o.triggered = True
                     self.record(
@@ -475,6 +504,16 @@ class OrderBook:
                     competing=[x.identity for x, _, _ in matches],
                 )
             price = self.price(reference, o, tick)
+            if s.defer_fill_terms:
+                if o.buy:
+                    try:
+                        o.quantity = self.entry_quantity(o, at, at, price)
+                    except (ValueError, ArithmeticError) as exc:
+                        self.close(o, at, "Rejected", str(exc))
+                        break
+                    self.record(o, at, "Updated", "Sized at eligible fill", sized_at_fill=True)
+                else:
+                    o.validate_listing(self.listing, rules.execution, at)
             if o.buy:
                 result = engine._open_long(
                     symbol=symbol,
@@ -499,6 +538,8 @@ class OrderBook:
                     break
                 self.link = o.identity
                 self.entry = o
+                if s.defer_fill_terms:
+                    s.protection_tick = tick
             else:
                 reason, diagnostic = {
                     "Target": ("TAKE_PROFIT", "TARGET_EXIT"),
@@ -522,8 +563,8 @@ class OrderBook:
                 )
             fill = engine.executions[-1]
             economics = {}
+            value = price * fill.quantity
             if s.charge_profile:
-                value = price * fill.quantity
                 if s.missing_charges:
                     lines, source_name = {}, "Unresolved exit charges"
                     economics.update(incomplete=True)
@@ -545,33 +586,52 @@ class OrderBook:
                         gross_result=(price - float(self.entry.average))
                         * fill.quantity,
                     )
-                    if s.rules.style == "Positional":
-                        s.delivery_due = s.delivery_confirmed = None
-                        due = s.settlement_time(self.listing.proceeds_due, at)
-                        economics["proceeds_due"] = (
-                            due.isoformat() if due else "Unresolved"
-                        )
-                        if not due:
-                            economics["incomplete"] = True
-                        economics["proceeds_release"] = s.record_sale(
-                            self.listing, at, value - fill.charges.total_cost
-                        )
-                elif s.rules.style == "Positional":
-                    s.delivery_due = s.settlement_time(self.listing.delivery_due, at)
-                    s.delivery_confirmed = s.settlement_time(
-                        self.listing.delivery_confirmed, at
+            elif s.defer_fill_terms:
+                economics["slippage_impact"] = abs(float(reference) - price) * fill.quantity
+                if not o.buy:
+                    economics["gross_result"] = (price - float(self.entry.average)) * fill.quantity
+            if (s.charge_profile or s.defer_fill_terms) and s.rules.style == "Positional":
+                if o.buy:
+                    s.delivery_due, assumed_due = s.settlement_due(self.listing, "delivery_due", at)
+                    s.delivery_confirmed, assumed = s.settlement_due(
+                        self.listing, "delivery_confirmed", at
                     )
+                    s.delivery_assumed = assumed_due or assumed
                     economics["delivery_confirmed"] = (
                         s.delivery_confirmed.isoformat()
                         if s.delivery_confirmed
                         else "Unresolved"
                     )
-                    if not s.delivery_confirmed:
+                    if not s.delivery_confirmed and not assumed:
                         economics["incomplete"] = True
                     economics["delivery_due"] = (
                         s.delivery_due.isoformat() if s.delivery_due else "Unresolved"
                     )
-            o.confirm(o.identity, price, fill.quantity)
+                    if s.delivery_assumed:
+                        economics["settlement_assumed"] = True
+                else:
+                    s.delivery_due = s.delivery_confirmed = None
+                    s.delivery_assumed = False
+                    due, assumed_due = s.settlement_due(self.listing, "proceeds_due", at)
+                    economics["proceeds_due"] = (
+                        due.isoformat() if due else "Unresolved"
+                    )
+                    if not due and not assumed_due:
+                        economics["incomplete"] = True
+                    economics["proceeds_release"], assumed = s.record_sale(
+                        self.listing, at, value - fill.charges.total_cost
+                    )
+                    if assumed_due or assumed:
+                        economics["settlement_assumed"] = True
+            if s.defer_fill_terms:
+                economics["fill_terms"] = {
+                    "lot": self.listing.lot,
+                    "tick": str(tick),
+                    "effective_from": min(self.listing.start, at).isoformat(),
+                    "source": self.listing.source,
+                    **({"assumed": s.assumed_terms} if s.assumed_terms else {}),
+                }
+            o.confirm(o.identity, price, fill.quantity, lot=self.listing.lot)
             self.close(
                 o,
                 at,
@@ -590,7 +650,7 @@ class OrderBook:
             if o.buy:
                 self.protect(at, symbol, tick)
                 if intrabar and (
-                    candle.low <= self.active["Stop"].terms.trigger
+                    "Stop" in self.active and candle.low <= self.active["Stop"].terms.trigger
                     or (
                         "Target" in self.active
                         and candle.high >= self.active["Target"].terms.limit

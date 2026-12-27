@@ -20,9 +20,11 @@ import { WfaPage } from "./pages/WfaPage";
 const BacktestPage = lazy(() =>
   import("./pages/BacktestPage").then((m) => ({ default: m.BacktestPage })),
 );
+const NamedBacktest = lazy(() => import("./pages/NamedBacktest"));
 import { PaperTradingPage } from "./pages/PaperTradingPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { HomePage } from "./pages/HomePage";
+import { ControlPanelPage } from "./pages/ControlPanelPage";
 import { Account } from "./auth/Account";
 import { Login, Dialog } from "./auth/Dialogs";
 import {
@@ -69,11 +71,12 @@ const privatePages = {
       <MarketPage />
     </Suspense>
   ),
+  "/control-panel": <ControlPanelPage />,
   [system]: <SystemPage />,
   [logs]: <SystemPage showLogs />,
   "/backtest": (
     <Suspense fallback={<AppLayout>Loading Backtesting…</AppLayout>}>
-      <BacktestPage />
+      <NamedBacktest />
     </Suspense>
   ),
   "/replay": (
@@ -137,14 +140,17 @@ export default function App() {
   const [failed, problem] = useState<FormName>();
   const [remote, inspect] = useState<Inputs>();
   const protectedRoute = Object.hasOwn(privatePages, pathname);
-  const editing = new URLSearchParams(useLocation().search).get("edit");
+  const workspaceQuery = new URLSearchParams(useLocation().search);
+  const editing = workspaceQuery.get("edit");
   const key: FormName | undefined =
     pathname === "/strategies" &&
     editing &&
     /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(editing)
       ? `strategy/${editing}`
       : pathname === "/backtest"
-        ? "backtest"
+        ? workspaceQuery.get("view") === "studies" || workspaceQuery.has("strategy")
+          ? "backtest"
+          : "backtest-setup"
         : pathname === "/paper"
           ? "paper"
           : undefined;
@@ -522,10 +528,10 @@ export default function App() {
                   !authenticated ? (
                     <HomePage />
                   ) : key && ready !== key ? (
-                    missing === key && key.startsWith("strategy/") ? (
+                    missing === key && (key.startsWith("strategy/") || key === "backtest-setup") ? (
                       <AppLayout>
                         <button onClick={() => reload((n) => n + 1)}>
-                          Retry loading strategy
+                          {key === "backtest-setup" ? "Retry loading Backtesting draft" : "Retry loading strategy"}
                         </button>
                       </AppLayout>
                     ) : missing === key ? (

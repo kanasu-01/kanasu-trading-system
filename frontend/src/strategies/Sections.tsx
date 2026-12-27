@@ -1,10 +1,15 @@
-import { useContext, useEffect, useState } from "react";
-import { apiRequest } from "@/api/apiClient";
+import { useContext, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { intervals } from "@/chart/model";
 import { Amount, Expression, Field, Rows, Select, When } from "./Fields";
+import { CatalogueChoice } from "@/components/CatalogueChoice";
+import { type Catalogue, type Listing } from "@/components/MarketSearch";
 import { Instructions } from "@/components/Orders";
+import { useMarket } from "@/components/useMarket";
 import { Names } from "./model";
 import type { Contract, Draft, Moment, Rules, Side } from "./model";
+
+const emptyListings: Listing[] = [];
 
 function Clock({
   label,
@@ -75,77 +80,86 @@ function Clock({
     </fieldset>
   );
 }
-type Market = {
-  id: string;
-  name: string;
-  symbol: string;
-  exchange: string;
-  kind: string;
-  underlying?: string;
-};
 function Instruments({
   r,
   update,
+  template,
+  setTemplate,
 }: {
   r: Rules;
   update: (v: Partial<Rules>) => void;
+  template?: Draft["execution_mode"];
+  setTemplate: (mode: Draft["execution_mode"], rule?: Contract) => void;
 }) {
-  const [market, items] = useState<Market[]>([]),
-    [error, fail] = useState("");
-  useEffect(() => {
-    let active = true;
-    apiRequest<{ items: Market[] }>(
-      "/market?historical=true",
-      undefined,
-      "Check market records.",
-    ).then(
-      (x) => {
-        if (active) items([...new Map(x.items.map((i) => [i.id, i])).values()]);
-      },
-      () => {
-        if (active)
-          fail("Market records unavailable. Keep working on a draft.");
-      },
-    );
-    return () => {
-      active = false;
+  const [historical, includeHistorical] = useState(false);
+  const { data, status } = useMarket<Catalogue>(template ? "" : "/market?historical=true");
+  const market = data?.items ?? emptyListings;
+  const { choices, executionChoices, referenceChoices, byId } = useMemo(() => {
+    const current = market.filter((item) => item.use !== "Outside verified trading life");
+    const latest = [...market].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    const byId = new Map(latest.map((item) => [item.id, item]));
+    for (const item of current) byId.set(item.id, item);
+    const choices = historical ? market : current;
+    return {
+      choices,
+      executionChoices: choices.filter((item) => item.kind !== "Index"),
+      referenceChoices: choices.filter((item) => item.kind === "Index" || item.kind === "Equity"),
+      byId,
     };
-  }, []);
+  }, [market, historical]);
   const rule = r.rule;
-  const signal = market.find((x) => x.id === r.signal);
+  const signal = byId.get(r.signal ?? "");
   function change(p: Partial<Contract>) {
     if (rule) update({ rule: { ...rule, ...p } });
   }
   function instrument(label: string, key: "signal" | "execution") {
     return (
-      <label>
-        {label}
-        <input
-          list="contracts"
-          value={r[key] ?? ""}
-          onChange={(e) => update({ [key]: e.target.value })}
-        />
-      </label>
+      <CatalogueChoice
+        label={label}
+        value={r[key]}
+        selected={byId.get(r[key] ?? "")}
+        items={key === "execution" ? executionChoices : choices}
+        choose={(id) => update({ [key]: id })}
+      />
     );
   }
   return (
     <>
-      {error && <p role="alert">{error}</p>}
-      <datalist id="contracts">
-        {market.map((m) => (
-          <option value={m.id} key={m.id}>
-            {m.exchange} · {m.symbol} · {m.name} · {m.kind}
-          </option>
-        ))}
-      </datalist>
+      {status}
+      {data && !market.length && (
+        <p role="status">
+          No instrument list loaded. <Link to="/control-panel">Open Instrument Master</Link>
+        </p>
+      )}
+      {market.length > 0 && (
+        <label>
+          <input
+            type="checkbox"
+            checked={historical}
+            onChange={(event) => includeHistorical(event.target.checked)}
+          />
+          Include historical listings
+        </label>
+      )}
       <div className="gridfields">
-        {instrument("Signal instrument", "signal")}
+        {!template && instrument("Signal instrument", "signal")}
+        {!template && (
         <Select
           label="Candle interval"
           options={intervals}
           value={r.interval}
           set={(interval) => update({ interval })}
         />
+        )}
+        {template ? (
+          <Select
+            label="Execution relationship"
+            options={["Same instrument", "Separate instrument", "Contract rule"]}
+            value={template}
+            set={(mode) => setTemplate(mode as Draft["execution_mode"],
+              mode === "Contract rule" ? { kind: "Future" } : undefined)}
+          />
+        ) : (
         <Select
           label="Execution choice"
           options={["Listed instrument", "Future", "Option"]}
@@ -160,7 +174,16 @@ function Instruments({
             })
           }
         />
-        {!rule ? (
+        )}
+        {template === "Contract rule" && rule && (
+          <Select
+            label="Contract type"
+            options={["Future", "Option"]}
+            value={rule.kind}
+            set={(kind) => update({ rule: { kind } })}
+          />
+        )}
+        {!rule ? !template && (
           <>
             {instrument("Execution instrument", "execution")}
             <button
@@ -172,14 +195,13 @@ function Instruments({
           </>
         ) : (
           <>
-            <label>
-              Reference instrument
-              <input
-                list="contracts"
-                value={rule.underlying ?? ""}
-                onChange={(e) => change({ underlying: e.target.value })}
-              />
-            </label>
+            {!template && <CatalogueChoice
+              label="Reference instrument"
+              value={rule.underlying}
+              selected={byId.get(rule.underlying ?? "")}
+              items={referenceChoices}
+              choose={(underlying) => change({ underlying })}
+            />}
             <Select
               label="Expiry"
               value={rule.expiry}
@@ -357,7 +379,20 @@ function Direction({
       </Rows>
     );
   return (
-    <Rows
+    <>
+      <label>
+        <input
+          type="checkbox"
+          checked={side.protectionEnabled !== false}
+          onChange={(e) => set({
+            ...side,
+            protectionEnabled: e.target.checked ? undefined : false,
+            protections: e.target.checked ? [{}] : [],
+          })}
+        />
+        Enable linked protection
+      </label>
+      {side.protectionEnabled !== false && <Rows
       items={side.protections}
       label="protection"
       set={(protections) => set({ ...side, protections })}
@@ -433,7 +468,8 @@ function Direction({
           </Rows>
         </>
       )}
-    </Rows>
+    </Rows>}
+    </>
   );
 }
 
@@ -478,7 +514,10 @@ export function Section({
         </label>
       </>
     );
-  if (section === 1) return <Instruments r={r} update={update} />;
+  if (section === 1) return (
+    <Instruments r={r} update={update} template={d.execution_mode}
+      setTemplate={(execution_mode, rule) => set({ ...d, execution_mode, rules: { ...r, rule } })} />
+  );
   if (section < 5)
     return (
       <>

@@ -66,7 +66,10 @@ def periods(points):
     return result
 
 
-def inspect(archive, db, book, dataset, period, *, revision=None, preview=None, provenance=False):
+def inspect(
+    archive, db, book, dataset, period, *, revision=None, preview=None, provenance=False,
+    require_trading_terms=True,
+):
     permit(dataset, "use")
     expected = []
     skipped = []
@@ -83,10 +86,18 @@ def inspect(archive, db, book, dataset, period, *, revision=None, preview=None, 
     end = max(period.end, expected[-1][1]) if expected else period.end
 
     def read(d):
-        records = archive.read(db, d, start, end, revision, book=book)
+        records = archive.read(
+            db, d, start, end, revision, book=book, require_trading_terms=require_trading_terms
+        )
         if preview:
             records.update(preview.get(d, {}))
         return records
+
+    def check(bar):
+        if require_trading_terms:
+            bar.check(book.listing(dataset.instrument, bar.start), dataset)
+        else:
+            bar.check_candle()
 
     native = read(dataset)
     finer = dataset.interval not in ("1m", "1d")
@@ -116,7 +127,7 @@ def inspect(archive, db, book, dataset, period, *, revision=None, preview=None, 
             for t, u in slots(sub, "1m"):
                 part = minutes.get(t)
                 if part and not part["disputed"] and part["bar"].end == u:
-                    part["bar"].check(book.listing(dataset.instrument, t), dataset)
+                    check(part["bar"])
                     pieces.append(part)
                 else:
                     missing.append((t, u))
@@ -150,7 +161,7 @@ def inspect(archive, db, book, dataset, period, *, revision=None, preview=None, 
             gaps.append((a, b))
             requests.extend(missing if finer else [(a, b)])
             continue
-        bar.check(book.listing(dataset.instrument, a), dataset)
+        check(bar)
         if bars and abs(bar.open - bars[-1]["bar"].close) > bars[-1]["bar"].close / 4:
             problems.append(f"{a} price move over 25%. Verify adjustments.")
         bars.append({"bar": bar, "kind": kind, "revision": rev})

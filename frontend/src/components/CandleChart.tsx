@@ -511,6 +511,7 @@ function Workspace({
           )}
           <Inspection
             key={String(instrument ?? result) + style.interval}
+            beforeFees={Boolean(records?.[0]?.decision_snapshot.standalone)}
             rows={rows}
             style={visible}
             time={hover ?? focus}

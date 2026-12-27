@@ -73,24 +73,27 @@ class PriceBar(Period):
             }
         )
 
+    def check_candle(self):
+        if self.low > min(self.open, self.close) or self.high < max(
+            self.open, self.close
+        ):
+            raise Conflict("High and low must include open and close.")
+        if self.end > datetime.now(IST):
+            raise Conflict("Still forming or awaiting publication.")
+        return self
+
     def check(self, item, dataset):
         if not item.active(self.start) or item.id != dataset.instrument:
             raise Conflict("Check identity and trading dates.")
         if item.kind != "Index" and not item.executable(self.start):
             raise Conflict("Verify lot, tick and historical contract terms.")
-        if self.low > min(self.open, self.close) or self.high < max(
-            self.open, self.close
-        ):
-            raise Conflict("High and low must include open and close.")
         if (
             dataset.basis == "raw"
             and item.tick
             and any(v % item.tick for v in (self.open, self.high, self.low, self.close))
         ):
             raise Conflict("Price is off the historical tick.")
-        if self.end > datetime.now(IST):
-            raise Conflict("Still forming or awaiting publication.")
-        return self
+        return self.check_candle()
 
 
 def rights(source):
@@ -256,9 +259,9 @@ class Archive:
             return result
 
     @staticmethod
-    def read(db, dataset, start, end, revision=None, *, book=None):
+    def read(db, dataset, start, end, revision=None, *, book=None, require_trading_terms=True):
         result = (
-            legacy_rows(db, book, dataset, start, end)
+            legacy_rows(db, book, dataset, start, end, require_trading_terms=require_trading_terms)
             if db is not None and book
             else {}
         )
@@ -496,7 +499,9 @@ def slots(spans, interval):
             a = stop
 
 
-def legacy_rows(db, book, dataset, start, end):
+def legacy_rows(
+    db, book, dataset, start, end, *, windows=None, listing=None, require_trading_terms=True
+):
     """Only a verified, effective-dated release may attribute a pre-archive key."""
     from core.research.models.dataset import (
         DatasetAcquisitionStreamIdentity,
@@ -517,12 +522,13 @@ def legacy_rows(db, book, dataset, start, end):
     ]
     if not matches:
         return {}
-    windows = {
-        a: b
-        for spans, _ in schedule(book, dataset.instrument, Period(start=start, end=end))
-        for a, b in slots(spans, dataset.interval)
-        if start <= a < end
-    }
+    if windows is None:
+        windows = {
+            a: b
+            for spans, _ in schedule(book, dataset.instrument, Period(start=start, end=end))
+            for a, b in slots(spans, dataset.interval)
+            if start <= a < end
+        }
     rows = {}
     for m in matches:
         if m.binding:
@@ -546,9 +552,11 @@ def legacy_rows(db, book, dataset, start, end):
             at = at.astimezone(IST)
             if not m.contains(at) or not start <= at < end:
                 continue
+            if listing is not None and at not in windows:
+                continue
             if at not in windows or windows[at] > m.end or at in rows:
                 raise Conflict("Verify legacy timestamp and session alignment.")
-            item = book.listing(m.instrument, at)
+            item = listing or book.listing(m.instrument, at)
             if item.symbol != m.symbol:
                 raise Conflict("Legacy listing has changed.")
             bar = PriceBar(
@@ -560,7 +568,10 @@ def legacy_rows(db, book, dataset, start, end):
                 close=raw[5],
                 volume=raw[6],
             )
-            bar.check(item, dataset)
+            if require_trading_terms:
+                bar.check(item, dataset)
+            else:
+                bar.check_candle()
             rows[at] = {
                 "bar": bar,
                 "revision": 0,
