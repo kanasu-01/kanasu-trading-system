@@ -1,5 +1,7 @@
 # Kanasu Product Design
 
+> **Owner decision, 28 December 2026:** Walk-Forward Analysis for version 1 is specified in [M10](M10.md). Items in Portions 12, 13 and 14 that are not yet built and are not in M10 are later work.
+
 ## Purpose and governing design approach
 
 Kanasu MVP v1 is a browser-based, single-user trading research and simulation application focused on historical backtesting, forward testing and paper trading. The first working version shall contain only the functionality essential to these activities, including minimum security, correctness, data integrity and safe execution. Existing functionality shall be reused wherever appropriate. Live trading is outside MVP v1.

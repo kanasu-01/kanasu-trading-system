@@ -64,7 +64,7 @@
 | 57 | M9.8.13 | Complete historical Backtesting workflow | Implemented |
 | 58 | M9.8.14 | Historical results, reporting and replay | Not implemented |
 | 59 | M9.8.15 | Strategy comparison, refinement and optimization | Not implemented |
-| 60 | M9.8.16 | Walk-Forward Analysis and qualification | Not implemented |
+| 60 | M10 | Walk-Forward Analysis | Not implemented |
 | 61 | M9.8.17 | Continuous shared-account Paper Trading | Not implemented |
 | 62 | M9.8.18 | Portfolio, performance reports and trade history | Not implemented |
 | 63 | M9.8.19 | Notifications and alerts | Not implemented |
@@ -72,6 +72,8 @@
 | 65 | M9.8.20A | Independent backup and verified restoration | Being implemented |
 | 65a | M9.8.20B | Versioned non-secret drafts and common settings controls | Being implemented |
 | 66 | M9.8.21 | Unified Dashboard and complete MVP v1 verification | Not implemented |
+
+M10 takes the place of M9.8.16. Its specification is [user_spec/M10.md](user_spec/M10.md). The owner will decide the later milestones.
 
 ## M9.8 implementation roadmap
 
@@ -83,7 +85,7 @@ Approved planning baseline: 13 December 2026. The roadmap continues M9.8 against
 - Establish independent consistent backup and verified restoration (M9.8.20A) before migrating existing records; then complete M9.8.1B and M9.8.4–5.
 - Introduce versioned non-secret drafts and common settings controls (M9.8.20B) before the Strategy Builder and dependent workspaces. Continue M9.8.6–12 in dependency order.
 - Establish the notification inbox and delivery mechanisms (M9.8.19) after M9.8.5; connect each event producer as it becomes available.
-- Connect M9.8.13–16, then M9.8.17–18. Complete remaining shared settings, service controls and restoration (M9.8.20C), and finish integrated Dashboard and MVP verification (M9.8.21).
+- Connect M9.8.13–15 and M10, then M9.8.17–18. Complete remaining shared settings, service controls and restoration (M9.8.20C), and finish integrated Dashboard and MVP verification (M9.8.21).
 - Numbers identify milestones, not a rigid execution order. Define smaller delivery steps as needed under the active Global SOP; maintain their statuses here. Complete parent milestones only after their entire approved scope is complete.
 
 ### Safeguards and pending decisions
