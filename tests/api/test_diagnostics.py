@@ -78,35 +78,26 @@ def test_owner_only_no_secrets_in_storage_or_projections(owner, caplog):
 
 def test_request_context_and_validation(owner, monkeypatch):
     secret = secrets.token_urlsafe()
-    from uuid import uuid4
-    payload = dict(symbol="RELIANCE", strategy_id="sha256:"+"a"*64)
-    monkeypatch.setattr("api.routes.paper_trading_routes.workers",lambda _:object())
     calls = []
 
-    def fail(request,*args):
-        calls.append(request)
+    def fail(on):
+        calls.append(on)
         raise RuntimeError(secret)
 
-    monkeypatch.setattr(
-        "api.strategy_research.start_paper", fail
-    )
-    response = owner.post("/api/paper-trading/start", json=payload,headers={"X-Request-ID":str(uuid4())})
+    monkeypatch.setattr(app.state, "paper", SimpleNamespace(switch_all=fail), raising=False)
+    response = owner.post("/api/paper-trading/switch", json={"on": True})
     assert response.status_code == 500 and secret not in response.text
     identity = response.headers["X-Diagnostic-ID"]
     rows = records(
         owner,
         request=identity,
         environment="Paper Trading",
-        strategy=payload["strategy_id"],
-        module="api.routes.paper_trading_routes",
         severity="ERROR",
-        q="runtime_error",
+        q="application_error",
         start=int(time.time()) - 60,
         end=int(time.time()) + 60,
     )
-    assert (
-        len(rows) == 1 and rows[0]["instrument"] == "RELIANCE" and rows[0]["incident"]
-    )
+    assert rows and rows[0]["incident"]
     assert secret not in str(records(owner))
     assert not records(owner, request=identity, end=100)
     assert owner.get(STATUS).is_success
@@ -114,7 +105,7 @@ def test_request_context_and_validation(owner, monkeypatch):
         owner.post("/api/backtest/run", json={"strategy_id": secret}).status_code == 422
     )
     assert records(owner, q="validation")[0]["severity"] == "WARNING"
-    assert len(calls) == 1
+    assert calls == [True]
 
 
 def test_preferences_boundaries_and_temporary_debug(owner):

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import sqlite3
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 
@@ -9,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from api.activity_service import ActivityService
+from api.paper_service import PaperService
 from api.research_workers import historical_binding
 from api.routes.activities import router as activities_router
 from api.backtest_workflow import router as backtest_workflow_router
@@ -23,6 +25,7 @@ from core.research.scheduling import backup_handlers
 from core.logging.events import emit
 from api.models.common_models import ApiErrorResponse
 from api.routes.backtest_routes import router as backtest_router
+from api.routes.paper_routes import router as paper_router
 from api.routes.paper_trading_routes import (
     router as paper_trading_router,
 )
@@ -135,10 +138,21 @@ async def application_workers(application):
     await asyncio.to_thread(activities.recover)
     application.state.activities = activities
     activities.start()
+    try:
+        paper = await asyncio.to_thread(PaperService, activities)
+    except (OSError, ValueError, sqlite3.Error):
+        paper = None
+        emit("runtime_error", "ERROR", service="Paper Trading", transition="Action Required")
+    if paper:
+        application.state.paper = paper
+        paper.start()
     task = asyncio.create_task(cleanup())
     try:
         yield
     finally:
+        if paper:
+            del application.state.paper
+            await asyncio.to_thread(paper.close)
         del application.state.activities
         await asyncio.to_thread(activities.close)
         task.cancel()
@@ -200,6 +214,8 @@ app.include_router(
     prefix="/api/paper-trading",
     tags=["Paper Trading"],
 )
+
+app.include_router(paper_router, prefix="/api/paper-trading", tags=["Paper Trading"])
 
 app.include_router(
     research_router,

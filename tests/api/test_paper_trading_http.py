@@ -350,68 +350,8 @@ def test_stop_route_returns_stable_500(
 def test_paper_http_contract_is_typed():
     schema = main_module.app.openapi()
 
-    start = schema["paths"][
-        "/api/paper-trading/start"
-    ]["post"]
-
-    assert (
-        start["requestBody"]["content"][
-            "application/json"
-        ]["schema"]
-        == {
-            "$ref": (
-                "#/components/schemas/"
-                "PaperTradingStartRequest"
-            )
-        }
-    )
-
-    start_responses = start["responses"]
-
-    assert (
-        start_responses["200"]["content"][
-            "application/json"
-        ]["schema"]
-        == {
-            "$ref": (
-                "#/components/schemas/"
-                "PaperTradingStartResponse"
-            )
-        }
-    )
-    assert (
-        start_responses["409"]["content"][
-            "application/json"
-        ]["schema"]
-        == {
-            "$ref": (
-                "#/components/schemas/"
-                "ApiErrorResponse"
-            )
-        }
-    )
-    assert (
-        start_responses["422"]["content"][
-            "application/json"
-        ]["schema"]
-        == {
-            "$ref": (
-                "#/components/schemas/"
-                "ApiErrorResponse"
-            )
-        }
-    )
-    assert (
-        start_responses["500"]["content"][
-            "application/json"
-        ]["schema"]
-        == {
-            "$ref": (
-                "#/components/schemas/"
-                "ApiErrorResponse"
-            )
-        }
-    )
+    # M11 replaced Start with switches. Sessions cannot be started over the web.
+    assert "/api/paper-trading/start" not in schema["paths"]
 
     status = schema["paths"][
         "/api/paper-trading/status"

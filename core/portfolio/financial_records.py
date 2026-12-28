@@ -8,6 +8,9 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from math import fsum, isclose, isfinite
+from typing import Annotated
+
+from pydantic import Field
 
 from core.portfolio.obligations import RiskState
 from core.entities.position import Position
@@ -65,9 +68,12 @@ class Allocation:
     revision: str
     symbol: str
     trade_id: str
+    # A named Paper setup owns its lot, even beside another setup of one strategy.
+    setup: Annotated[str | None, Field(exclude_if=lambda value: value is None)] = None
 
     def __post_init__(self):
-        require(all(map(identifier, (self.strategy, self.revision, self.symbol, self.trade_id))),
+        require(all(map(identifier, (self.strategy, self.revision, self.symbol, self.trade_id)))
+                and (self.setup is None or identifier(self.setup)),
                 "Incomplete financial attribution")
 
 
@@ -398,7 +404,8 @@ class Journal:
     def position_key(self, allocation):
         # A shared Paper account can hold independent lots in one instrument.
         if self.account.environment == "PAPER":
-            return (allocation.strategy, allocation.revision, allocation.symbol)
+            key = (allocation.strategy, allocation.revision, allocation.symbol)
+            return key + (allocation.setup,) if allocation.setup else key
         return allocation.symbol
 
     def reverse(self, at, target, reason):

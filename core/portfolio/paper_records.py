@@ -267,9 +267,41 @@ class PaperFinancialStore:
     def append(self, change: PaperChange):
         return self._access(change.account, change)
 
-    def append_batch(self, changes, expected):
+    def append_batch(self, changes, expected, states=None):
         """Commit each observation and all its financial effects together."""
-        return self._access(changes[0].account, tuple(changes), expected=expected)
+        return self._access(changes[0].account, tuple(changes), expected=expected, states=states)
+
+    def save_states(self, states):
+        """Keep setup recovery states beside the money they describe."""
+        with lease():
+            SecurityStore._private(self.path)
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)) as db, db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                db.execute("BEGIN IMMEDIATE")
+                self._write_states(db, states)
+
+    def states(self):
+        with lease():
+            if not self.path.exists():
+                return {}
+            SecurityStore._private(self.path)
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                if not db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_states'"
+                ).fetchone():
+                    return {}
+                return dict(db.execute("SELECT key, body FROM paper_states"))
+
+    @staticmethod
+    def _write_states(db, states):
+        db.execute("CREATE TABLE IF NOT EXISTS paper_states(key TEXT PRIMARY KEY, body TEXT NOT NULL)")
+        for key, body in states.items():
+            if body is None:
+                db.execute("DELETE FROM paper_states WHERE key=?", (key,))
+            else:
+                db.execute("INSERT INTO paper_states VALUES(?,?) ON CONFLICT(key) "
+                           "DO UPDATE SET body=excluded.body", (key, body))
 
     def current(self):
         """Recover the existing shared period without creating or resetting funds."""
@@ -288,7 +320,7 @@ class PaperFinancialStore:
     def recover(self, account):
         return self._access(account, None)
 
-    def _access(self, account, change, create=False, expected=None):
+    def _access(self, account, change, create=False, expected=None, states=None):
         check_owner(account.owner_id)
         if account.owner_id != self.owner_id or account.environment != "PAPER":
             raise PermissionError("Wrong financial account")
@@ -382,6 +414,8 @@ class PaperFinancialStore:
                         )
                     db.execute("INSERT INTO paper_head VALUES(1,?,?) ON CONFLICT(id) "
                                "DO UPDATE SET n=excluded.n,digest=excluded.digest", (n, log.digest))
+                    if states:
+                        self._write_states(db, states)
                     return log.current.history()
             except (sqlite3.Error, OSError):
                 raise UnreconciledAccount(account) from None

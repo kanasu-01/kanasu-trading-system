@@ -32,7 +32,7 @@ export interface PaperPositionSnapshot {
   quantity: number;
   entry_time: string;
   entry_price: number;
-  stop_price: number;
+  stop_price: number | null;
 }
 
 export interface PaperTradingSnapshot {

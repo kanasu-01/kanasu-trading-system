@@ -127,7 +127,7 @@ export function geometry(
           const v = bar?.decision_snapshot[key];
           if (typeof v === "number") return v;
           if (position && unix(r.start) >= unix(position.entry_time)) {
-            if (key === "stop_price") return position.stop_price;
+            if (key === "stop_price") return position.stop_price ?? undefined;
             if (key === "entry_price") return position.entry_price;
           }
         },

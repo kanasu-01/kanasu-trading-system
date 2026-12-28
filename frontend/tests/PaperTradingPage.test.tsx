@@ -1,212 +1,173 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import {
-  MemoryRouter,
-} from "react-router-dom";
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  getPaperTradingConfig,
-  getPaperTradingStatus,
-  startPaperTrading,
-  stopPaperTrading,
-} from "@/api/paperTradingApi";
-import {
-  PaperTradingPage,
-} from "@/pages/PaperTradingPage";
+import { ApiRequestError } from "@/api/apiClient";
+import { paperApi, type PaperSetup, type PaperView } from "@/api/paperViewApi";
+import { PaperTradingPage } from "@/pages/PaperTradingPage";
 
-import type {
-  PaperTradingConfigResponse,
-  PaperTradingSnapshot,
-} from "@/types/paperTrading";
+vi.mock("@/api/paperViewApi", () => ({
+  paperApi: {
+    view: vi.fn(),
+    startMoney: vi.fn(),
+    switchAll: vi.fn(),
+    switchSetup: vi.fn(),
+    sellNow: vi.fn(),
+  },
+}));
+vi.mock("@/components/ChartViews", () => ({
+  CandleChart: ({ symbol }: { symbol: string }) => <p>Chart of {symbol}</p>,
+}));
+vi.mock("@/app/AppLayout", () => ({
+  AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 
-vi.mock(
-  "@/api/paperTradingApi",
-  () => ({
-    getPaperTradingConfig:
-      vi.fn(),
-    getPaperTradingStatus:
-      vi.fn(),
-    startPaperTrading:
-      vi.fn(),
-    stopPaperTrading:
-      vi.fn(),
-  }),
-);
+const api = vi.mocked(paperApi);
 
-const getConfigMock =
-  vi.mocked(
-    getPaperTradingConfig,
-  );
-
-const getStatusMock =
-  vi.mocked(
-    getPaperTradingStatus,
-  );
-
-const startMock =
-  vi.mocked(
-    startPaperTrading,
-  );
-
-const stopMock =
-  vi.mocked(
-    stopPaperTrading,
-  );
-
-const config:
-PaperTradingConfigResponse = {
-  symbols: [
-    {
-      symbol: "RELIANCE",
-      exchange: "NSE",
-    },
-  ],
-  strategies: [
-    {
-      id: "sma_crossover",
-      name: "SMA Crossover",
-    },
-  ],
-};
-
-const runningSnapshot:
-PaperTradingSnapshot = {
-  session_id: "session-1",
-  status: "RUNNING",
-  strategy_name:
-    "sma_crossover",
+const setup: PaperSetup = {
+  id: "one",
+  strategy_name: "Morning",
+  name: "RELIANCE 15m",
+  instrument: "NSE-EQ-RELIANCE",
   symbol: "RELIANCE",
-  started_at:
-    "2025-05-20T09:15:00+05:30",
-  stopped_at: null,
-  initial_capital: 100000,
-  cash: 100000,
-  position_size: 0,
-  position_value: 0,
-  equity: 100000,
-  realized_pnl: 0,
-  unrealized_pnl: 0,
-  total_pnl: 0,
-  peak_equity: 100000,
-  drawdown: 0,
-  active_position: null,
-  completed_trade_count: 0,
-  last_execution_event: null,
-  last_execution_price: null,
-  last_execution_quantity: null,
-  failure_type: null,
-  failure_message: null,
+  interval: "15m",
+  candle: "15m",
+  stoploss: false,
+  intraday: true,
+  on: true,
+  selling: false,
+  status: "Holding",
+  reason: "Market closed",
+  price: 105,
+  price_at: "2026-01-06T09:20:00+05:30",
+  price_old: true,
+  position: {
+    quantity: 3,
+    entry_price: 100,
+    entry_time: "2026-01-06T09:16:00+05:30",
+    stop: null,
+    target: null,
+  },
+  profit: 15,
 };
 
-describe("PaperTradingPage", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+const view: PaperView = {
+  now: "2026-01-06T16:00:00+05:30",
+  on: true,
+  account: {
+    opened: true,
+    problem: "",
+    starting: 100000,
+    cash: 99700,
+    unsettled: 0,
+    reserved: 0,
+    available: 99700,
+    total: 100015,
+    today: 15,
+    old: true,
+  },
+  connection: "Market closed",
+  setups: [setup],
+  orders: [],
+  trades: [],
+  days: [
+    {
+      day: "2026-01-06",
+      items: [{ at: "2026-01-06T09:00:00+05:30", text: "RELIANCE 15m turned on." }],
+    },
+  ],
+  assumptions: ["Profit is before fees."],
+};
 
-    getConfigMock.mockResolvedValue(
-      config,
-    );
+function open(locked = false) {
+  render(
+    <MemoryRouter>
+      <PaperTradingPage locked={locked} />
+    </MemoryRouter>,
+  );
+}
 
-    getStatusMock
-      .mockResolvedValueOnce({
-        active: false,
-        snapshot: null,
-      })
-      .mockRejectedValueOnce(
-        new Error(
-          "status unavailable",
-        ),
-      )
-      .mockResolvedValue({
-        active: true,
-        snapshot:
-          runningSnapshot,
-      });
+const card = () => within(screen.getByRole("group", { name: "RELIANCE 15m" }));
 
-    startMock.mockResolvedValue(
-      runningSnapshot,
-    );
+beforeEach(() => {
+  vi.restoreAllMocks();
+  api.view.mockReset().mockResolvedValue(view);
+  api.switchAll.mockReset().mockResolvedValue({ ...view, on: false });
+  api.switchSetup.mockReset().mockResolvedValue(view);
+  api.sellNow.mockReset().mockResolvedValue(view);
+  api.startMoney.mockReset().mockResolvedValue(view);
+});
 
-    stopMock.mockResolvedValue({
-      ...runningSnapshot,
-      status: "STOPPED",
-      stopped_at:
-        "2025-05-20T10:00:00+05:30",
-    });
+describe("Paper Trading screen", () => {
+  it("shows each setup, marks old prices and changes nothing by being opened", async () => {
+    open();
+    await screen.findByRole("group", { name: "RELIANCE 15m" });
+    expect(screen.getByText(/Simulated · Before fees · No real order/)).toBeVisible();
+    expect(card().getByText(/No stop-loss/)).toBeVisible();
+    expect(card().getByText(/Old price/)).toBeVisible();
+    expect(screen.getByText(/Total value · uses an old price/)).toBeVisible();
+    expect(screen.getByText(/RELIANCE 15m turned on/)).toBeInTheDocument();
+    for (const change of [api.switchAll, api.switchSetup, api.sellNow, api.startMoney])
+      expect(change).not.toHaveBeenCalled();
+    fireEvent.click(card().getByRole("button", { name: "Show chart" }));
+    expect(screen.getByText("Chart of RELIANCE")).toBeVisible();
   });
 
-  it("retains the start snapshot when the immediate status refresh fails", async () => {
-    render(
-      <MemoryRouter
-        initialEntries={[
-          "/paper",
-        ]}
-      >
-        <PaperTradingPage />
-      </MemoryRouter>,
+  it("switches everything or one setup", async () => {
+    open();
+    const all = await screen.findByRole("switch", { name: "Paper Trading" });
+    fireEvent.click(all);
+    await waitFor(() => expect(api.switchAll).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(all).toBeEnabled());
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Paper Trading for RELIANCE 15m" }),
     );
+    await waitFor(() => expect(api.switchSetup).toHaveBeenCalledWith("one", false));
+  });
 
-    await screen.findByText(
-      "Paper Trading Runtime",
+  it("asks before Sell now", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    open();
+    await screen.findByRole("group", { name: "RELIANCE 15m" });
+    fireEvent.click(card().getByRole("button", { name: "Sell now" }));
+    expect(api.sellNow).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    fireEvent.click(card().getByRole("button", { name: "Sell now" }));
+    await waitFor(() => expect(api.sellNow).toHaveBeenCalledTimes(1));
+  });
+
+  it("asks for the starting money once, with a confirmation", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    api.view.mockResolvedValue({ ...view, account: { opened: false, problem: "" } });
+    open();
+    fireEvent.change(await screen.findByLabelText("Starting virtual money (₹)"), {
+      target: { value: "100000" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set starting money" }));
+    await waitFor(() => expect(api.startMoney).toHaveBeenCalledWith(100000));
+  });
+
+  it("says why a change was refused and links to Diagnostics", async () => {
+    api.switchSetup.mockRejectedValue(
+      new ApiRequestError(409, "activity_conflict", "Choose a current named setup."),
     );
+    open();
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Paper Trading for RELIANCE 15m" }),
+    );
+    expect(await screen.findByText(/Choose a current named setup/)).toBeVisible();
+    expect(screen.getAllByRole("link", { name: "Open Diagnostics" })[0]).toBeVisible();
+  });
 
-    const startButton =
-      screen.getByRole(
-        "button",
-        {
-          name:
-            "Start Paper Trading",
-        },
-      );
-
-    await waitFor(() => {
-      expect(
-        startButton,
-      ).toBeEnabled();
-    });
-
-    fireEvent.click(startButton);
-
-    expect(
-      await screen.findByText(
-        "session-1",
-      ),
-    ).toBeInTheDocument();
-
-    expect(
-      screen.getByText(
-        "status unavailable",
-      ),
-    ).toBeInTheDocument();
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole(
-          "button",
-          {
-            name:
-              "Stop Session",
-          },
-        ),
-      ).toBeEnabled();
-    });
-
-    expect(
-      startMock,
-    ).toHaveBeenCalledWith({
-      symbol: "RELIANCE",
-      strategy_id:
-        "sma_crossover",
-    });
+  it.each([true, false])("allows no change while locked (%s) or unreachable", async (locked) => {
+    if (!locked) api.view.mockRejectedValue(new Error("Unable to reach Kanasu."));
+    open(locked);
+    if (locked) {
+      expect(await screen.findByRole("switch", { name: "Paper Trading" })).toBeDisabled();
+      expect(card().getByRole("button", { name: "Sell now" })).toBeDisabled();
+    } else {
+      expect(await screen.findByRole("alert")).toHaveTextContent("Unable to reach Kanasu.");
+      expect(screen.queryByRole("switch")).toBeNull();
+    }
   });
 });

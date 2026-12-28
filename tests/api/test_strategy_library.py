@@ -238,15 +238,14 @@ def test_chart_conditions_use_only_matching_history(clients, monkeypatch):
     assert a.post(path, json=data).status_code == 409
 
 
-def test_no_unqualified_paper_start(clients):
+def test_paper_has_no_web_start(clients):
     a, _ = clients
-    for strategy in ("sma_crossover", "sha256:" + "1" * 64):
-        response = a.post(
-            "/api/paper-trading/start",
-            headers={"X-Request-ID": identity()},
-            json={"symbol": "RELIANCE", "strategy_id": strategy},
-        )
-        assert response.status_code == 409
+    response = a.post(
+        "/api/paper-trading/start",
+        headers={"X-Request-ID": identity()},
+        json={"symbol": "RELIANCE", "strategy_id": "sha256:" + "1" * 64},
+    )
+    assert response.status_code == 404
 
 
 def test_pending_paper_reservation_and_retained_reference(service, monkeypatch):

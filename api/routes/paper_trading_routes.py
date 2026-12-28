@@ -61,66 +61,10 @@ async def get_paper_trading_config(http: Request = None) -> PaperTradingConfigRe
     return PaperTradingConfigResponse.model_validate(payload)
 
 
-@router.post(
-    "/start",
-    response_model=PaperTradingStartResponse,
-    responses={
-        409: {"model": ApiErrorResponse},
-        422: {"model": ApiErrorResponse},
-        500: {"model": ApiErrorResponse},
-    },
-)
 async def start_paper_trading(
     request: PaperTradingStartRequest,
-    http: Request = None,
 ):
-    if http:
-        if context.get():
-            context.set(
-                context.get()
-                | {"strategy": request.strategy_id, "instrument": request.symbol}
-            )
-        from api.strategy_research import start_paper
-
-        try:
-            key = http.headers.get("X-Request-ID")
-            if not key or not request.strategy_id.startswith("sha256:"):
-                raise Conflict("Select a qualified saved strategy before starting.")
-            history = await run_in_threadpool(
-                start_paper,
-                workers(http),
-                request.strategy_id,
-                key,
-                request.symbol,
-                request.instrument_id,
-            )
-            status = await run_in_threadpool(paper_trading_application.status)
-            if not status.snapshot or not any(
-                s.session_id == status.snapshot.session_id for s in history.sessions
-            ):
-                raise Conflict(
-                    "Check the registered Paper session history before retrying."
-                )
-            return PaperTradingStartResponse.model_validate(
-                status.snapshot.model_dump()
-            )
-        except Conflict as exc:
-            return _error_response(
-                status_code=409, code="paper_unavailable", message=str(exc)
-            )
-        except RuntimeError:
-            logger.exception("Paper trading API start failed")
-            return _error_response(
-                status_code=500,
-                code="paper_start_failed",
-                message="Paper trading start failed. Check qualification, account recovery and current status.",
-            )
-        except (LookupError, ValueError, OSError):
-            return _error_response(
-                status_code=409,
-                code="paper_unavailable",
-                message="Check qualification, market readiness, funds and account recovery before starting.",
-            )
+    """The in-process session starter. It has no web route since M11's switches."""
     if context.get():
         context.set(context.get() | dict(strategy=request.strategy_id, instrument=request.symbol))
     try:

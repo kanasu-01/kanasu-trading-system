@@ -1,789 +1,472 @@
-import { PaperChart } from "@/components/ChartViews";
-import { Evidence } from "@/components/MarketEvidence";
-import { useContext } from "react";
-import { SessionContext } from "@/auth/session";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
-import { Link, useSearchParams } from "react-router-dom";
-import { logs, System } from "@/diagnostics/system";
 import { ApiRequestError } from "@/api/apiClient";
-import {
-  getPaperTradingConfig,
-  getPaperTradingStatus,
-  startPaperTrading,
-  stopPaperTrading,
-} from "@/api/paperTradingApi";
+import { paperApi, type PaperSetup, type PaperView } from "@/api/paperViewApi";
 import { AppLayout } from "@/app/AppLayout";
+import { CandleChart } from "@/components/ChartViews";
 import { DashboardSection } from "@/components/dashboard/DashboardSection";
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { logs, System } from "@/diagnostics/system";
+import { gain, marketTime, money } from "@/lib/display";
 
-import type {
-  PaperTradingConfigResponse,
-  PaperTradingSnapshot,
-  PaperTradingStatusResponse,
-} from "@/types/paperTrading";
-
-import { money, rate, marketTime, gain } from "@/lib/display";
-import { InstrumentSelect } from "@/components/InstrumentSelect";
-import { formatFillPrice } from "@/chart/utils/price";
 const POLL_INTERVAL_MS = 2000;
 
-function errorMessage(error: unknown, fallback: string): string {
-  if (error instanceof ApiRequestError) {
-    return error.message;
-  }
-
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return fallback;
+function message(error: unknown) {
+  return error instanceof ApiRequestError || error instanceof Error
+    ? error.message
+    : "Paper Trading is unavailable.";
 }
 
-function statusFromSnapshot(
-  snapshot: PaperTradingSnapshot,
-): PaperTradingStatusResponse {
-  return {
-    active: snapshot.status === "CREATED" || snapshot.status === "RUNNING",
-    snapshot,
-  };
-}
-
-function SnapshotField({
+function Switch({
   label,
-  value,
+  checked,
+  disabled,
+  change,
 }: {
   label: string;
-  value: string | number;
+  checked: boolean;
+  disabled: boolean;
+  change: (on: boolean) => void;
 }) {
   return (
-    <div>
-      <div className="text-sm text-slate-400">{label}</div>
-
-      <div className="mt-1 break-words font-medium">{value}</div>
-    </div>
+    <label className="flex items-center gap-2">
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled}
+        aria-label={label}
+        onChange={(event) => change(event.target.checked)}
+      />
+      <span>{checked ? "On" : "Off"}</span>
+    </label>
   );
 }
 
-function AccountMetrics({ snapshot }: { snapshot: PaperTradingSnapshot }) {
-  const metrics = [
-    {
-      label: "Initial Capital",
-      value: money(snapshot.initial_capital),
-    },
-    {
-      label: "Cash",
-      value: money(snapshot.cash),
-    },
-    {
-      label: "Position Size",
-      value: snapshot.position_size?.toLocaleString("en-IN") ?? "N/A",
-    },
-    {
-      label: "Position Value",
-      value: money(snapshot.position_value),
-    },
-    {
-      label: "Equity",
-      value: money(snapshot.equity),
-    },
-    {
-      label: "Net realized PnL",
-      value: gain(snapshot.realized_pnl),
-    },
-    {
-      label: "Net unrealized PnL",
-      value: gain(snapshot.unrealized_pnl),
-    },
-    {
-      label: "Total net PnL",
-      value: gain(snapshot.total_pnl),
-    },
-    {
-      label: "Peak Equity",
-      value: money(snapshot.peak_equity),
-    },
-    {
-      label: "Drawdown from peak",
-      value: snapshot.drawdown == null ? "N/A" : rate(snapshot.drawdown * 100),
-    },
-    {
-      label: "Completed Trades",
-      value: snapshot.completed_trade_count,
-    },
-  ];
-
+function StartMoney({
+  disabled,
+  set,
+}: {
+  disabled: boolean;
+  set: (amount: number) => void;
+}) {
+  const [text, type] = useState("");
+  const amount = Number(text);
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-      {metrics.map((metric) => (
-        <MetricCard
-          key={metric.label}
-          label={metric.label}
-          value={metric.value}
+    <form
+      className="mb-6 flex flex-wrap items-end gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (
+          amount > 0 &&
+          window.confirm(
+            `Set the starting virtual money to ${money(amount)}? It can be set only once.`,
+          )
+        )
+          set(amount);
+      }}
+    >
+      <label className="flex flex-col gap-1">
+        Starting virtual money (₹)
+        <input
+          type="number"
+          min="1"
+          step="any"
+          inputMode="decimal"
+          value={text}
+          onChange={(event) => type(event.target.value)}
         />
-      ))}
-    </div>
+      </label>
+      <Button type="submit" disabled={disabled || !(amount > 0)}>
+        Set starting money
+      </Button>
+    </form>
   );
 }
 
-import { PaperOrders } from "@/components/Orders";
+function Account({ view }: { view: PaperView }) {
+  const account = view.account;
+  if (!account.opened) return null;
+  const old = account.old ? " · uses an old price" : "";
+  return (
+    <DashboardSection title="Account · Simulated · Before fees">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <MetricCard label="Cash" value={money(account.cash)} />
+        <MetricCard label="Unsettled money" value={money(account.unsettled)} />
+        <MetricCard label="Money set aside" value={money(account.reserved)} />
+        <MetricCard label="Available money" value={money(account.available)} />
+        <MetricCard label={"Total value" + old} value={money(account.total)} />
+        <MetricCard label={"Today's profit" + old} value={gain(account.today)} />
+      </div>
+    </DashboardSection>
+  );
+}
+
+function Setup({
+  setup,
+  disabled,
+  chosen,
+  choose,
+  change,
+  sell,
+}: {
+  setup: PaperSetup;
+  disabled: boolean;
+  chosen: boolean;
+  choose: () => void;
+  change: (on: boolean) => void;
+  sell: () => void;
+}) {
+  const held = setup.position;
+  return (
+    <Card role="group" aria-label={setup.name}>
+      <CardContent className="space-y-2 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong>{setup.name}</strong>
+          <Switch
+            label={`Paper Trading for ${setup.name}`}
+            checked={setup.on}
+            disabled={disabled}
+            change={change}
+          />
+        </div>
+        <p className="text-sm">
+          {setup.symbol} · {setup.candle} candles ·{" "}
+          {setup.intraday ? "Intraday" : "Overnight"}
+          {setup.strategy_name && ` · ${setup.strategy_name}`}
+          {!setup.stoploss && (
+            <strong className="text-amber-300"> · No stop-loss</strong>
+          )}
+        </p>
+        <p>
+          <strong>{setup.status}</strong>
+          {setup.reason && ` · ${setup.reason}`}
+        </p>
+        <p className="text-sm">
+          Last price {money(setup.price)}
+          {setup.price_at && ` at ${marketTime(setup.price_at)}`}
+          {setup.price_old && " · Old price"}
+        </p>
+        {held && (
+          <p className="text-sm">
+            Holding {held.quantity} bought at {money(held.entry_price)} · Stop{" "}
+            {held.stop === null ? "none" : money(held.stop)} · Target{" "}
+            {held.target === null ? "none" : money(held.target)}
+          </p>
+        )}
+        <p className="text-sm">
+          Own profit {gain(setup.profit)}
+          {held && setup.price_old && " · uses an old price"}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" aria-pressed={chosen} onClick={choose}>
+            {chosen ? "Hide chart" : "Show chart"}
+          </Button>
+          {held && (
+            <Button
+              variant="destructive"
+              disabled={disabled || setup.selling}
+              onClick={sell}
+            >
+              {setup.selling ? "Selling…" : "Sell now"}
+            </Button>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Table({
+  title,
+  heads,
+  rows,
+  empty,
+}: {
+  title: string;
+  heads: string[];
+  rows: { key: string; cells: (string | number)[] }[];
+  empty: string;
+}) {
+  return (
+    <DashboardSection title={title}>
+      {rows.length ? (
+        <div className="records max-h-96 overflow-auto" tabIndex={0}>
+          <table aria-label={title}>
+            <thead>
+              <tr>
+                {heads.map((head) => (
+                  <th key={head} scope="col">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.key}>
+                  {row.cells.map((cell, index) => (
+                    <td key={heads[index]}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p>{empty}</p>
+      )}
+    </DashboardSection>
+  );
+}
+
+function History({ view }: { view: PaperView }) {
+  return (
+    <>
+      <Table
+        title="Orders"
+        empty="No Paper orders yet."
+        heads={["Time", "Setup", "Order", "Quantity", "Price", "Status", "Reason"]}
+        rows={view.orders.map((order) => ({
+          key: order.order,
+          cells: [
+            marketTime(order.at),
+            `${order.setup_name} (${order.symbol})`,
+            `${order.side} · ${order.purpose} · ${order.kind}`,
+            order.quantity || "—",
+            money(order.price ?? order.limit ?? order.trigger),
+            order.status,
+            order.reason,
+          ],
+        }))}
+      />
+      <Table
+        title="Trades · Simulated · Before fees"
+        empty="No Paper trades yet."
+        heads={[
+          "Setup",
+          "Quantity",
+          "Bought",
+          "Buy price",
+          "Sold",
+          "Sell price",
+          "Profit",
+        ]}
+        rows={view.trades.map((trade) => ({
+          key: trade.id,
+          cells: [
+            `${trade.setup_name} (${trade.symbol})`,
+            trade.quantity,
+            marketTime(trade.bought_at),
+            money(trade.buy_price),
+            trade.sold_at ? marketTime(trade.sold_at) : "Open",
+            money(trade.sell_price),
+            trade.profit === null ? "Open" : gain(trade.profit),
+          ],
+        }))}
+      />
+      <DashboardSection title="Daily list">
+        {view.days.length === 0 && <p>Nothing recorded yet.</p>}
+        {view.days.map((day, index) => (
+          <details key={day.day} open={index === 0}>
+            <summary>{day.day}</summary>
+            <ul className="space-y-1 text-sm">
+              {day.items.map((item, position) => (
+                <li key={item.at + position}>
+                  {marketTime(item.at)} · {item.text}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))}
+      </DashboardSection>
+    </>
+  );
+}
+
 export function PaperTradingPage({ locked = false }: { locked?: boolean }) {
   const { stale } = useContext(System);
-  const auth = useContext(SessionContext);
-  const [revision, retry] = useState(0);
-  const [saved] = useState(() => auth?.forms.paper?.values ?? {});
-  const [uncertain, setUncertain] = useState(false);
-
-  const [config, setConfig] = useState<PaperTradingConfigResponse | null>(null);
-
-  const [statusResponse, setStatusResponse] =
-    useState<PaperTradingStatusResponse | null>(null);
-
-  const [loading, setLoading] = useState(true);
-
-  const [configError, setConfigError] = useState<string | null>(null);
-
-  const [actionError, setActionError] = useState<string | null>(null);
-
-  const [refreshError, setRefreshError] = useState<string | null>(null);
-
-  const [params] = useSearchParams();
-  const [candidate] = useState(() => params.get("candidate"));
-  const [selectedStrategy, setSelectedStrategy] = useState("");
-
-  const [selectedInstrument, pin] = useState(saved.selectedInstrument ?? "");
-  const [selectedSymbol, setSelectedSymbol] = useState("");
-
-  const [isStarting, setIsStarting] = useState(false);
-
-  const [isStopping, setIsStopping] = useState(false);
-
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
-  const isActive = statusResponse?.active === true;
-
-  const snapshot = statusResponse?.snapshot ?? null;
-
-  function edit(name: string, value: string, apply: (v: string) => void) {
-    auth?.edit("paper", {
-      selectedSymbol,
-      selectedInstrument,
-      selectedStrategy,
-      [name]: value,
-    });
-    apply(value);
-  }
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadApplicationState() {
-      try {
-        const configResult = await getPaperTradingConfig();
-
-        if (cancelled) {
-          return;
-        }
-
-        setConfig(configResult);
-
-        const requested = candidate ?? saved.selectedStrategy;
-        if (
-          requested &&
-          !configResult.strategies.some((item) => item.id === requested)
-        ) {
-          setSelectedStrategy("");
-          setActionError(
-            "This configuration is unavailable. Check current qualification and select again.",
-          );
-        } else
-          setSelectedStrategy(
-            requested || configResult.strategies[0]?.id || "",
-          );
-
-        setSelectedSymbol(
-          configResult.symbols.some(
-            (item) => item.symbol === saved.selectedSymbol,
-          )
-            ? saved.selectedSymbol
-            : saved.selectedSymbol === undefined
-              ? (configResult.symbols[0]?.symbol ?? "")
-              : "",
-        );
-      } catch (error) {
-        if (!cancelled) {
-          setConfigError(
-            errorMessage(error, "Failed to load paper trading configuration"),
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadApplicationState();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [saved, revision, candidate]);
+  const [view, show] = useState<PaperView | null>(null);
+  const [refreshError, lost] = useState("");
+  const [actionError, refuse] = useState("");
+  const [busy, work] = useState(false);
+  const [chart, choose] = useState("");
+  // A slower, earlier read must never replace the result of a later switch.
+  const turn = useRef(0);
 
   useEffect(() => {
     let live = true;
-    getPaperTradingStatus().then(
-      (status) => {
-        if (live) setStatusResponse(status);
-      },
-      (error) => {
-        if (live)
-          setRefreshError(
-            errorMessage(error, "Failed to load paper trading status"),
-          );
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  useEffect(() => {
-    if (!isActive || isStopping || isRefreshing || isStarting) {
-      return;
-    }
-
-    let cancelled = false;
-    let timeoutId: number | null = null;
-
-    const scheduleNext = () => {
-      if (!cancelled) {
-        timeoutId = window.setTimeout(pollStatus, POLL_INTERVAL_MS);
-      }
-    };
-
-    async function pollStatus() {
+    let timer = 0;
+    async function poll() {
+      const asked = turn.current;
       try {
-        const status = await getPaperTradingStatus();
-
-        if (cancelled) {
-          return;
-        }
-
-        setStatusResponse(status);
-        setUncertain(false);
-        setRefreshError(null);
-
-        if (status.active) {
-          scheduleNext();
+        const latest = await paperApi.view();
+        if (live && asked === turn.current) {
+          show(latest);
+          lost("");
         }
       } catch (error) {
-        if (cancelled) {
-          return;
-        }
-
-        setRefreshError(
-          errorMessage(error, "Failed to refresh paper trading status"),
-        );
-
-        scheduleNext();
+        if (live) lost(message(error));
       }
+      if (live) timer = window.setTimeout(poll, POLL_INTERVAL_MS);
     }
-
-    scheduleNext();
-
+    void poll();
     return () => {
-      cancelled = true;
-
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-      }
+      live = false;
+      window.clearTimeout(timer);
     };
-  }, [isActive, isStopping, isRefreshing, isStarting]);
+  }, []);
 
-  async function handleRefreshStatus() {
-    setIsRefreshing(true);
-    setRefreshError(null);
-
+  async function act(request: () => Promise<PaperView>) {
+    turn.current += 1;
+    work(true);
+    refuse("");
     try {
-      const status = await getPaperTradingStatus();
-
-      setStatusResponse(status);
-      setUncertain(false);
+      const latest = await request();
+      turn.current += 1;
+      show(latest);
+      lost("");
     } catch (error) {
-      setRefreshError(
-        errorMessage(error, "Failed to refresh paper trading status"),
-      );
+      refuse(message(error));
     } finally {
-      setIsRefreshing(false);
+      work(false);
     }
   }
 
-  async function handleStartPaperTrading() {
-    setActionError(null);
-    setRefreshError(null);
-
-    if (!selectedSymbol || !selectedStrategy) {
-      setActionError("Select a symbol and strategy");
-      return;
-    }
-
-    setIsStarting(true);
-
-    let startSnapshot: PaperTradingSnapshot;
-
-    try {
-      startSnapshot = await startPaperTrading({
-        symbol: selectedSymbol,
-        ...(selectedInstrument ? { instrument_id: selectedInstrument } : {}),
-        strategy_id: selectedStrategy,
-      });
-    } catch (error) {
-      if (error instanceof ApiRequestError) setUncertain(true);
-      setActionError(errorMessage(error, "Paper trading start failed"));
-
-      setIsStarting(false);
-      return;
-    }
-
-    try {
-      const status = await getPaperTradingStatus();
-
-      setStatusResponse(status);
-      setUncertain(false);
-    } catch (error) {
-      setStatusResponse(statusFromSnapshot(startSnapshot));
-
-      setRefreshError(
-        errorMessage(
-          error,
-          "Paper trading started, but current status could not be loaded",
-        ),
-      );
-    } finally {
-      setIsStarting(false);
-    }
-  }
-
-  async function handleStopPaperTrading() {
-    setActionError(null);
-    setRefreshError(null);
-    setIsStopping(true);
-
-    let stopSnapshot: PaperTradingSnapshot;
-
-    try {
-      stopSnapshot = await stopPaperTrading();
-    } catch (error) {
-      if (error instanceof ApiRequestError) setUncertain(true);
-      setActionError(errorMessage(error, "Paper trading stop failed"));
-
-      setIsStopping(false);
-      return;
-    }
-
-    try {
-      const status = await getPaperTradingStatus();
-
-      setStatusResponse(status);
-      setUncertain(false);
-    } catch (error) {
-      setStatusResponse(statusFromSnapshot(stopSnapshot));
-
-      setRefreshError(
-        errorMessage(
-          error,
-          "Paper trading stopped, but terminal status could not be loaded",
-        ),
-      );
-    } finally {
-      setIsStopping(false);
-    }
-  }
-
-  const controlsBusy =
-    (!statusResponse && !refreshError) ||
-    isStarting ||
-    isStopping ||
-    isRefreshing;
-
-  const canStart =
-    !locked &&
-    config?.symbols.filter((item) => item.symbol === selectedSymbol).length ===
-      1 &&
-    !!config &&
-    !loading &&
-    !uncertain &&
-    !refreshError &&
-    !stale &&
-    statusResponse !== null &&
-    !statusResponse.active &&
-    Boolean(selectedSymbol && selectedStrategy) &&
-    !controlsBusy;
-
-  const canStop =
-    !uncertain && statusResponse?.active === true && !controlsBusy;
+  const disabled = locked || busy || stale || !!refreshError || !view;
+  const chosen = view?.setups.find((setup) => setup.id === chart);
 
   return (
     <AppLayout>
       <main className="workspace-page">
-        <div className="mb-8">
-          <h1 className="mb-2 text-3xl font-bold">Paper Trading Runtime</h1>
-          {auth && (
-            <Link
-              className="diagnostic-link"
-              to={
-                logs +
-                "?environment=Paper+Trading" +
-                (snapshot
-                  ? "&activity=" + encodeURIComponent(snapshot.session_id)
-                  : "")
-              }
-            >
-              Paper Trading diagnostics
-            </Link>
-          )}
-          {statusResponse && (refreshError || uncertain || stale) && (
-            <p role="alert">
-              Last known session information may be outdated. Refresh status
-              before continuing.
-            </p>
-          )}
-
-          <div className="text-slate-400">
-            Simulation on incoming market data · No real orders · Strategy and
-            symbol required
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="mb-1 text-3xl font-bold">Paper Trading</h1>
+            <p>Simulated · Before fees · No real order is placed.</p>
           </div>
+          {view && (
+            <div className="flex items-center gap-2">
+              <strong>Paper Trading</strong>
+              <Switch
+                label="Paper Trading"
+                checked={view.on}
+                disabled={disabled}
+                change={(on) => void act(() => paperApi.switchAll(on))}
+              />
+            </div>
+          )}
         </div>
 
-        {auth && <PaperOrders />}
-        <DashboardSection title="Configuration">
-          <Card>
-            <CardContent className="p-6">
-              {locked ? null : loading ? (
-                <p role="status">Loading paper trading application state...</p>
-              ) : !config ? (
-                <>
-                  <p role="alert">
-                    {configError ?? "Paper trading configuration unavailable"}
-                  </p>
-                  <button
-                    onClick={() => {
-                      setConfigError(null);
-                      setLoading(true);
-                      retry((n) => n + 1);
-                    }}
-                  >
-                    Retry configuration
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div>
-                      <div className="mb-2 text-sm text-slate-400">
-                        Strategy
-                      </div>
+        {!view && !refreshError && <p role="status">Loading Paper Trading…</p>}
+        {refreshError && (
+          <p role="alert" className="mb-4 text-red-400">
+            {refreshError} {view && "What is shown may be old."}{" "}
+            <Link to={logs}>Open Diagnostics</Link>
+          </p>
+        )}
+        {actionError && (
+          <p role="alert" className="mb-4 text-red-400">
+            {actionError} <Link to={logs}>Open Diagnostics</Link>
+          </p>
+        )}
 
-                      <Select
-                        value={selectedStrategy}
-                        onValueChange={(value) =>
-                          edit("selectedStrategy", value, setSelectedStrategy)
-                        }
-                        disabled={isActive || controlsBusy}
-                      >
-                        <SelectTrigger aria-label="Strategy" className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-
-                        <SelectContent>
-                          {config.strategies.map((strategy) => (
-                            <SelectItem key={strategy.id} value={strategy.id}>
-                              {strategy.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <p>
-                        {
-                          config.strategies.find(
-                            (s) => s.id === selectedStrategy,
-                          )?.assumptions
-                        }
-                      </p>
-                    </div>
-
-                    <div>
-                      <div className="mb-2 text-sm text-slate-400">Symbol</div>
-
-                      <InstrumentSelect
-                        identity={selectedInstrument}
-                        pin={(id) => edit("selectedInstrument", id, pin)}
-                        symbols={config.symbols}
-                        value={selectedSymbol}
-                        disabled={isActive || controlsBusy}
-                        choose={(value) =>
-                          edit("selectedSymbol", value, setSelectedSymbol)
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    disabled={controlsBusy || isActive}
-                    onClick={() => {
-                      if (
-                        !window.confirm(
-                          "Restore the default symbol and strategy? Your saved configuration is unchanged until you save.",
-                        )
-                      )
-                        return;
-                      const defaults = {
-                        selectedStrategy: config.strategies[0]?.id ?? "",
-                        selectedSymbol: config.symbols[0]?.symbol ?? "",
-                      };
-                      setSelectedStrategy(defaults.selectedStrategy);
-                      setSelectedSymbol(defaults.selectedSymbol);
-                      pin("");
-                      auth?.edit("paper", defaults);
-                    }}
-                  >
-                    Reset defaults
-                  </button>
-                </>
-              )}
-              {actionError ? (
-                <div
-                  className="mt-5 rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-300"
-                  role="alert"
-                >
-                  {actionError}
-                </div>
-              ) : null}
-
-              {refreshError ? (
-                <div
-                  className="mt-5 rounded-lg border border-amber-900/70 bg-amber-950/30 p-3 text-sm text-amber-300"
-                  role="status"
-                >
-                  {refreshError}
-                </div>
-              ) : null}
-
-              {uncertain && (
-                <p role="alert">Refresh Status before another submission.</p>
-              )}
-              <div className="mt-6 flex flex-wrap gap-3">
-                {config?.strategies.length === 0 && (
-                  <p>
-                    No verified eligible configuration.{" "}
-                    <Link to="/strategies">Check strategy assessments</Link>. A
-                    current qualified Backtest and WFA PASS are required.
-                  </p>
-                )}
-                <Button onClick={handleStartPaperTrading} disabled={!canStart}>
-                  {isStarting ? "Starting..." : "Start Paper Trading"}
-                </Button>
-
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "Stop this simulated session? Check positions before continuing.",
-                      )
-                    )
-                      void handleStopPaperTrading();
-                  }}
-                  disabled={!canStop}
-                >
-                  {isStopping ? "Stopping..." : "Stop Session"}
-                </Button>
-
-                <Button
-                  variant="outline"
-                  onClick={handleRefreshStatus}
-                  disabled={controlsBusy}
-                >
-                  {isRefreshing ? "Refreshing..." : "Refresh Status"}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </DashboardSection>
-
-        <DashboardSection title="Session Status">
-          <Card>
-            <CardContent className="p-6">
-              {!statusResponse && !refreshError ? (
-                <p role="status">Checking current session…</p>
-              ) : statusResponse === null ? (
-                <div className="text-sm text-slate-400">
-                  Authoritative session status is currently unavailable. Refresh
-                  status before issuing another lifecycle command.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                  <SnapshotField
-                    label="Lifecycle"
-                    value={snapshot?.status ?? "NO SESSION"}
-                  />
-
-                  <SnapshotField
-                    label="Active"
-                    value={statusResponse.active ? "YES" : "NO"}
-                  />
-
-                  <SnapshotField
-                    label="Session ID"
-                    value={snapshot?.session_id ?? "-"}
-                  />
-
-                  <SnapshotField
-                    label="Strategy"
-                    value={snapshot?.strategy_name ?? "-"}
-                  />
-
-                  <SnapshotField
-                    label="Symbol"
-                    value={snapshot?.symbol ?? "-"}
-                  />
-
-                  {snapshot?.session_id && (
-                    <Evidence id={"paper:" + snapshot.session_id} />
-                  )}
-                  <SnapshotField
-                    label="Started At"
-                    value={marketTime(snapshot?.started_at)}
-                  />
-
-                  <SnapshotField
-                    label="Stopped At"
-                    value={marketTime(snapshot?.stopped_at)}
-                  />
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </DashboardSection>
-
-        {snapshot ? (
+        {view && (
           <>
-            {snapshot.status === "RUNNING" && (
-              <PaperChart key={snapshot.session_id} paper={snapshot} />
+            {view.connection && (
+              <p role="status" className="mb-4 text-amber-300">
+                {view.connection} <Link to={logs}>Open Diagnostics</Link>
+              </p>
             )}
-            <DashboardSection title="Account State">
-              <AccountMetrics snapshot={snapshot} />
-            </DashboardSection>
+            {view.account.problem && (
+              <p role="alert" className="mb-4 text-red-400">
+                {view.account.problem} <Link to={logs}>Open Diagnostics</Link>
+              </p>
+            )}
+            {!view.account.opened && !view.account.problem && (
+              <StartMoney
+                disabled={disabled}
+                set={(amount) => void act(() => paperApi.startMoney(amount))}
+              />
+            )}
+            <Account view={view} />
 
-            <DashboardSection title="Active Position">
-              <Card>
-                <CardContent className="p-6">
-                  {snapshot.active_position ? (
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                      <SnapshotField
-                        label="Symbol"
-                        value={snapshot.active_position.symbol}
-                      />
-
-                      <SnapshotField
-                        label="Direction"
-                        value={snapshot.active_position.direction}
-                      />
-
-                      <SnapshotField
-                        label="Quantity"
-                        value={snapshot.active_position.quantity}
-                      />
-
-                      <SnapshotField
-                        label="Entry Time"
-                        value={marketTime(snapshot.active_position.entry_time)}
-                      />
-
-                      <SnapshotField
-                        label="Entry Price (INR)"
-                        value={formatFillPrice(
-                          snapshot.active_position.entry_price,
-                        )}
-                      />
-
-                      <SnapshotField
-                        label="Stop Price (INR)"
-                        value={formatFillPrice(
-                          snapshot.active_position.stop_price,
-                        )}
-                      />
-                    </div>
-                  ) : (
-                    <div className="text-sm text-slate-400">
-                      No active position.
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </DashboardSection>
-
-            <DashboardSection title="Latest Execution">
-              <Card>
-                <CardContent className="p-6">
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                    <SnapshotField
-                      label="Event"
-                      value={snapshot.last_execution_event ?? "-"}
-                    />
-
-                    <SnapshotField
-                      label="Price (INR)"
-                      value={
-                        snapshot.last_execution_price == null
-                          ? "N/A"
-                          : formatFillPrice(snapshot.last_execution_price)
+            <DashboardSection title="Named setups">
+              {view.setups.length === 0 ? (
+                <p>
+                  Save a named setup on a strategy first. Every named setup that
+                  Backtest can run appears here.{" "}
+                  <Link to="/backtest">Open Backtesting</Link>
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {view.setups.map((setup) => (
+                    <Setup
+                      key={setup.id}
+                      setup={setup}
+                      disabled={disabled}
+                      chosen={setup.id === chart}
+                      choose={() =>
+                        choose(setup.id === chart ? "" : setup.id)
                       }
+                      change={(on) =>
+                        void act(() => paperApi.switchSetup(setup.id, on))
+                      }
+                      sell={() => {
+                        if (
+                          window.confirm(
+                            `Sell ${setup.name} now? It is turned off and sold at the next live price.`,
+                          )
+                        )
+                          void act(() => paperApi.sellNow(setup.id));
+                      }}
                     />
-
-                    <SnapshotField
-                      label="Quantity"
-                      value={snapshot.last_execution_quantity ?? "-"}
-                    />
-                  </div>
-                </CardContent>
-              </Card>
+                  ))}
+                </div>
+              )}
             </DashboardSection>
 
-            {snapshot.status === "FAILED" ||
-            snapshot.failure_type ||
-            snapshot.failure_message ? (
-              <DashboardSection title="Runtime Failure">
-                <Card>
-                  <CardContent className="p-6">
-                    <div
-                      className="rounded-lg border border-red-900/70 bg-red-950/30 p-4 text-red-300"
-                      role="alert"
-                    >
-                      <div className="font-semibold">
-                        {snapshot.failure_type ?? "Paper runtime failure"}
-                      </div>
-
-                      <div className="mt-2 text-sm">
-                        {snapshot.failure_message ??
-                          "No failure message was provided."}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+            {chosen && (
+              <DashboardSection title={`Price chart · ${chosen.name}`}>
+                <CandleChart
+                  key={chosen.id}
+                  mode="Paper"
+                  listing={chosen.instrument}
+                  symbol={chosen.symbol}
+                  paper={{
+                    strategy_name: chosen.name,
+                    unrealized_pnl: chosen.position
+                      ? ((chosen.price ?? chosen.position.entry_price) -
+                          chosen.position.entry_price) *
+                        chosen.position.quantity
+                      : null,
+                    active_position: chosen.position
+                      ? {
+                          symbol: chosen.symbol,
+                          direction: "LONG",
+                          entry_time: chosen.position.entry_time ?? "",
+                          entry_price: chosen.position.entry_price,
+                          quantity: chosen.position.quantity,
+                          stop_price: chosen.position.stop,
+                        }
+                      : null,
+                  }}
+                />
               </DashboardSection>
-            ) : null}
+            )}
+
+            <History view={view} />
+            <DashboardSection title="Assumptions">
+              <ul className="list-disc pl-5 text-sm">
+                {view.assumptions.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </DashboardSection>
           </>
-        ) : null}
+        )}
       </main>
     </AppLayout>
   );

@@ -61,7 +61,10 @@ type Props = {
   timezone?: string;
   timeframe?: string;
   symbol?: string;
-  paper?: PaperTradingSnapshot;
+  paper?: Pick<
+    PaperTradingSnapshot,
+    "strategy_name" | "active_position" | "unrealized_pnl"
+  >;
   listing?: string;
 };
 type Saved = { version: number; values: Partial<Preferences> };
@@ -521,26 +524,6 @@ function Workspace({
         </>
       )}
     </section>
-  );
-}
-
-export function PaperChart({ paper }: { paper: PaperTradingSnapshot }) {
-  const { data, status } = useMarket<{ market?: { execution: string } }>(
-    "/market/evidence?result=" +
-      encodeURIComponent("paper:" + paper.session_id),
-  );
-  return (
-    status ??
-    (data?.market?.execution ? (
-      <CandleChart
-        mode="Paper"
-        listing={data.market.execution}
-        paper={paper}
-        symbol={paper.symbol}
-      />
-    ) : (
-      <p>Chart unavailable without the original execution listing.</p>
-    ))
   );
 }
 

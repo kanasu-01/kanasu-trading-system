@@ -30,6 +30,102 @@ class FatalLiveMarketDataCallbackError(RuntimeError):
     """Fatal failure while processing a provider callback."""
 
 
+def _required_int(
+    message: dict,
+    key: str,
+) -> int:
+    if key not in message:
+        raise ValueError(
+            f"AngelOne live market-data message missing required field: "
+            f"{key}"
+        )
+
+    value = message[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(
+            f"AngelOne live market-data field must be an integer: {key}"
+        )
+
+    return value
+
+
+def quote_update(message: object, expected_token: str) -> LiveMarketUpdate:
+    """Validate and normalize one AngelOne NSE cash Quote message."""
+    if not isinstance(message, dict):
+        raise ValueError(
+            "AngelOne live market-data message must be a mapping"
+        )
+
+    subscription_mode = _required_int(
+        message,
+        "subscription_mode",
+    )
+    if subscription_mode != _QUOTE_MODE:
+        raise ValueError(
+            "AngelOne live market-data message must use QUOTE mode"
+        )
+
+    exchange_type = _required_int(
+        message,
+        "exchange_type",
+    )
+    if exchange_type != _NSE_CM:
+        raise ValueError(
+            "AngelOne live market-data message has invalid exchange type"
+        )
+
+    if "token" not in message:
+        raise ValueError(
+            "AngelOne live market-data message missing required field: token"
+        )
+
+    token = message["token"]
+    if token != expected_token:
+        raise ValueError(
+            "AngelOne live market-data message token does not match "
+            "the configured symbol"
+        )
+
+    sequence = _required_int(
+        message,
+        "sequence_number",
+    )
+    exchange_timestamp = _required_int(
+        message,
+        "exchange_timestamp",
+    )
+    last_traded_price = _required_int(
+        message,
+        "last_traded_price",
+    )
+    cumulative_volume = _required_int(
+        message,
+        "volume_trade_for_the_day",
+    )
+
+    if exchange_timestamp <= 0:
+        raise ValueError(
+            "AngelOne live exchange timestamp must be positive"
+        )
+
+    try:
+        timestamp = datetime.fromtimestamp(
+            exchange_timestamp / 1000.0,
+            tz=_IST,
+        )
+    except (OverflowError, OSError, ValueError) as e:
+        raise ValueError(
+            "AngelOne live exchange timestamp is invalid"
+        ) from e
+
+    return LiveMarketUpdate(
+        timestamp=timestamp,
+        price=last_traded_price / _NSE_PRICE_DIVISOR,
+        cumulative_volume=float(cumulative_volume),
+        sequence=sequence,
+    )
+
+
 class AngelOneLiveMarketDataAdapter:
     """
     One-symbol AngelOne SmartWebSocketV2 market-data adapter.
@@ -172,79 +268,7 @@ class AngelOneLiveMarketDataAdapter:
         message: object,
     ) -> LiveMarketUpdate:
         """Normalize one AngelOne Quote message."""
-        if not isinstance(message, dict):
-            raise ValueError(
-                "AngelOne live market-data message must be a mapping"
-            )
-
-        subscription_mode = self._required_int(
-            message,
-            "subscription_mode",
-        )
-        if subscription_mode != _QUOTE_MODE:
-            raise ValueError(
-                "AngelOne live market-data message must use QUOTE mode"
-            )
-
-        exchange_type = self._required_int(
-            message,
-            "exchange_type",
-        )
-        if exchange_type != _NSE_CM:
-            raise ValueError(
-                "AngelOne live market-data message has invalid exchange type"
-            )
-
-        if "token" not in message:
-            raise ValueError(
-                "AngelOne live market-data message missing required field: token"
-            )
-
-        token = message["token"]
-        if token != self.token:
-            raise ValueError(
-                "AngelOne live market-data message token does not match "
-                "the configured symbol"
-            )
-
-        sequence = self._required_int(
-            message,
-            "sequence_number",
-        )
-        exchange_timestamp = self._required_int(
-            message,
-            "exchange_timestamp",
-        )
-        last_traded_price = self._required_int(
-            message,
-            "last_traded_price",
-        )
-        cumulative_volume = self._required_int(
-            message,
-            "volume_trade_for_the_day",
-        )
-
-        if exchange_timestamp <= 0:
-            raise ValueError(
-                "AngelOne live exchange timestamp must be positive"
-            )
-
-        try:
-            timestamp = datetime.fromtimestamp(
-                exchange_timestamp / 1000.0,
-                tz=_IST,
-            )
-        except (OverflowError, OSError, ValueError) as e:
-            raise ValueError(
-                "AngelOne live exchange timestamp is invalid"
-            ) from e
-
-        return LiveMarketUpdate(
-            timestamp=timestamp,
-            price=last_traded_price / _NSE_PRICE_DIVISOR,
-            cumulative_volume=float(cumulative_volume),
-            sequence=sequence,
-        )
+        return quote_update(message, self.token)
 
     def _handle_open(
         self,
@@ -375,22 +399,3 @@ class AngelOneLiveMarketDataAdapter:
 
         if self.on_disconnect is not None:
             self.on_disconnect()
-
-    @staticmethod
-    def _required_int(
-        message: dict,
-        key: str,
-    ) -> int:
-        if key not in message:
-            raise ValueError(
-                f"AngelOne live market-data message missing required field: "
-                f"{key}"
-            )
-
-        value = message[key]
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise ValueError(
-                f"AngelOne live market-data field must be an integer: {key}"
-            )
-
-        return value
