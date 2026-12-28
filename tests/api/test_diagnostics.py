@@ -84,7 +84,7 @@ def test_request_context_and_validation(owner, monkeypatch):
         calls.append(on)
         raise RuntimeError(secret)
 
-    monkeypatch.setattr(app.state, "paper", SimpleNamespace(switch_all=fail), raising=False)
+    monkeypatch.setattr(app.state.paper, "switch_all", fail)
     response = owner.post("/api/paper-trading/switch", json={"on": True})
     assert response.status_code == 500 and secret not in response.text
     identity = response.headers["X-Diagnostic-ID"]
