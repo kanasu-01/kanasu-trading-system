@@ -331,6 +331,23 @@ class Activities:
             ).fetchall()
 
 
+# What price preparation adds to an accepted named-setup run that had none yet.
+PRICE_INPUTS = ("market", "preparation", "test_digest", "scored_request", "coverage")
+
+
+def verify_retry_inputs(db):
+    """A named-setup retry keeps its accepted inputs; it may only add missing prices."""
+    for raw, before in db.execute(
+        "SELECT a.configuration,p.configuration FROM activity_attempts a "
+        "JOIN activity_attempts p ON p.id=a.previous WHERE a.configuration!=p.configuration"
+    ):
+        current, earlier = json.loads(raw), json.loads(before)
+        if "market" not in earlier:
+            current = {k: v for k, v in current.items() if k not in PRICE_INPUTS}
+        if current != earlier:
+            raise ValueError("Activity lineage or evidence mismatch")
+
+
 def verify_activities(db):
     """Validate restored request lineage without taking claims or running work."""
     tables = {
@@ -401,12 +418,13 @@ def verify_activities(db):
             LEFT JOIN research_evidence e ON e.evidence_id=a.evidence
             WHERE (a.previous IS NOT NULL AND (p.id IS NULL OR p.rowid>=a.rowid
                 OR p.activity!=a.activity OR p.kind!=a.kind OR (p.configuration!=a.configuration
-                    AND json_extract(a.configuration,'$.walk_forward') IS NULL)))
+                    AND json_extract(a.configuration,'$.named_setup') IS NULL)))
             OR (a.kind='Backtest' AND a.state='completed' AND
                 json_extract(a.configuration,'$.walk_forward') IS NULL AND
                 (e.result_fingerprint IS NULL OR e.evidence_id!='evidence-'||replace(a.id,'-','')))
             LIMIT 1""").fetchone():
         raise ValueError("Activity lineage or evidence mismatch")
+    verify_retry_inputs(db)
     from core.walk_forward.standalone_store import verify_walk_forward
 
     verify_walk_forward(db)

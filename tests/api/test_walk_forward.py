@@ -380,8 +380,13 @@ def test_restore_checks_accept_saved_runs_and_refuse_damaged_ones(workspace):
         db.rollback()
 
 
-def test_restore_checks_accept_a_retry_made_before_prices_were_saved(workspace):
-    queued = workspace.submit().json()["id"]
+@pytest.mark.parametrize("route", ["/api/walk-forward/start", "/api/backtesting/setups/start"])
+def test_restore_checks_accept_a_retry_made_before_prices_were_saved(workspace, route):
+    body = StartSetup(strategy=workspace.strategy, setup=workspace.setups["retain"], version=1,
+                      first=workspace.later.date(), last=workspace.later.date()).model_dump(mode="json")
+    queued = workspace.client.post(
+        route, json=body, headers={"X-Request-ID": str(uuid4())}
+    ).json()["id"]
     workspace.service.store.cancel(queued)
     workspace.service.retry(queued, str(uuid4()))
     workspace.service.execute(workspace.service.store.claim())

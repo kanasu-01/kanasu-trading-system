@@ -31,23 +31,8 @@ def _digest(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-# What price preparation adds to an accepted run that had none yet.
-PRICE_INPUTS = ("market", "preparation", "test_digest", "scored_request", "coverage")
-
-
 def verify_walk_forward(db):
-    """Restored runs keep their accepted inputs and whole, unchanged results."""
-    for raw, before in db.execute(
-        "SELECT a.configuration,p.configuration FROM activity_attempts a "
-        "JOIN activity_attempts p ON p.id=a.previous "
-        "WHERE json_extract(a.configuration,'$.walk_forward')"
-    ):
-        current, earlier = json.loads(raw), json.loads(before)
-        if "market" not in earlier:
-            # Retry of a run that stopped before its prices were saved.
-            current = {k: v for k, v in current.items() if k not in PRICE_INPUTS}
-        if current != earlier:
-            raise ValueError("A Walk-Forward retry changed its accepted inputs")
+    """Restored completed runs keep their whole, unchanged results."""
     completed = [
         r[0] for r in db.execute(
             "SELECT id FROM activity_attempts WHERE state='completed' "
