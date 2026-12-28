@@ -64,7 +64,7 @@
 | 57 | M9.8.13 | Complete historical Backtesting workflow | Implemented |
 | 58 | M9.8.14 | Historical results, reporting and replay | Not implemented |
 | 59 | M9.8.15 | Strategy comparison, refinement and optimization | Not implemented |
-| 60 | M10 | Walk-Forward Analysis | Being implemented |
+| 60 | M10 | Walk-Forward Analysis | Implemented |
 | 61 | M9.8.17 | Continuous shared-account Paper Trading | Not implemented |
 | 62 | M9.8.18 | Portfolio, performance reports and trade history | Not implemented |
 | 63 | M9.8.19 | Notifications and alerts | Not implemented |
@@ -124,6 +124,10 @@ The owner approved completion of M9.8.3 after [the implementation](https://githu
 ### M9.8.13 — Completion
 
 The owner approved completion of M9.8.13 on 27 December 2026, together with its change to M9.8.5 point 2.2. The implementation was published in commits [3b09ac1](https://github.com/kanasu-01/kanasu-trading-system/commit/3b09ac1), [35bac9f](https://github.com/kanasu-01/kanasu-trading-system/commit/35bac9f) and [a472afc](https://github.com/kanasu-01/kanasu-trading-system/commit/a472afc), and the acceptance checks in [f4442d2](https://github.com/kanasu-01/kanasu-trading-system/commit/f4442d2). [GitHub Actions run](https://github.com/kanasu-01/kanasu-trading-system/actions/runs/52137136920) passed. The browser journey in `tests/browser/owner.py` passed on the owner's PC at desktop and phone sizes; GitHub does not run it. Deferred improvements remain in [M9.8.13 section 8](user_spec/M9.8.13.md).
+
+### M10 — Completion
+
+The owner approved completion of M10 on 28 December 2026. The implementation was published in commit [9309377](https://github.com/kanasu-01/kanasu-trading-system/commit/9309377). [GitHub Actions run](https://github.com/kanasu-01/kanasu-trading-system/actions/runs/52275250258) passed. The owner checked it in the app on saved RELIANCE data. Phone-size, desktop, light, dark and keyboard checks ran on the owner’s PC with made-up prices. Deferred work remains in [M10 section 9](user_spec/M10.md).
 
 ### M9.8.20A — Outstanding operational verifications
 

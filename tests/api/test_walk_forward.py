@@ -62,6 +62,15 @@ def test_figures_match_a_hand_worked_example():
     losing = [dict(in_sample=part(-1000, 300), out_sample=part(2000, 150))]
     assert standalone.figures(losing, [(at[0], 100000)], 100000)["efficiency_pct"] is None
 
+    # ₹2,000, ₹1,500, a ₹500 loss, ₹1,000 and ₹1,000 total ₹5,000: a 40% share.
+    five = [dict(in_sample=part(1000, 300), out_sample=part(profit, 150))
+            for profit in (2000, 1500, -500, 1000, 1000)]
+    assert standalone.figures(five, [(at[0], 100000)], 100000)["largest_share_pct"] == 40
+
+    # A fall from ₹1,10,000 to ₹99,000 is 10%; the starting capital counts as a high.
+    assert standalone.drawdown_pct([110000, 99000, 105000], 100000) == pytest.approx(10)
+    assert standalone.drawdown_pct([95000], 100000) == pytest.approx(5)
+
 
 def test_windows_step_by_the_out_of_sample_length():
     plan = list(standalone.windows_of(1050 + 7, 7))
@@ -204,6 +213,16 @@ def test_a_named_setup_runs_every_window_and_reopens_the_same(workspace):
     assert all(p["initial_capital"] == 10000 for p in opened)
     assert all(p["bar_records"][0]["position_size"] == 0 for p in opened)
     assert any(p["standalone"]["open_position"] for p in opened)  # Retain and value.
+    # Each part's profit and drawdown follow from its own recorded account values.
+    saved = [w[name] for w in result["windows"] for name in ("in_sample", "out_sample")]
+    for shown, records in zip(saved, opened):
+        values = [row["equity"] for row in records["bar_records"]]
+        assert shown["profit"] == pytest.approx(values[-1] - 10000)
+        peak, worst = 10000, 0
+        for value in values:
+            peak = max(peak, value)
+            worst = max(worst, (peak - value) / peak * 100)
+        assert shown["drawdown_pct"] == pytest.approx(worst)
     assert result["assumptions"]
 
     # Running the same inputs again gives the same figures and keeps the first result.
