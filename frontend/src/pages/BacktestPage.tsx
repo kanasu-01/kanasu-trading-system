@@ -634,7 +634,7 @@ export function BacktestPage({ locked = false }: { locked?: boolean }) {
             Historical simulation · No real orders
           </p>
           <div className="actions mt-3">
-            <Link className="diagnostic-link" to="/wfa">
+            <Link className="diagnostic-link" to="/wfa?view=studies">
               Walk-Forward Analysis (WFA)
             </Link>
             <Link className="diagnostic-link" to="/replay">

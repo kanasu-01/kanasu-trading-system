@@ -42,7 +42,7 @@ export function savedAt(time: number) {
   );
 }
 export async function readInputs(name: FormName): Promise<Inputs> {
-  if (name.startsWith("strategy/") || name === "backtest-setup") {
+  if (name.startsWith("strategy/") || name === "backtest-setup" || name === "walk-forward-setup") {
     const response = await read<object>(name);
     return {
       ...response,
@@ -88,7 +88,7 @@ export async function saveInputs(name: FormName, form: Inputs, clear = false) {
     version,
     clear
       ? null
-      : name.startsWith("strategy/") || name === "backtest-setup"
+      : name.startsWith("strategy/") || name === "backtest-setup" || name === "walk-forward-setup"
         ? JSON.parse(values.definition)
         : name === "wfa"
           ? { query: values.query, selections: JSON.parse(values.selections) }

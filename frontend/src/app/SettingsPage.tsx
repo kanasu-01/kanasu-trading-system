@@ -228,7 +228,7 @@ export function SettingsPage() {
           </p>
           <div className="actions">
             <Link to="/backtest">Backtesting drafts</Link>
-            <Link to="/wfa">WFA drafts</Link>
+            <Link to="/wfa?view=studies">WFA drafts</Link>
           </div>
         </section>
         <section>

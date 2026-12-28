@@ -16,7 +16,8 @@ import {
 } from "react-router-dom";
 import { Navigation, useNavigationMode, titles } from "./app/navigation";
 import { AppLayout } from "./app/AppLayout";
-import { WfaPage } from "./pages/WfaPage";
+import { WalkForwardRoute } from "./pages/WalkForwardRoute";
+import { studyWalkForward } from "./pages/studyWalkForward";
 const BacktestPage = lazy(() =>
   import("./pages/BacktestPage").then((m) => ({ default: m.BacktestPage })),
 );
@@ -90,7 +91,7 @@ const privatePages = {
       <ReplayPage />
     </Suspense>
   ),
-  "/wfa": <WfaPage />,
+  "/wfa": <WalkForwardRoute />,
   "/paper": <PaperTradingPage />,
   "/portfolio": <PortfolioPage />,
   "/account": <Account />,
@@ -151,7 +152,9 @@ export default function App() {
         ? workspaceQuery.get("view") === "studies" || workspaceQuery.has("strategy")
           ? "backtest"
           : "backtest-setup"
-        : pathname === "/paper"
+        : pathname === "/wfa" && !studyWalkForward(workspaceQuery)
+          ? "walk-forward-setup"
+          : pathname === "/paper"
           ? "paper"
           : undefined;
   const dirty = (Object.keys(forms) as FormName[]).filter(
@@ -202,7 +205,7 @@ export default function App() {
     };
   }, [key, authenticated, revision]);
 
-  const research = pathname === "/wfa" || pathname === "/backtest";
+  const research = pathname === "/backtest" || (pathname === "/wfa" && studyWalkForward(workspaceQuery));
   const [missingWfa, setMissingWfa] = useState(false);
   useEffect(() => {
     if (!authenticated || !research) return;
@@ -528,10 +531,15 @@ export default function App() {
                   !authenticated ? (
                     <HomePage />
                   ) : key && ready !== key ? (
-                    missing === key && (key.startsWith("strategy/") || key === "backtest-setup") ? (
+                    missing === key &&
+                    (key.startsWith("strategy/") || key === "backtest-setup" || key === "walk-forward-setup") ? (
                       <AppLayout>
                         <button onClick={() => reload((n) => n + 1)}>
-                          {key === "backtest-setup" ? "Retry loading Backtesting draft" : "Retry loading strategy"}
+                          {key === "backtest-setup"
+                            ? "Retry loading Backtesting draft"
+                            : key === "walk-forward-setup"
+                              ? "Retry loading Walk-Forward draft"
+                              : "Retry loading strategy"}
                         </button>
                       </AppLayout>
                     ) : missing === key ? (

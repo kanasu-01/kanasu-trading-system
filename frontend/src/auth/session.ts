@@ -26,7 +26,7 @@ export function authRequest(action: string, data?: object) {
   );
 }
 
-export type FormName = "backtest" | "backtest-setup" | "paper" | "wfa" | `strategy/${string}`;
+export type FormName = "backtest" | "backtest-setup" | "walk-forward-setup" | "paper" | "wfa" | `strategy/${string}`;
 export type Values = Record<string, string>;
 export type Inputs = {
   values: Values;

@@ -18,19 +18,31 @@ type Choice = Setup & {
 type Draft = { setup?: string; strategy?: string; version?: number; first?: string; last?: string };
 const choiceKey = (value: Draft) => value.setup ? `${value.strategy}/${value.setup}/${value.version}` : "";
 
-/** The four launch controls of M9.8.13 point 2.3. */
-export function SetupForm({ started }: { started: (activity: string) => void }) {
+type Props = {
+  started: (activity: string) => void;
+  draftName?: "backtest-setup" | "walk-forward-setup";
+  title?: string;
+  endpoint?: string;
+};
+
+/** The four launch controls of M9.8.13 point 2.3 and M10 point 2.1. */
+export function SetupForm({
+  started,
+  draftName = "backtest-setup",
+  title = "Backtest",
+  endpoint = "/backtesting/setups/start",
+}: Props) {
   const session = useContext(SessionContext);
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const request = useRef<{ fingerprint: string; id: string }>(null);
   const { data, status } = useMarket<Choice[]>("/backtesting/setups");
-  const saved = session?.forms["backtest-setup"];
+  const saved = session?.forms[draftName];
   const draft: Draft = JSON.parse(saved?.values.definition || "{}");
   const choice = data?.find((value) => choiceKey(value) === choiceKey(draft));
 
   function edit(values: Draft) {
-    session?.edit("backtest-setup", { definition: JSON.stringify({ ...draft, ...values }) });
+    session?.edit(draftName, { definition: JSON.stringify({ ...draft, ...values }) });
     fail("");
   }
 
@@ -49,10 +61,10 @@ export function SetupForm({ started }: { started: (activity: string) => void }) 
     });
     if (request.current?.fingerprint !== body) request.current = { fingerprint: body, id: crypto.randomUUID() };
     try {
-      const result = await apiRequest<{ activity: string }>("/backtesting/setups/start", {
+      const result = await apiRequest<{ activity: string }>(endpoint, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Request-ID": request.current.id },
         body, signal: AbortSignal.timeout(60_000),
-      }, "The Backtest could not start. Check the activity before retrying.");
+      }, `The ${title} could not start. Check the activity before retrying.`);
       request.current = null;
       started(result.activity);
     } catch (e) {
@@ -98,7 +110,7 @@ export function SetupForm({ started }: { started: (activity: string) => void }) 
             </dl>
           )}
           <button className="primary" type="submit" disabled={!choice || !draft.first || !draft.last}>
-            Start Backtest
+            Start {title}
           </button>
         </fieldset>
       </form>

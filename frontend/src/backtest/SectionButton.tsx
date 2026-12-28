@@ -1,15 +1,18 @@
 import { usePopover } from "@/app/usePopover";
-import { sections, type Section } from "./sections";
 
-export function SectionButton({
+export function SectionButton<S extends string>({
   current,
   choose,
+  items,
+  label = "Backtest sections",
 }: {
-  current?: Section;
-  choose: (id: Section) => void;
+  current?: S;
+  choose: (id: S) => void;
+  items: readonly { id: S; name: string }[];
+  label?: string;
 }) {
   const { open, show, box } = usePopover();
-  const name = sections.find((s) => s.id === current)?.name ?? "Sections";
+  const name = items.find((s) => s.id === current)?.name ?? "Sections";
   return (
     <div className="section-menu" ref={box}>
       <button
@@ -21,8 +24,8 @@ export function SectionButton({
         {name} ▾
       </button>
       {open && (
-        <nav id="backtest-sections" className="section-grid" aria-label="Backtest sections">
-          {sections.map((section) => (
+        <nav id="backtest-sections" className="section-grid" aria-label={label}>
+          {items.map((section) => (
             <button
               key={section.id}
               aria-pressed={section.id === current}

@@ -108,7 +108,7 @@ export function BacktestScreen() {
             />
           </>
         ),
-        end: <SectionButton current={section} choose={go} />,
+        end: <SectionButton current={section} choose={go} items={sections} />,
       }}
     >
       <main className="backtest-screen">

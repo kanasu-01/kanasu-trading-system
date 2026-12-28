@@ -86,13 +86,16 @@ def check_owner(db):
                 "workspace/startup": Startup,
                 "workspace/location": Location,
                 "workspace/backtest-results": ResultListView,
+                "workspace/walk-forward-setup": SetupDates,
+                "workspace/walk-forward-results": ResultListView,
             }
             require(version > 0 and name in validators)
             draft = Snapshot.model_validate_json(payload)
             if draft.values is not None:
                 validators[name].model_validate(draft.values)
             else:
-                require(name in ("workspace/backtest", "workspace/backtest-setup", "workspace/wfa"))
+                require(name in ("workspace/backtest", "workspace/backtest-setup", "workspace/wfa",
+                                 "workspace/walk-forward-setup"))
             continue
         require(
             name in ("backtest", "paper", "charts") and version > 0 and isinstance(json.loads(payload), dict)

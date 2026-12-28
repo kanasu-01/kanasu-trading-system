@@ -55,7 +55,7 @@ def view(db, name):
 
 
 @router.get("/{name}")
-def load(name: Literal["backtest", "wfa", "startup", "location", "charges", "backtest-plans", "backtest-setup", "backtest-results"]):
+def load(name: Literal["backtest", "wfa", "startup", "location", "charges", "backtest-plans", "backtest-setup", "backtest-results", "walk-forward-setup", "walk-forward-results"]):
     with security_store().transaction() as (db, _):
         return view(db, name)
 
@@ -121,6 +121,16 @@ def backtest_setup(body: Update[SetupDates | None]):
 @router.put("/backtest-results")
 def backtest_results(body: Update[ResultListView]):
     return update("backtest-results", body)
+
+
+@router.put("/walk-forward-setup")
+def walk_forward_setup(body: Update[SetupDates | None]):
+    return update("walk-forward-setup", body)
+
+
+@router.put("/walk-forward-results")
+def walk_forward_results(body: Update[ResultListView]):
+    return update("walk-forward-results", body)
 
 
 @router.put("/startup")

@@ -6,6 +6,7 @@ from threading import Event, Lock, Thread
 from uuid import uuid4
 
 from api import backtest_application as backtests
+from api import walk_forward_application
 from api.history_service import HistoryService
 from api.models.backtest_models import BacktestRunRequest
 from api.named_history import (
@@ -31,14 +32,23 @@ from core.security.store import security_store
 from core.strategies.library import Selection
 from core.strategies.policies import Blocked, MissingFillTerms
 from core.strategies.saved_strategy import SavedStrategy
+from core.walk_forward.standalone import NotEnoughData
+from core.walk_forward.standalone_store import WalkForwardStore
 
 
 def timestamp():
     return datetime.now(timezone.utc)
 
 
+def walk_forward(row):
+    """A Walk-Forward of a named setup runs as a Backtest activity with this mark."""
+    return row["kind"] == "Backtest" and bool(configuration(row).get("walk_forward"))
+
+
 def service(row):
-    return "Backtesting" if row["kind"] == "Backtest" else "Walk-Forward Analysis"
+    if row["kind"] == "Backtest" and not walk_forward(row):
+        return "Backtesting"
+    return "Walk-Forward Analysis"
 
 
 def diagnostic(row):
@@ -47,7 +57,7 @@ def diagnostic(row):
         request=row["activity"],
         service=service(row),
         revision=row["revision"],
-        environment="Backtesting" if row["kind"] == "Backtest" else "WFA",
+        environment="Backtesting" if service(row) == "Backtesting" else "WFA",
         module="research.activities",
     )
 
@@ -75,6 +85,7 @@ class ActivityService:
         self.binding = binding
         self.catalog = SQLiteResearchCatalogStore(config.research_database_path)
         self.store = Activities(self.catalog)
+        self.walk_forward = WalkForwardStore(self.store)
         self.market = MarketStore(self.store)
         self.instrument_master = InstrumentMaster(self.store)
         self.history = HistoryService(self)
@@ -90,7 +101,7 @@ class ActivityService:
         self.unavailable = Event()
         self.batch_turn = False
 
-    def submit(self, key, request, *, named_setup=None, market_version=None):
+    def submit(self, key, request, *, named_setup=None, market_version=None, walk_forward=False):
         existing = self.store.existing(key)
         if existing:
             if (
@@ -98,6 +109,7 @@ class ActivityService:
                 or existing["previous"]
                 or configuration(existing)["request"] != request.model_dump(mode="json")
                 or configuration(existing).get("named_setup") != named_setup
+                or bool(configuration(existing).get("walk_forward")) != walk_forward
             ):
                 raise Conflict("Request identity conflicts with the original Backtest.")
             return existing
@@ -111,6 +123,8 @@ class ActivityService:
         )
         if named_setup:
             payload.update(named_setup=named_setup, market_version=market_version)
+            if walk_forward:
+                payload["walk_forward"] = True
         else:
             payload["market"] = backtest(self.market, request)
         if isinstance(request.strategy_params, Selection):
@@ -253,7 +267,9 @@ class ActivityService:
         evidence = None
         try:
             payload = configuration(row)
-            if row["kind"] == "Backtest":
+            if payload.get("walk_forward"):
+                complete = self.walk_forward.exists(row["id"])
+            elif row["kind"] == "Backtest":
                 evidence = self._evidence(row)
                 complete = bool(evidence)
             else:
@@ -393,12 +409,23 @@ class ActivityService:
                     self.market,
                     digest=payload.get("test_digest"),
                 )
-                backtests.execute_backtest_request(
-                    request, app_config=config, attempt_id=key, historical_source=source,
-                    **({"binding": payload["binding"]} if "binding" in payload else {}),
-                    preparation=payload.get("preparation"),
-                    **({"coverage": payload["coverage"]} if "coverage" in payload else {}),
-                )
+                if payload.get("walk_forward"):
+                    self.store.report(key, "running", {"stage": "Preparing windows"})
+                    try:
+                        walk_forward_application.execute(
+                            self.walk_forward, key, request, payload, source
+                        )
+                    except NotEnoughData as error:
+                        raise MissingCandles(
+                            payload.get("coverage", {}).get("gaps", []), str(error)
+                        ) from error
+                else:
+                    backtests.execute_backtest_request(
+                        request, app_config=config, attempt_id=key, historical_source=source,
+                        **({"binding": payload["binding"]} if "binding" in payload else {}),
+                        preparation=payload.get("preparation"),
+                        **({"coverage": payload["coverage"]} if "coverage" in payload else {}),
+                    )
             self.reconcile(row)
         except (CoverageBlocked, MissingCandles, MissingFillTerms) as error:
             if isinstance(error, MissingCandles):

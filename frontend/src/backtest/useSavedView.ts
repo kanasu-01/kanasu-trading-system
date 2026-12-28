@@ -2,10 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { read, write } from "@/app/workspace";
 import { firstView, type ListView } from "./results";
 
-const name = "backtest-results";
-
 /** Past Results search, filter and sort, kept with the owner's saved work (§9.12). */
-export function useSavedView() {
+export function useSavedView(name = "backtest-results") {
   const [view, show] = useState(firstView);
   const latest = useRef(firstView);
   const changed = useRef(false);
@@ -26,7 +24,7 @@ export function useSavedView() {
     return () => {
       current = false;
     };
-  }, []);
+  }, [name]);
 
   // One save at a time, always finishing with the newest choice.
   const save = useCallback(async () => {
@@ -47,7 +45,7 @@ export function useSavedView() {
       }
     }
     saving.current = false;
-  }, []);
+  }, [name]);
 
   const change = useCallback(
     (next: ListView | ((current: ListView) => ListView)) => {

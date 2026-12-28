@@ -62,7 +62,9 @@ def activity(request_id: UUID | None = None, http: Request = None):
     service = getattr(http.app.state, "activities", None) if http else None
     if service:
         with service.store.connection() as db:
+            # A Walk-Forward runs as a marked Backtest activity and is counted separately.
             running = db.execute("""SELECT count(*) FROM activity_attempts WHERE kind='Backtest'
+                AND json_extract(configuration,'$.walk_forward') IS NULL
                 AND state IN ('queued','preparing','running','finalizing','stopping')""").fetchone()[0]
             if request_id:
                 row = db.execute("SELECT state FROM activity_attempts WHERE id=? AND kind='Backtest'",

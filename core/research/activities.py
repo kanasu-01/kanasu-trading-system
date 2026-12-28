@@ -400,8 +400,13 @@ def verify_activities(db):
             LEFT JOIN activity_attempts p ON p.id=a.previous
             LEFT JOIN research_evidence e ON e.evidence_id=a.evidence
             WHERE (a.previous IS NOT NULL AND (p.id IS NULL OR p.rowid>=a.rowid
-                OR p.activity!=a.activity OR p.kind!=a.kind OR p.configuration!=a.configuration))
+                OR p.activity!=a.activity OR p.kind!=a.kind OR (p.configuration!=a.configuration
+                    AND json_extract(a.configuration,'$.walk_forward') IS NULL)))
             OR (a.kind='Backtest' AND a.state='completed' AND
+                json_extract(a.configuration,'$.walk_forward') IS NULL AND
                 (e.result_fingerprint IS NULL OR e.evidence_id!='evidence-'||replace(a.id,'-','')))
             LIMIT 1""").fetchone():
         raise ValueError("Activity lineage or evidence mismatch")
+    from core.walk_forward.standalone_store import verify_walk_forward
+
+    verify_walk_forward(db)

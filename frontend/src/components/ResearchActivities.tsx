@@ -14,6 +14,7 @@ type Activity = {
   revision?: string;
   updated: string;
   kind: "Backtest" | "WFA";
+  walk_forward?: boolean;
   state: string;
   reason?: string;
   strategy?: string;
@@ -25,6 +26,7 @@ type Activity = {
     total?: number;
     windows?: number;
     total_windows?: number;
+    window_dates?: string[];
     phase?: string;
     bars?: number;
     total_bars?: number;
@@ -69,15 +71,21 @@ type Detail = Activity & {
   >;
 };
 const active = ["queued", "preparing", "running", "finalizing", "stopping"];
+// A Walk-Forward of a named setup opens by its activity; other runs by their evidence.
+const resultOf = (a: Activity) =>
+  a.walk_forward ? (a.state === "completed" ? a.id : undefined) : a.evidence;
 const retryable = ["interrupted", "cancelled", "failed"];
 
 export function ResearchActivities({
   submitted,
   open,
   wfa = false,
+  walk = false,
 }: {
   submitted: string;
   wfa?: boolean;
+  /** Only Walk-Forward runs of named setups. */
+  walk?: boolean;
   open?: (evidence: string) => void;
 }) {
   const [data, setData] = useState<Overview>();
@@ -96,8 +104,9 @@ export function ResearchActivities({
   const trial = wfa ? params.get("trial") : null;
   const revision = trial ? params.get("revision") : null;
   const query = trial ?? draft?.values.query ?? localQuery;
-  const picks: Record<string, string[]> =
-    trial && revision
+  const picks: Record<string, string[]> = walk
+    ? {}
+    : trial && revision
       ? { [revision]: [trial] }
       : draft
         ? JSON.parse(draft.values.selections || "{}")
@@ -176,13 +185,10 @@ export function ResearchActivities({
   const loaded = useRef("");
   const onUpdate = useEffectEvent((view: Overview) => {
     const item = view.activities.find((a) => a.activity === submitted);
-    if (
-      item?.state === "completed" &&
-      item.evidence &&
-      loaded.current !== item.id
-    ) {
+    const result = item?.state === "completed" ? resultOf(item) : undefined;
+    if (item && result && loaded.current !== item.id) {
       loaded.current = item.id;
-      open?.(item.evidence);
+      open?.(result);
     }
   });
   useEffect(() => {
@@ -202,9 +208,14 @@ export function ResearchActivities({
           view.jobs.some((j) => ["QUEUED", "RUNNING"].includes(j.state))
         )
           delay = 1000;
-        setData(view);
+        const mine = {
+          ...view,
+          jobs: walk ? [] : view.jobs,
+          activities: view.activities.filter((a) => !!a.walk_forward === walk),
+        };
+        setData(mine);
         setStale(false);
-        onUpdate(view);
+        onUpdate(mine);
       } catch {
         if (live) setStale(true);
       } finally {
@@ -216,7 +227,7 @@ export function ResearchActivities({
       live = false;
       clearTimeout(timer);
     };
-  }, [submitted, sequence]);
+  }, [submitted, sequence, walk]);
 
   async function act(
     path: string,
@@ -226,7 +237,9 @@ export function ResearchActivities({
     if (
       path.endsWith("/cancel") &&
       !window.confirm(
-        "Request cancellation? Completed evidence will be preserved.",
+        walk
+          ? "Request cancellation? No partial result is kept."
+          : "Request cancellation? Completed evidence will be preserved.",
       )
     )
       return;
@@ -292,7 +305,7 @@ export function ResearchActivities({
   )
     return (
       <p className="my-4 text-sm text-slate-400">
-        No recent research activities.
+        No recent {walk ? "Walk-Forward runs" : "research activities"}.
       </p>
     );
   const matchingIds = new Set(matches.map((j) => j.id));
@@ -331,7 +344,7 @@ export function ResearchActivities({
         </p>
       )}
       {busy && <p role="status">Sending request…</p>}
-      {!activities.length && (
+      {!activities.length && !walk && (
         <p>No recent {wfa ? "WFA" : "research"} activities.</p>
       )}
       {unavailable && (
@@ -352,6 +365,8 @@ export function ResearchActivities({
         ))}
       {activities.map((a, i) => {
         const p = a.progress;
+        const name = a.walk_forward ? "Walk-Forward" : a.kind;
+        const result = resultOf(a);
         return (
           <article
             key={a.id}
@@ -365,7 +380,7 @@ export function ResearchActivities({
             }
           >
             <strong>
-              {a.kind} · {a.instrument ?? p.instrument}{" "}
+              {name} · {a.instrument ?? p.instrument}{" "}
               {a.strategy ?? p.strategy} · {a.state}
               {active.includes(a.state) &&
                 !p.total &&
@@ -373,7 +388,7 @@ export function ResearchActivities({
                 !p.total_windows && (
                   <progress
                     className="ml-2 max-w-full"
-                    aria-label={a.kind + " " + a.state}
+                    aria-label={name + " " + a.state}
                   />
                 )}
             </strong>
@@ -405,6 +420,16 @@ export function ResearchActivities({
                 )}
               </p>
             )}
+            {!!p.window_dates?.length && (
+              <details>
+                <summary>Windows ({p.window_dates.length})</summary>
+                <ul>
+                  {p.window_dates.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {a.reason && <p>{a.reason}</p>}
             {!!p.gaps?.length && (
               <details open>
@@ -424,7 +449,7 @@ export function ResearchActivities({
                   disabled={locked}
                   onClick={() => act("/activities/" + a.id + "/cancel")}
                 >
-                  Cancel {a.kind}
+                  Cancel {name}
                 </Button>
               )}
               {retryable.includes(a.state) && (
@@ -435,11 +460,11 @@ export function ResearchActivities({
                 >
                   {a.kind === "WFA"
                     ? "Resume incomplete WFA"
-                    : "Retry Backtest"}
+                    : "Retry " + name}
                 </Button>
               )}
-              {open && a.evidence && (
-                <Button variant="outline" onClick={() => open(a.evidence!)}>
+              {open && result && (
+                <Button variant="outline" onClick={() => open(result)}>
                   Open result
                 </Button>
               )}

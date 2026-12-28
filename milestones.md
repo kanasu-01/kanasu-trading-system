@@ -64,7 +64,7 @@
 | 57 | M9.8.13 | Complete historical Backtesting workflow | Implemented |
 | 58 | M9.8.14 | Historical results, reporting and replay | Not implemented |
 | 59 | M9.8.15 | Strategy comparison, refinement and optimization | Not implemented |
-| 60 | M10 | Walk-Forward Analysis | Not implemented |
+| 60 | M10 | Walk-Forward Analysis | Being implemented |
 | 61 | M9.8.17 | Continuous shared-account Paper Trading | Not implemented |
 | 62 | M9.8.18 | Portfolio, performance reports and trade history | Not implemented |
 | 63 | M9.8.19 | Notifications and alerts | Not implemented |

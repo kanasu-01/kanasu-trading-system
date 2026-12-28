@@ -452,9 +452,10 @@ def status(request: Request = None):
         try:
             with workers.store.connection() as db:
                 totals = {(kind, state): n for kind, state, n in db.execute("""
-                    SELECT kind,state,count(*) FROM activity_attempts
+                    SELECT CASE WHEN json_extract(configuration,'$.walk_forward') THEN 'WFA'
+                    ELSE kind END AS service,state,count(*) FROM activity_attempts
                     WHERE state IN ('queued','preparing','running','finalizing','stopping')
-                    GROUP BY kind,state""")}
+                    GROUP BY service,state""")}
                 waiting, registered = db.execute("""SELECT count(*) FILTER (WHERE state='QUEUED'),
                     count(*) FILTER (WHERE state='RUNNING') FROM research_jobs""").fetchone()
                 waiting += totals.get(("Backtest", "queued"), 0)

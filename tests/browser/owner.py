@@ -719,7 +719,7 @@ def run(tmp):
                 choose_theme(page, "Dark")
                 nav.get_by_role("link", name="Walk-Forward Analysis").click()
                 expect(page).to_have_title("Walk-Forward Analysis · Kanasu")
-                expect(page.get_by_text("To start WFA", exact=False)).to_be_visible()
+                expect(page.get_by_role("button", name="Start Walk-Forward", exact=True).last).to_be_visible()
                 page.go_back()
                 expect(capital).to_have_value(saved)
                 page.go_forward()
@@ -774,7 +774,7 @@ def run(tmp):
                     assert began.wait(20)
                     expect(page.get_by_role("button", name="Stop batch", exact=True).first).to_be_visible()
                     page.get_by_role("link", name="Walk-Forward Analysis (WFA)").click()
-                    expect(page).to_have_url(url + "/wfa")
+                    expect(page).to_have_url(url + "/wfa?view=studies")
                     context.close()
                 finally:
                     release.set()

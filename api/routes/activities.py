@@ -49,7 +49,8 @@ def describe(row, service, *, detail=False):
     payload = configuration(row)
     if row["kind"] == "Backtest":
         result.update(
-            strategy=payload["request"]["strategy_id"], instrument=payload["request"]["symbol"]
+            strategy=payload["request"]["strategy_id"], instrument=payload["request"]["symbol"],
+            walk_forward=bool(payload.get("walk_forward")),
         )
     if detail:
         result["configuration"] = payload

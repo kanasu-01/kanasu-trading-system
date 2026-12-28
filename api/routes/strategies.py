@@ -284,6 +284,8 @@ def history(request: Request, identity: UUID):
             raise Conflict("Strategy unavailable.")
     result = []
     for row, payload in attempts(request, identity):
+        if payload.get("walk_forward"):
+            continue  # Walk-Forward runs are listed on the Walk-Forward screen.
         item = {
             k: row[k]
             for k in (
