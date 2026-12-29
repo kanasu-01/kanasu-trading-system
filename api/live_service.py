@@ -57,27 +57,11 @@ def channel_for(book, key, at, depth=False):
         ("BSE", False): 3,
         ("BSE", True): 4,
     }[item.exchange, bool(item.underlying)]
-    grant = rights("angelone")
-    live = grant.get("live", {})
-    default = (
-        os.environ.get("ANGELONE_EXCHANGE", "NSE") == "NSE"
-        and exchange == 1
-        and item.kind == "Equity"
-        and item.symbol == "RELIANCE"
-        and binding.token == "2885"
-    )
-    if not isinstance(live, dict):
-        raise Conflict("Verify live permissions.")
-    access = live.get(key, {})
-    if (not default or depth or access) and (
-        not isinstance(access, dict)
-        or access.get("exchange") != exchange
-        or access.get("divisor") != 100
-        or access.get("quote") is not True
-        or (depth and access.get("depth") is not True)
-    ):
-        raise Conflict("Verify live permissions, exchange and price scale.")
-    seconds = access.get("freshness_seconds", 60)
+    # Live prices need no permission (M9.8.7 3.8). The server's file may still
+    # set how old a price of one stock may be before it counts as stale.
+    live = rights("angelone").get("live")
+    access = live.get(key) if isinstance(live, dict) else None
+    seconds = access.get("freshness_seconds", 60) if isinstance(access, dict) else 60
     if type(seconds) != int or not 1 <= seconds <= 300:
         raise Conflict("Verify freshness limit.")
     return item, Channel(exchange, binding.token, 3 if depth else 2), seconds
@@ -517,14 +501,7 @@ class LiveService(Distribution):
             windows, _, _ = resolve(
                 db, self.book, selection, calendar(bar["start"].date()), bar["end"]
             )
-        grant = rights("angelone")
-        if (
-            s.key in windows
-            and grant.get("retain") is True
-            and grant.get("backup") is True
-            and s.key in grant.get("instruments", [])
-            and "1m" in selection.intervals
-        ):
+        if s.key in windows and "1m" in selection.intervals:
             self.record(s.key, "Completed", bar)
 
     def loop(self):

@@ -142,13 +142,36 @@ def publish(request: Request, identity: UUID, body: Update[None]):
 
 
 def attempts(request, identity):
+    # Read every row and close the database before the caller uses them. Loading a
+    # saved result takes seconds, and an open read blocks everything that writes.
     with workers(request).store.connection() as db:
-        for row in db.execute(
+        rows = db.execute(
             "SELECT * FROM activity_attempts WHERE owner=1 ORDER BY created DESC"
-        ):
-            payload = configuration(row)
-            if payload.get("request", {}).get("strategy_id") == str(identity):
-                yield row, payload
+        ).fetchall()
+    for row in rows:
+        payload = configuration(row)
+        if payload.get("request", {}).get("strategy_id") == str(identity):
+            yield row, payload
+
+
+# What the Strategies list shows of a saved result. A saved result never changes,
+# so it is loaded and verified once while Kanasu runs, not on every list.
+RESULTS = {}
+
+
+def listed_result(database, evidence):
+    key = (str(database), evidence)
+    if key not in RESULTS:
+        from api.backtest_application import get_saved_backtest
+
+        saved = get_saved_backtest(evidence)
+        RESULTS[key] = dict(
+            strategy_id=saved.strategy_id,
+            strategy_params=saved.strategy_params,
+            summary=saved.summary,
+            standalone=saved.standalone,
+        )
+    return RESULTS[key]
 
 
 def references(request, identity):
@@ -277,8 +300,6 @@ def library(request: Request):
 
 @router.get("/strategies/{identity}/history")
 def history(request: Request, identity: UUID):
-    from api.backtest_application import get_saved_backtest
-
     with security_store().transaction() as (db, _):
         if not load(db, identity)[1]:
             raise Conflict("Strategy unavailable.")
@@ -307,14 +328,16 @@ def history(request: Request, identity: UUID):
         )
         if row["state"] == "completed" and row["evidence"]:
             try:
-                saved = get_saved_backtest(row["evidence"])
+                saved = listed_result(
+                    workers(request).config.research_database_path, row["evidence"]
+                )
                 if (
-                    saved.strategy_id != str(identity)
-                    or saved.strategy_params != payload["binding"]
+                    saved["strategy_id"] != str(identity)
+                    or saved["strategy_params"] != payload["binding"]
                 ):
                     raise Conflict("Mismatched strategy evidence.")
-                item["summary"] = saved.summary
-                if saved.standalone:
+                item["summary"] = saved["summary"]
+                if saved["standalone"]:
                     item["before_fees"] = True
             except (ValueError, RuntimeError, OSError):
                 item["reason"] = "Evidence could not be verified."

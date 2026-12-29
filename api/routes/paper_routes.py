@@ -1,11 +1,15 @@
 """Paper Trading switches and view. These replace Start for qualified Study results."""
 
+from datetime import date as Day
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from api.paper_chart import chart
 from api.paper_view import view
+from api.practice_service import practice_of
 from core.research.activities import Conflict
 
 router = APIRouter()
@@ -19,6 +23,15 @@ class Switch(BaseModel):
 class StartMoney(BaseModel):
     model_config = ConfigDict(extra="forbid")
     amount: float = Field(gt=0, le=10**12, allow_inf_nan=False)
+
+
+class Practice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["start", "pause", "continue", "next", "stop"]
+    setup: UUID | None = None
+    date: Day | None = None
+    speed: float = 1
+    money: float = Field(default=100000, gt=0, le=10**12, allow_inf_nan=False)
 
 
 def paper(request: Request):
@@ -55,3 +68,30 @@ def switch_setup(request: Request, setup: UUID, body: Switch):
 def sell(request: Request, setup: UUID):
     paper(request).sell_now(str(setup))
     return view(paper(request))
+
+
+@router.get("/chart")
+def price_chart(request: Request, setup: UUID, back: int = 0):
+    return chart(paper(request), str(setup), back=back)
+
+
+# Practice has its own addresses, so a request for it can never reach the real account.
+
+
+@router.get("/practice/view")
+def read_practice(request: Request):
+    return view(practice_of(request.app))
+
+
+@router.get("/practice/chart")
+def practice_chart(request: Request, setup: UUID, back: int = 0):
+    return chart(practice_of(request.app), str(setup), live=False, back=back)
+
+
+@router.post("/practice")
+def practice(request: Request, body: Practice):
+    service = practice_of(request.app)
+    command = body.model_dump()
+    command["setup"] = body.setup and str(body.setup)
+    service.practice(**command)
+    return view(service)

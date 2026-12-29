@@ -10,6 +10,7 @@ import pytest
 
 from api import named_history, paper_history
 from api.activity_service import ActivityService
+from api.paper_chart import chart
 from api.paper_service import PaperService
 from api.paper_view import view
 from core.config.app_config import AppConfig
@@ -166,6 +167,7 @@ def world(backup, monkeypatch):
     value = World(build)
     monkeypatch.setattr(named_history, "fetch", value.history)
     monkeypatch.setattr(paper_history, "fetch", value.history)
+    monkeypatch.setattr(paper_history, "sleep", lambda _: None)
     value.strategy, value.setup = uuid4(), uuid4()
     with backup.owner.transaction() as (db, now):
         publish(db, value.strategy, example_draft(2))
@@ -255,6 +257,65 @@ def test_data_break_fetches_missed_candles_and_sells_a_touched_stop(world):
     world.tick(105, world.seconds(962))
     trade, = view(world.service)["trades"]
     assert trade["exit"] == "STOP_EXIT" and trade["sell_price"] == 105
+
+
+def test_the_chart_keeps_each_trades_reason_stop_and_rejected_orders(world):
+    turn_on(world)
+    world.open_position()
+    key = str(world.setup)
+    world.tick(97, world.seconds(310))  # through the stop at 98
+    shown = chart(world.service, key)
+    trade, = shown["trades"]
+    assert trade["reason"] == "Stop-loss" and trade["sell_price"] == 97
+    assert shown["rejected"] == []
+    # The stop stays drawn after the sale, also when nothing was kept in memory.
+    world.service.levels.clear()
+    candles = chart(world.service, key)["candles"]
+    held = [c for c in candles if c["stop"] is not None]
+    assert held and all(c["stop"] == 98 for c in held)
+
+
+def test_the_chart_marks_a_rejected_order_with_its_reason(world):
+    world.service.set_start(50)  # less than one share
+    world.service.switch_setup(str(world.setup), True)
+    world.service.switch_all(True)
+    world.open_position()
+    shown = chart(world.service, str(world.setup))
+    order, = shown["rejected"]
+    assert order["side"] == "Buy" and "Available" in order["reason"], order
+    assert shown["trades"] == []
+
+
+def test_todays_candles_are_asked_for_again_after_a_failed_fetch(world, monkeypatch):
+    world.prices.update({DAY: 101, DAY + STEP: 101, DAY + 2 * STEP: 101})
+    world.now = world.seconds(960)
+    calls = []
+
+    def once(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("broker not ready")
+        return world.history(*args, **kwargs)
+
+    monkeypatch.setattr(paper_history, "fetch", once)
+    turn_on(world)
+    world.connect()
+    assert len(calls) == 2
+    texts = [i["text"] for d in view(world.service)["days"] for i in d["items"]]
+    assert not any("could not be fetched" in text for text in texts), texts
+
+
+def test_candles_that_never_arrive_are_put_in_the_daily_list(world, monkeypatch):
+    world.now = world.seconds(960)
+
+    def never(*args, **kwargs):
+        raise RuntimeError("broker not ready")
+
+    monkeypatch.setattr(paper_history, "fetch", never)
+    turn_on(world)
+    world.connect()
+    texts = [i["text"] for d in view(world.service)["days"] for i in d["items"]]
+    assert any("could not be fetched" in text for text in texts), texts
 
 
 def test_restart_keeps_switches_position_and_records_once(world):

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from datetime import datetime, time
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Annotated, Literal
 
 from pydantic import Field, StrictInt, model_validator
@@ -107,6 +107,11 @@ class Schedule(Conditional):
         return any(start <= at < end for start, end in periods)
 
 
+def to_step(price, tick, up):
+    """The closest valid price at or above (up), or at or below, this price."""
+    return (price / tick).to_integral_value(ROUND_CEILING if up else ROUND_FLOOR) * tick
+
+
 class Level(Record):
     basis: Literal["Price", "Points", "Percent", "R"]
     amount: Expression
@@ -133,6 +138,9 @@ class Level(Record):
         elif self.basis == "Percent":
             n *= entry / 100
         price = n if self.basis == "Price" else entry + sign * n
+        if self.basis in ("Percent", "R") and tick is not None and tick > 0:
+            # Towards the buy price, so the risk is never more than was set.
+            price = to_step(price, tick, up=sign < 0)
         if price <= 0 or (tick is not None and (tick <= 0 or price % tick)) or sign * (price - entry) <= 0:
             raise Blocked("Check protective level, tick and side of entry")
         return price
@@ -170,6 +178,9 @@ class Adjustment(Conditional):
         else:
             distance = amount if self.basis == "Points" else best * amount / 100
             price = best - sign * distance
+            if self.basis == "Percent" and tick > 0:
+                # Towards the current price, so the risk is never more than was set.
+                price = to_step(price, tick, up=sign > 0)
         if price <= 0 or price % tick or (best - price) * sign < 0:
             raise Blocked("Check adjusted stop price and tick.")
         return price

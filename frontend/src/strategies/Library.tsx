@@ -439,29 +439,32 @@ export function Library() {
       undefined,
       "Cannot load strategy library.",
     ).then(
-      async (x) => {
-        const records = await Promise.all(
-          x.map(async (e) => {
-            if (!e.record) return e;
-            const [runs, research] = await Promise.all([
-              apiRequest<Attempt[]>(
-                "/strategies/" + e.id + "/history",
-                undefined,
-                "History unavailable",
-              ).catch(() => undefined),
-              apiRequest<Research[]>(
-                "/strategies/" + e.id + "/research",
-                undefined,
-                "Assessment unavailable",
-              ).catch(() => undefined),
-            ]);
-            return { ...e, runs, research };
-          }),
+      (x) => {
+        if (!active) return;
+        // Show the saved strategies at once. Their saved results can take a
+        // while to load, so each one is filled in as it arrives.
+        load((old) =>
+          x.map((e) => ({ ...old?.find((o) => o.id === e.id), ...e })),
         );
-        if (active) {
-          load(records);
-          fail("");
-        }
+        fail("");
+        x.filter((e) => e.record).forEach(async (e) => {
+          const [runs, research] = await Promise.all([
+            apiRequest<Attempt[]>(
+              "/strategies/" + e.id + "/history",
+              undefined,
+              "History unavailable",
+            ).catch(() => undefined),
+            apiRequest<Research[]>(
+              "/strategies/" + e.id + "/research",
+              undefined,
+              "Assessment unavailable",
+            ).catch(() => undefined),
+          ]);
+          if (active)
+            load((old) =>
+              old?.map((o) => (o.id === e.id ? { ...o, runs, research } : o)),
+            );
+        });
       },
       () => {
         if (active)

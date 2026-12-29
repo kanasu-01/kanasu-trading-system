@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from api.activity_service import ActivityService
 from api.paper_service import PaperService
+from api.practice_service import PracticeDesk
 from api.research_workers import historical_binding
 from api.routes.activities import router as activities_router
 from api.backtest_workflow import router as backtest_workflow_router
@@ -146,10 +147,13 @@ async def application_workers(application):
     if paper:
         application.state.paper = paper
         paper.start()
+    application.state.practice = PracticeDesk(activities)
     task = asyncio.create_task(cleanup())
     try:
         yield
     finally:
+        await asyncio.to_thread(application.state.practice.close)
+        del application.state.practice
         if paper:
             del application.state.paper
             await asyncio.to_thread(paper.close)

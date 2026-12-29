@@ -9,7 +9,7 @@ from core.config.historical_source_policy import HistoricalSourcePolicy
 from core.entities.candle import Candle
 from core.market_data.admission import identify, standalone_archive_rows
 from core.market_data.angelone_local import candles as local_candles
-from core.market_data.archive import Dataset, PriceBar, permit, slots
+from core.market_data.archive import Dataset, PriceBar, permit, provider_exchange, slots
 from core.market_data.backtest_preparation import complete_preparation, evaluable
 from core.market_data.historical_coverage import TimeRange
 from core.market_data.history_plan import periods
@@ -78,9 +78,8 @@ def recover(service, book, version, listing, dataset, gaps, check):
         raise Conflict("Broker recovery is disabled by the historical source policy.")
     grant = permit(dataset, "obtain", "retain", "backup", "use")
     binding = broker_binding(book, listing)
-    if (grant.get("convention") != "IST open INR" or dataset.interval not in grant.get("intervals", ())
-        or not grant.get("exchange", {}).get(listing.id)):
-        raise Conflict("Verify the historical provider’s exchange and interval settings.")
+    if dataset.interval not in grant.get("intervals", ()):
+        raise Conflict("Angel One has no candles of this size.")
     available_from = datetime.fromisoformat(grant["from"])
     available_through = datetime.fromisoformat(grant["through"])
     archive = service.history.archive
@@ -106,7 +105,7 @@ def recover(service, book, version, listing, dataset, gaps, check):
             try:
                 candles = fetch(
                     listing, binding_at, dataset.interval, Period(start=start, end=end),
-                    grant["exchange"][listing.id], delay=spacing,
+                    provider_exchange(listing), delay=spacing,
                 )
                 break
             except KeyError as exc:
@@ -245,12 +244,6 @@ def prepare(service, request, binding, version, check):
                 values[name] = (market, rows, gaps, expected, present)
         return values
 
-    try:
-        permit(dataset, "use")
-    except Conflict as exc:
-        raise CoverageBlocked(
-            "Set up Kanasu’s Angel One historical-access profile before checking local or broker coverage."
-        ) from exc
     def missing_in(parts):
         return [g for part in parts.values() for g in part[2]]
 

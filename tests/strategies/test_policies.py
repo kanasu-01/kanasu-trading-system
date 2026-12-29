@@ -5,6 +5,7 @@ import pytest
 
 from core.strategies.conditions import Evaluation, Expression
 from core.strategies.policies import (
+    Adjustment,
     Blocked,
     Protection,
     Restriction,
@@ -123,6 +124,42 @@ def test_protection():
     assert tighten(490, [500, 510, None, 480]) == 510
     assert tighten(510, [490]) == 510
     assert tighten(490, [500, 480], short=True) == 480
+
+
+def test_percent_and_multiple_levels_move_to_the_price_step_towards_the_buy_price():
+    e = Evaluation(sample(2))
+    p = Protection(stop=level("Percent", D("0.5")), target=level("Percent", 1))
+    entry, tick = D("1217.05"), D(".05")
+    assert p.levels(e, entry, tick) == (D("1211.00"), D("1229.20"))
+    assert p.levels(e, entry, tick, True) == (D("1223.10"), D("1204.90"))
+    stop, target = p.levels(e, entry, tick)
+    assert 0 < entry - stop <= entry * D("0.005") and 0 < target - entry <= entry / 100
+    multiple = Protection(stop=level("Points", 1), target=level("R", D("1.33")))
+    assert multiple.levels(e, D(101), tick) == (D(100), D("102.30"))
+    # Without a known price step there is nothing to round to.
+    assert p.levels(e, entry, None) == (D("1210.96475"), D("1229.2205"))
+    # A distance smaller than one step leaves no valid stop, so it is still refused.
+    with pytest.raises(Blocked):
+        Protection(stop=level("Percent", D("0.001"))).levels(e, entry, tick)
+    # Points and prices are left as written.
+    with pytest.raises(Blocked):
+        Protection(stop=level("Points", D("5.03"))).levels(e, entry, tick)
+    with pytest.raises(Blocked):
+        Protection(stop=level("Price", D("1200.03"))).levels(e, entry, tick)
+
+
+def test_a_percent_trailing_stop_moves_to_the_price_step():
+    e = Evaluation(sample(2))
+    rule = Adjustment(when=condition("rewardRisk", 0), basis="Percent",
+                      amount=Expression(op="number", value=D("0.5")))
+    e.context["rewardRisk"] = 1
+    best, tick = D("1217.05"), D(".05")
+    assert rule.candidate(e, D(1200), best, tick) == D("1211.00")
+    assert rule.candidate(e, D(1230), best, tick, True) == D("1223.10")
+    points = Adjustment(when=condition("rewardRisk", 0), basis="Points",
+                        amount=Expression(op="number", value=D("6.03")))
+    with pytest.raises(Blocked):
+        points.candidate(e, D(1200), best, tick)
 
 
 def restriction(name, n, unit="Percent", **kw):

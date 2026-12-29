@@ -286,13 +286,15 @@ def test_named_backtest_resolves_once_and_keeps_its_history_after_setup_edit(bac
 
     assert submit(body | {"last": START.date().isoformat()}).status_code == 422
     source.missing = True
+    monkeypatch.setattr(named_history, "fetch", lambda *a, **k: [])  # the broker has none either
+    monkeypatch.setattr(named_history, "sleep", lambda _: None)
     blocked = submit(body)
     assert blocked.status_code == 202
     service.execute(service.store.claim())
     rejected = service.store.get(blocked.json()["id"])
     assert rejected["state"] == "failed" and rejected["evidence"] is None
-    assert json.loads(rejected["progress"]) == {"stage": "Coverage check blocked"}
-    assert "historical-access profile" in rejected["reason"]
+    assert json.loads(rejected["progress"])["stage"] == "Insufficient data to evaluate"
+    assert rejected["reason"].startswith("Insufficient data to evaluate.")
     assert client.get(draft_url).json()["values"] == body
     source.missing = False
     key = uuid4()

@@ -51,12 +51,17 @@ def clock_time(at):
 
 
 class PaperService:
-    def __init__(self, activities, *, history=None, feed=None, clock=None, loader=None):
+    def __init__(self, activities, *, history=None, feed=None, clock=None, loader=None,
+                 records=None):
         from api.paper_history import PaperHistory
 
         config = activities.config
-        self.control = PaperControl(activities.store.connection)
-        self.account = SharedAccount(config.research_database_path)
+        # (database connection, ledger base path). Practice passes its own files.
+        connection, ledger = records or (
+            activities.store.connection, config.research_database_path,
+        )
+        self.control = PaperControl(connection)
+        self.account = SharedAccount(ledger)
         self.portfolio = PaperPortfolio(self.account, risk_per_trade_pct=config.risk_per_trade_pct)
         self.history = history or PaperHistory(activities)
         self.open_feed = feed or angelone_feed
@@ -71,6 +76,8 @@ class PaperService:
         self.failed = {}
         self.builders = {}
         self.built = {}
+        self.levels = {}  # stop and target after each candle, for the chart
+        self.older = {}  # earlier candles loaded by scrolling back, for the chart only
         self.ended = set()
         self.waiting = {}
         self.prices = {}
@@ -348,7 +355,9 @@ class PaperService:
             for slot in day_slots(sessions, resolution, day)
             if slot[1] <= now - GRACE
         ]
-        candles = self.history.candles(instrument, resolution, ended, now)
+        candles = self.history.starting(
+            instrument, resolution, ended, now, self.clock, SETTLE
+        )
         if not candles and not state:
             raise Conflict("No earlier candles are available to prepare the indicators.")
         gaps = [slot for slot in ended if slot[0] not in candles]
@@ -356,8 +365,13 @@ class PaperService:
         while gaps and ended and gaps[-1] == ended[-1] and gaps[-1][1] > now - SETTLE:
             gaps.pop()
             ended.pop()
+        today = now.astimezone(IST).date()
+        lost = [slot for slot in gaps if slot[0].astimezone(IST).date() == today]
         return dict(
-            spec=spec, resolution=resolution, state=state, gaps=gaps,
+            spec=spec, resolution=resolution, state=state, gaps=gaps, lost=lost,
+            none_today=bool(lost) and not any(
+                start.astimezone(IST).date() == today for start in candles
+            ),
             candles=[candles[start] for start, _ in ended if start in candles],
             token=self.history.token(instrument, now),
         )
@@ -383,6 +397,14 @@ class PaperService:
         runner = self.portfolio.add(spec, prepared["candles"], prepared["gaps"], now, state=state)
         if runner:
             self.failed.pop(key, None)
+            if lost := prepared["lost"]:
+                self.control.note(now, (
+                    f"{spec['name']}: {len(lost)} candle(s) from "
+                    f"{clock_time(lost[0][0])} could not be fetched."
+                ), key)
+                if prepared["none_today"]:
+                    emit("history_failed", "ERROR", service="Paper Trading",
+                         transition="Action Required")
             builder = (spec["instrument"], prepared["resolution"])
             if builder not in self.builders:
                 self.builders[builder] = CandleBuilder(prepared["resolution"])
@@ -519,6 +541,14 @@ class PaperService:
         for runner in self.portfolio.ordered():
             self._advance(runner, now)
 
+    def _note_levels(self, runner, start):
+        stop, target = runner.book.active.get("Stop"), runner.book.active.get("Target")
+        if stop or target:
+            self.levels.setdefault(runner.key, {})[start] = (
+                float(stop.terms.trigger) if stop and stop.terms.trigger else None,
+                float(target.terms.limit) if target and target.terms.limit else None,
+            )
+
     def _advance(self, runner, now):
         """Give a setup every candle that has ended, in order.
 
@@ -550,6 +580,7 @@ class PaperService:
                 self.portfolio.on_candle(runner, candle, end)
                 if runner.key not in self.portfolio.runners:
                     return
+                self._note_levels(runner, candle.timestamp)
         if missed:
             self._recover(runner, missed, now)
 

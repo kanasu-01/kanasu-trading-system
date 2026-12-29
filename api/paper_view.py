@@ -16,6 +16,14 @@ ASSUMPTIONS = (
     "Splits, bonuses and dividends are not handled. Use Sell now before one.",
 )
 
+PRACTICE_ASSUMPTIONS = [
+    "Practice plays saved candles of past days. Nothing comes from the broker.",
+    "Inside each saved candle the price moves open, low, high, then close. "
+    "If a stop and a target are both inside one candle, the stop is taken first.",
+    "In Practice, a past weekday with nothing saved is treated as a market holiday.",
+    "Practice plays one setup at a time, one whole candle after another, into later saved days.",
+]
+
 
 def view(service):
     with service.lock:
@@ -24,7 +32,7 @@ def view(service):
         account = service.account
         states = service.portfolio.saved_states() if account.opened else {}
         setups = rows(service, control, states, now)
-        return dict(
+        result = dict(
             now=now.isoformat(),
             on=control["all"],
             account=money(service, setups, now),
@@ -35,6 +43,10 @@ def view(service):
             days=days(service, account),
             assumptions=list(ASSUMPTIONS),
         )
+        if hasattr(service, "practice_state"):
+            result["practice"] = service.practice_state()
+            result["assumptions"] += PRACTICE_ASSUMPTIONS
+        return result
 
 
 def connection(service, now):
@@ -204,11 +216,25 @@ def orders(account):
     ]
 
 
+def why_sold(order, event):
+    """Why a position was sold, in the owner's words."""
+    purpose = order.get("purpose")
+    if purpose == "Stop" or event == "STOP_EXIT":
+        return "Stop-loss"
+    if purpose == "Target" or event == "TARGET_EXIT":
+        return "Target"
+    if purpose == "Exit":
+        return "Signal"
+    reason = order.get("reason") or ""
+    return "Session exit" if reason == "Scheduled square-off" else reason or None
+
+
 def trades(account):
     """One row for each buy, with its sale when it has one, newest first."""
     if not account.opened:
         return []
     known, rows_ = names(account), {}
+    placed = {event["order"]: event for event in account.history.orders}
     for entry in account.history.entries:
         fill = entry.fill
         if not fill:
@@ -218,14 +244,15 @@ def trades(account):
         row = rows_.setdefault(key, dict(
             id=key, setup=entry.allocation.setup, setup_name=name, symbol=symbol,
             quantity=0, bought_at=None, buy_price=None, sold_at=None, sell_price=None,
-            exit=None, profit=None,
+            exit=None, reason=None, profit=None,
         ))
         if fill.event == "BUY":
             row.update(quantity=fill.quantity, bought_at=entry.timestamp.isoformat(),
                        buy_price=fill.price)
         else:
             row.update(sold_at=entry.timestamp.isoformat(), sell_price=fill.price,
-                       exit=fill.event, profit=(row["profit"] or 0) + fill.net_pnl)
+                       exit=fill.event, profit=(row["profit"] or 0) + fill.net_pnl,
+                       reason=why_sold(placed.get(entry.order_id, {}), fill.event))
     return list(rows_.values())[::-1][:200]
 
 

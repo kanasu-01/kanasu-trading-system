@@ -1,3 +1,4 @@
+import sqlite3
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -141,10 +142,24 @@ def test_queued_revision_keeps_its_original_evidence(service, owner_store, monke
     assert saved.bar_records[2].executions[0].quantity == 1
     client = browser()
     signin(client, owner_store)
-    history = client.get(f"{base}/{item}/history").json()
-    assert len(history) == 1 and history[0]["summary"] == saved.summary.model_dump(
-        mode="json"
+    loads = []
+
+    def load_while_writing(evidence):
+        # Others must be able to write while a saved result is being loaded.
+        with sqlite3.connect(service.store.path, timeout=0.1) as db:
+            db.execute("BEGIN EXCLUSIVE")
+        loads.append(evidence)
+        return get_saved_backtest(evidence)
+
+    monkeypatch.setattr(
+        "api.backtest_application.get_saved_backtest", load_while_writing
     )
+    for _ in range(2):
+        history = client.get(f"{base}/{item}/history").json()
+        assert len(history) == 1 and history[0]["summary"] == saved.summary.model_dump(
+            mode="json"
+        )
+    assert loads == [completed["evidence"]]
 
 
 def test_registered_saved_variant(service, owner_store, tmp_path, monkeypatch):

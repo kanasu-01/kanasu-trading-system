@@ -110,7 +110,29 @@ def rights(source):
     return {}
 
 
+# The owner's own broker account needs no permission file or approval (M9.8.7 3.8).
+OWN_SOURCE = "angelone"
+OWN_ACTIONS = frozenset(("obtain", "use", "retain", "backup"))
+OWN_ACCESS = {
+    "convention": "IST open INR",
+    "intervals": tuple(MINUTES),
+    "from": "1990-01-01T00:00:00+05:30",
+    "through": "2100-01-01T00:00:00+05:30",
+    "spacing_seconds": 2,  # between Angel One history requests
+    **{action: True for action in OWN_ACTIONS},
+}
+
+
+def provider_exchange(listing):
+    """Angel One's name for the exchange segment a listing trades in."""
+    names = {"NSE": ("NSE", "NFO"), "BSE": ("BSE", "BFO")}
+    return names[listing.exchange][bool(listing.underlying)]
+
+
 def permit(dataset, *actions):
+    if dataset.source == OWN_SOURCE and OWN_ACTIONS.issuperset(actions):
+        return dict(OWN_ACCESS)
+    # Other sources, and CSV import and export, still need the server's file.
     grant = rights(dataset.source)
     if (
         grant.get("retain") is False

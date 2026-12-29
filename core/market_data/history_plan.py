@@ -315,17 +315,8 @@ def plan(market, archive, request, policy, authenticated, version=None, *, daily
                     if request.source != "angelone" or request.basis != "raw":
                         raise Conflict("CSV only. Supply an authorized file.")
                     grant = permit(download, "obtain", "retain", "backup", "use")
-                    if (
-                        grant.get("convention") != "IST open INR"
-                        or download.interval not in grant.get("intervals", [])
-                        or not isinstance(grant.get("exchange"), dict)
-                        or not grant["exchange"].get(key)
-                        or not isinstance(grant.get("spacing_seconds"), (float, int))
-                        or not 0 < grant["spacing_seconds"] <= 86400
-                    ):
-                        raise Conflict(
-                            "Verify provider fields, resolution and exchange."
-                        )
+                    if download.interval not in grant["intervals"]:
+                        raise Conflict("Angel One has no candles of this size.")
                     if not authenticated:
                         raise Conflict("Connect Angel One and recheck.")
                     work = list(chunks(book, download, ranges, grant))

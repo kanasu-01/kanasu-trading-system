@@ -16,6 +16,7 @@ from core.market_data.archive import (
     Dataset,
     PriceBar,
     permit,
+    provider_exchange,
     schedule,
     slots,
     space,
@@ -412,7 +413,7 @@ class HistoryService:
                 binding,
                 dataset.interval,
                 part,
-                grant["exchange"][dataset.instrument],
+                provider_exchange(item),
             )
             expected = {
                 a: b

@@ -210,8 +210,8 @@ def test_protected_chart_rights_studies_pagination_and_coverage(
             == view["rows"]
         )
         assert client.post(path, json=query | {"interval": "2m"}).status_code == 422
-        rights.write_text("{}")
-        assert client.post(path, json=query).status_code == 409
+        rights.write_text("{}")  # the owner's Angel One data needs no permission file
+        assert client.post(path, json=query).status_code == 200
         assert not client.get("/api/market/history").json()["jobs"]
 
 
