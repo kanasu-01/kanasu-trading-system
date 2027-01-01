@@ -1,9 +1,10 @@
 """Owner scoped revisions. The callers hold a single security-store transaction."""
 
+from datetime import date
 from typing import Literal
 from uuid import UUID, uuid5
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from core.execution.instructions import ExecutionSettings
 from core.market_data.reference import Interval, Record, Text
@@ -24,6 +25,14 @@ class SavedSet(Record):
     deleted: bool = False
 
 
+class Stock(Record):
+    """One stock of a setup that tests or trades several, with its NSE listing date."""
+
+    instrument: Text
+    symbol: Text
+    listed: date | None = None
+
+
 class NamedSetup(Record):
     name: Text
     revision: int = Field(ge=1, strict=True)
@@ -35,6 +44,27 @@ class NamedSetup(Record):
     overrides: dict[Text, Text] = Field(default_factory=dict)
     capital: float = Field(gt=0, allow_inf_nan=False)
     settings: ExecutionSettings
+    stocks: tuple[Stock, ...] = Field((), max_length=600, exclude_if=lambda value: not value)
+    stock_list: Literal["NIFTY 50"] | None = Field(None, exclude_if=lambda value: value is None)
+    list_date: date | None = Field(None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def valid_stocks(self):
+        if len({s.instrument for s in self.stocks}) != len(self.stocks):
+            raise ValueError("Choose each stock once.")
+        if self.stocks and self.signal != self.stocks[0].instrument:
+            raise ValueError("The first stock must be the setup's signal stock.")
+        if bool(self.stock_list) != bool(self.list_date) or self.stock_list and not self.stocks:
+            raise ValueError("Save a stock list with its date.")
+        return self
+
+    def single(self, instrument):
+        """This setup for one of its stocks."""
+        if not any(s.instrument == instrument for s in self.stocks):
+            raise Conflict("Choose a stock of this setup.")
+        return self.model_copy(update=dict(
+            signal=instrument, stocks=(), stock_list=None, list_date=None,
+        ))
 
     def bind(self, definition):
         mode = definition.execution_mode
@@ -358,6 +388,7 @@ class Selection(Record):
     overrides: dict[Text, Text] = Field(default_factory=dict)
     setup: UUID | None = Field(None, exclude_if=lambda value: value is None)
     setup_revision: int | None = Field(None, ge=1, strict=True, exclude_if=lambda value: value is None)
+    instrument: Text | None = Field(None, exclude_if=lambda value: value is None)
 
     def bind(self, db):
         _, item = load(db, self.identity)
@@ -367,11 +398,15 @@ class Selection(Record):
             if not self.setup_revision or self.selected or self.set_revision or self.overrides:
                 raise Conflict("Use the saved setup settings.")
             setup = item.setup_at(self.setup, self.setup_revision)
+            if self.instrument:
+                setup = setup.single(self.instrument)
+            elif len(setup.stocks) > 1:
+                raise Conflict("This setup has several stocks. Only Backtest can run them yet.")
             if setup.revision != self.revision or setup.settings != self.execution:
                 raise Conflict("Review the saved setup settings.")
             definition, _, values = setup.bind(item.at(self.revision))
             return Binding(selection=self, definition=definition, values=values)
-        if self.setup_revision or item.at(self.revision).execution_mode:
+        if self.setup_revision or self.instrument or item.at(self.revision).execution_mode:
             raise Conflict("Select a named setup for this strategy revision.")
         chosen = item.sets.get(self.selected)
         if (
@@ -449,6 +484,14 @@ def save_setup(db, identity, setup_id, setup, version, request, now, book):
     rules.check_roles(book)
     if not any(r.id == rules.signal and r.exchange == setup.exchange for r in book.listings):
         raise Conflict("The signal listing differs from the setup exchange.")
+    if setup.stocks:
+        if item.at(setup.revision).execution_mode != "Same instrument":
+            raise Conflict("Several stocks need a reusable strategy revision that trades its signal stock.")
+        known = {r.id: r for r in book.listings}
+        for stock in setup.stocks:
+            row = known.get(stock.instrument)
+            if not row or (row.exchange, row.kind, row.symbol) != (setup.exchange, "Equity", stock.symbol):
+                raise Conflict(f"Verify {stock.symbol} in Market Data.")
     if any(identity != setup_id and versions[-1].name.casefold() == setup.name.casefold()
            for identity, versions in item.setups.items()):
         raise Conflict("Use a distinct setup name for this strategy.")

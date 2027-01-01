@@ -917,7 +917,12 @@ def test_provider_transport_redaction_and_order_denial(
             "LOCAL", "1m", now, now + timedelta(minutes=1)
         )
 
+    # A refusal that does not say the sign-in is over keeps it (M9.8.7 5.7).
     responses.append(reply(pin, 403))
+    with pytest.raises(RuntimeError, match="data request failed"):
+        candles()
+    assert broker.authenticated()
+    responses.append(reply(pin, 401))
     with pytest.raises(RuntimeError, match="authentication required"):
         candles()
     assert not broker.authenticated()

@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 from core.market_data.reference import IST
+from core.paper_trading.portfolio import MOST_HELD, setup_of
 from core.paper_trading.setup_runner import when
 
 OLD = timedelta(seconds=60)
@@ -49,6 +50,10 @@ def view(service):
         return result
 
 
+WAITING = "Waiting for the daily candle"
+MISSED = "Missed the daily candle"
+
+
 def connection(service, now):
     """Market closed, Login needed, Data interrupted or No prices received, when it applies."""
     loaded = service.portfolio.ordered()
@@ -61,6 +66,46 @@ def connection(service, now):
     if service.heard is None or now - service.heard > OLD:
         return "No prices received"
     return None
+
+
+def health(service):
+    """(state, detail) of the named setups, for the status list. Reading it changes nothing."""
+    if not service.lock.acquire(timeout=1):
+        return "Unknown", "Named setups are busy. Check again shortly."
+    try:
+        now = service.clock()
+        control = service.control.read()
+        account = service.account
+        holdings = account.holdings() if account.opened else {}
+        on = len(control["on"]) if control["all"] else 0
+        if not on and not holdings:
+            off = "No named setup is on" if control["all"] else "Paper Trading is switched off"
+            return "Inactive", off
+        what = f"{on} named setup{'' if on == 1 else 's'} on · {len(holdings)} holding"
+        if not account.opened or account.problem:
+            problem = account.problem or "Set the starting money once."
+            return "Degraded", f"{what} · {problem}"
+        runners = service.portfolio.runners
+        wanted = set(service.portfolio.on) | set(holdings)
+        missing = [k for k in wanted if k in service.failed or k not in runners]
+        if not service.portfolio.ordered():
+            if any(k in service.failed for k in wanted):
+                return "Degraded", f"{what} · not ready. See Paper Trading."
+            return "Unknown", f"{what} · preparing"
+        problem = connection(service, now)
+        if problem == "Market closed":
+            return "Inactive", f"{what} · Market closed"
+        if problem:
+            return "Degraded", f"{what} · {problem}"
+        for key in wanted - set(missing):
+            reason = describe(service, control, key, runners[key], holdings.get(key), now)[1]
+            if reason == "No prices received":
+                missing.append(key)
+        if missing:
+            return "Degraded", f"{what} · {len(missing)} of {len(wanted)} stocks are not ready"
+        return "Operational", what
+    finally:
+        service.lock.release()
 
 
 def quote(service, key, instrument, state, now):
@@ -93,50 +138,122 @@ def rows(service, control, states, now):
     library = {entry["id"]: entry for entry in service.library()}
     account = service.account
     holdings = account.holdings() if account.opened else {}
+    # Keys of stocks that hold shares or have something saved, by setup.
+    known = {}
+    for key in [*states, *holdings]:
+        known.setdefault(setup_of(key), {})[key] = None
     # A setup that was edited away or archived stays listed while it holds shares.
     for key, state in states.items():
-        if key not in library:
+        if setup_of(key) not in library:
             spec = state["spec"]
-            library[key] = dict(
-                id=key, strategy=None, strategy_name="", name=spec["name"], version=None,
-                instrument=spec["instrument"], symbol=spec["symbol"],
+            several = "~" in key
+            entry = library[setup_of(key)] = dict(
+                id=setup_of(key), strategy=None, strategy_name="", name=spec["name"],
+                version=None, instrument=spec["instrument"],
+                symbol="Several stocks" if several else spec["symbol"],
                 interval=spec["market"]["interval"], candle=spec["market"]["interval"],
                 capital=spec["capital"], stoploss=True, intraday=False,
             )
+            if several:
+                entry["members"] = []
     result = []
     for key, entry in library.items():
-        runner = service.portfolio.runners.get(key)
-        state = states.get(key, {})
-        holding = holdings.get(key)
-        on = key in control["on"]
-        price, at, old = quote(service, key, entry["instrument"], state, now)
-        profit = account.realized(key) if account.opened else 0.0
-        if holding and price:
-            profit += (price - holding.entry_price) * holding.quantity
-        status, reason = describe(service, control, key, runner, holding, now)
-        pinned = (runner and runner.spec["binding"]["selection"]["setup_revision"]) or None
-        if on and pinned and entry["version"] and pinned != control["on"][key]["version"]:
-            reason = (reason + " The edited setup starts after this position closes.").strip()
-        elif on and entry["version"] and control["on"][key]["version"] != entry["version"]:
-            reason = (reason + " Turn off and on to use the edited setup.").strip()
+        if entry.get("members") is not None:
+            result.append(several_row(service, control, states, holdings, entry,
+                                      known.get(key, {}), now))
+            continue
+        part = stock_row(service, control, states, holdings, entry, key,
+                         entry["instrument"], entry["symbol"], now)
+        part.pop("key")
         result.append(dict(
-            entry,
-            on=on,
-            selling=key in control["sell"],
-            status=status,
-            reason=reason,
-            price=price,
-            price_at=at.isoformat() if at else None,
-            price_old=bool(price) and old,
-            position=position(service, key, holding, state) if holding else None,
-            profit=profit,
+            entry, on=key in control["on"], selling=key in control["sell"],
+            held=1 if key in holdings else 0, limit=None, **part,
         ))
     return sorted(result, key=lambda r: (not r["on"], r["name"].lower(), r["id"]))
 
 
+def stock_row(service, control, states, holdings, entry, key, instrument, symbol, now):
+    """One stock of a setup: its status, price, position and profit."""
+    account = service.account
+    setup = setup_of(key)
+    runner = service.portfolio.runners.get(key)
+    state = states.get(key, {})
+    holding = holdings.get(key)
+    on = setup in control["on"]
+    price, at, old = quote(service, key, instrument, state, now)
+    profit = account.realized(key) if account.opened else 0.0
+    if holding and price:
+        profit += (price - holding.entry_price) * holding.quantity
+    status, reason = describe(service, control, key, runner, holding, now)
+    pinned = (runner and runner.spec["binding"]["selection"]["setup_revision"]) or None
+    if on and pinned and entry["version"] and pinned != control["on"][setup]["version"]:
+        reason = (reason + " The edited setup starts after this position closes.").strip()
+    elif on and entry["version"] and control["on"][setup]["version"] != entry["version"]:
+        reason = (reason + " Turn off and on to use the edited setup.").strip()
+    return dict(
+        key=key, instrument=instrument, symbol=symbol, status=status, reason=reason,
+        price=price, price_at=at.isoformat() if at else None,
+        price_old=bool(price) and old,
+        position=position(service, key, holding, state) if holding else None,
+        profit=profit,
+    )
+
+
+def several_row(service, control, states, holdings, entry, known, now):
+    """A setup with several stocks: one switch, and each stock under it."""
+    setup = entry["id"]
+    members = {f"{setup}~{m['instrument']}": m["symbol"] for m in entry["members"]}
+    switched = control["on"].get(setup, {}).get("stocks")
+    keys = [f"{setup}~{i}" for i in switched] if switched else list(members)
+    keys += [key for key in known if key not in keys]  # shares kept from an earlier list
+    stocks = [
+        stock_row(
+            service, control, states, holdings, entry, key, key.partition("~")[2],
+            members.get(key) or states.get(key, {}).get("spec", {}).get("symbol")
+            or key.partition("~")[2], now,
+        )
+        for key in keys
+    ]
+    account = service.account
+    on = setup in control["on"]
+    held = sum(1 for stock in stocks if stock["position"])
+    blocked = sum(1 for stock in stocks if stock["status"] == "Not traded")
+    if not on:
+        status = "Holding" if held else "Off"
+        reason = "Switched off. Stop and exit rules stay active." if held else ""
+    elif not control["all"]:
+        status, reason = "Holding" if held else "Off", "Paper Trading is switched off."
+    elif not account.opened or account.problem:
+        status, reason = "Not traded", account.problem or "Set the starting money once."
+    else:
+        trading = len(stocks) - blocked
+        status = "Holding" if held else "Trading" if trading else "Not traded"
+        reasons = {stock["reason"] for stock in stocks if stock["status"] == "Not traded"}
+        waiting = sum(1 for stock in stocks if stock["reason"].startswith(WAITING))
+        missed = sum(1 for stock in stocks if stock["reason"].startswith(MISSED))
+        if waiting:
+            reason = f"{WAITING} of {waiting} of {len(stocks)} stocks."
+        elif missed:
+            reason = f"{missed} of {len(stocks)} stocks missed a daily candle. See each stock."
+        elif not blocked:
+            reason = ""
+        elif blocked == len(stocks) and len(reasons) == 1:
+            reason = reasons.pop()
+        else:
+            reason = f"{blocked} of {len(stocks)} stocks are not ready. See each stock."
+    shown = {k: v for k, v in entry.items() if k != "members"}
+    return dict(
+        shown, on=on, selling=any(stock["key"] in control["sell"] for stock in stocks),
+        status=status, reason=reason, price=None, price_at=None,
+        price_old=any(stock["position"] and stock["price_old"] for stock in stocks),
+        position=None, profit=sum(stock["profit"] for stock in stocks), held=held,
+        limit=control.get("limits", {}).get(setup, MOST_HELD), stocks=stocks,
+    )
+
+
 def describe(service, control, key, runner, holding, now):
     """(status, reason). Status is Off, Holding, Waiting to buy, Trading or Not traded."""
-    on = key in control["on"]
+    on = setup_of(key) in control["on"]
     account = service.account
     status = "Holding" if holding else "Off"
     if key in control["sell"]:
@@ -155,13 +272,19 @@ def describe(service, control, key, runner, holding, now):
     if not runner:
         return status, "Preparing earlier candles."
     instrument = runner.spec["instrument"]
+    if waited := service.awaited.get(key):
+        return status, f"{WAITING} of {waited:%d %b}."
+    missed = runner.missed_daily()
+    missed = missed and f"{MISSED} of {missed:%d %b}. No signals until it arrives."
     if not service.market_open(now, instrument):
-        return status, "Market closed"
+        return status, missed or "Market closed"
     if service.since is None:
         return status, service.feed_problem or "Connecting to live prices."
     seen = service.prices.get(instrument)
     if not seen or now - seen[1] > OLD:
         return status, "No prices received"
+    if missed:
+        return status, missed
     if holding:
         return status, ""
     return ("Waiting to buy" if runner.waiting_entry else "Trading"), ""
@@ -185,7 +308,7 @@ def money(service, setups, now):
         available=account.cash - reserved - unsettled,
         total=total,
         today=total - start["value"] if start["date"] == today.isoformat() else 0.0,
-        old=any(s["position"] and s["price_old"] for s in setups),
+        old=any(s["held"] and s["price_old"] for s in setups),
     )
 
 

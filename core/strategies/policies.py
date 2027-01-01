@@ -300,6 +300,11 @@ class Size(Conditional):
             else:
                 high = mid - 1
         if not low:
+            if self.method == "Capital" and unit_funds * lot > self.amount:
+                raise Blocked(
+                    f"One share or lot costs ₹{unit_funds * lot:,.2f}, "
+                    f"more than the ₹{self.amount:,.2f} set for one trade."
+                )
             raise Blocked("Less than one share or lot")
         return low * lot
 

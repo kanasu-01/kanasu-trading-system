@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -27,6 +28,7 @@ from core.config.backtest_config import BacktestConfig
 from core.config.loaders import load_app_config
 from core.market_data.historical_source import HistoricalSource
 from core.market_data.historical_source_factory import create_historical_source
+from core.market_data.reference import IST
 from core.research.backtest_research_orchestrator import (
     BacktestResearchOrchestrator,
 )
@@ -416,18 +418,54 @@ def summarize_saved_backtest(evidence_id: str) -> ResultSummary:
         before_fees=bool(facts),
         incomplete_candles=bool(facts.get("coverage", {}).get("gaps")),
     )
-    _keep_summary(_summary_file(evidence_id), summary)
+    _keep_summary(_summary_file(evidence_id), summary.model_dump_json())
     return summary
 
 
-def _keep_summary(target: Path, summary: ResultSummary) -> None:
+def stock_figures(evidence_id: str) -> dict:
+    """One stock's row in a run over several stocks, from its verified saved result."""
+    target = _summary_file(evidence_id).with_name(evidence_id + ".stock.v1.json")
+    try:
+        return json.loads(target.read_bytes())
+    except (OSError, ValueError):
+        pass
+    config = load_app_config()
+    _, _, session_id, _, payload = load_saved_backtest(
+        config.research_database_path, config.research_artifact_root, evidence_id,
+    )
+    result = BacktestResult(
+        trades=[Trade(**trade) for trade in payload["trades"]],
+        bar_records=TypeAdapter(list[BarRecord]).validate_python(payload["bar_records"]),
+        session_id=session_id,
+        initial_capital=payload["initial_capital"],
+    )
+    summary = PerformanceMetrics.summarize_backtest(result)
+    facts = _standalone_facts(result) or {}
+    days = sorted({bar.timestamp.astimezone(IST).date() for bar in result.bar_records})
+    figures = dict(
+        first=days[0].isoformat() if days else None,
+        last=days[-1].isoformat() if days else None,
+        days=len(days),
+        trades=len(result.trades),
+        won=summary["net_profitable_trade_count"],
+        lost=summary["net_losing_trade_count"],
+        returns=[trade.pnl_pct for trade in result.trades],
+        profit=summary["net_realized_pnl"],
+        drawdown_pct=summary["max_equity_drawdown_pct"],
+        incomplete_candles=bool(facts.get("coverage", {}).get("gaps")),
+    )
+    _keep_summary(target, json.dumps(figures))
+    return figures
+
+
+def _keep_summary(target: Path, text: str) -> None:
     # A saved copy only speeds up the list, so failing to keep it is not an error.
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", dir=target.parent, suffix=".tmp", delete=False,
         ) as draft:
-            draft.write(summary.model_dump_json())
+            draft.write(text)
         try:
             os.replace(draft.name, target)
         finally:

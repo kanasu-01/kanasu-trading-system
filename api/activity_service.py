@@ -1,7 +1,8 @@
 """Application lifetime for the local research queue, independent of HTTP sessions."""
 
 from dataclasses import replace
-from datetime import datetime, timezone
+import logging
+from datetime import date, datetime, timezone
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
@@ -34,6 +35,9 @@ from core.strategies.policies import Blocked, MissingFillTerms
 from core.strategies.saved_strategy import SavedStrategy
 from core.walk_forward.standalone import NotEnoughData
 from core.walk_forward.standalone_store import WalkForwardStore
+
+
+logger = logging.getLogger(__name__)
 
 
 def timestamp():
@@ -101,7 +105,8 @@ class ActivityService:
         self.unavailable = Event()
         self.batch_turn = False
 
-    def submit(self, key, request, *, named_setup=None, market_version=None, walk_forward=False):
+    def submit(self, key, request, *, named_setup=None, market_version=None, walk_forward=False,
+               group=None, software=None):
         existing = self.store.existing(key)
         if existing:
             if (
@@ -110,10 +115,11 @@ class ActivityService:
                 or configuration(existing)["request"] != request.model_dump(mode="json")
                 or configuration(existing).get("named_setup") != named_setup
                 or bool(configuration(existing).get("walk_forward")) != walk_forward
+                or configuration(existing).get("group") != group
             ):
                 raise Conflict("Request identity conflicts with the original Backtest.")
             return existing
-        identity = backtests.GitSoftwareIdentityProvider().resolve()
+        identity = software or backtests.GitSoftwareIdentityProvider().resolve()
         payload = dict(
             request=request.model_dump(mode="json"),
             risk=self.config.risk_per_trade_pct,
@@ -125,6 +131,8 @@ class ActivityService:
             payload.update(named_setup=named_setup, market_version=market_version)
             if walk_forward:
                 payload["walk_forward"] = True
+            if group:
+                payload["group"] = group
         else:
             payload["market"] = backtest(self.market, request)
         if isinstance(request.strategy_params, Selection):
@@ -146,6 +154,13 @@ class ActivityService:
             row = self.store.submit(key, "Backtest", payload, archive=self.history.archive)
         self.wake.set()
         return row
+
+    def _keep_figures(self, key):
+        """Work out this stock's row now, so that the table of all stocks opens quickly."""
+        try:
+            backtests.stock_figures(self.store.get(key)["evidence"])
+        except Exception:
+            logger.exception("The row for one stock could not be worked out")
 
     def submit_wfa(self, key, revision, trials):
         # A duplicate read must still work after admission settings change.
@@ -365,6 +380,7 @@ class ActivityService:
                     def report_preparation(stage):
                         self.store.report(key, "preparing", {"stage": stage})
 
+                    listed = (payload.get("group") or {}).get("listed")
                     try:
                         if request.start.hour == request.start.minute == 0:
                             raise Conflict("Use candle-based session coverage.")
@@ -378,7 +394,8 @@ class ActivityService:
                     except (Conflict, ValueError, IncompleteHistoricalCoverageError):
                         try:
                             scored, market, prep, digest = prepare_named_history(
-                                self, request, binding, payload["market_version"], report_preparation
+                                self, request, binding, payload["market_version"], report_preparation,
+                                listed=date.fromisoformat(listed) if listed else None,
                             )
                         except Blocked as error:
                             raise CoverageBlocked(str(error)) from error
@@ -426,7 +443,9 @@ class ActivityService:
                         preparation=payload.get("preparation"),
                         **({"coverage": payload["coverage"]} if "coverage" in payload else {}),
                     )
-            self.reconcile(row)
+            done = self.reconcile(row) == "completed"
+            if done and payload.get("group") and not payload.get("walk_forward"):
+                self._keep_figures(key)
         except (CoverageBlocked, MissingCandles, MissingFillTerms) as error:
             if isinstance(error, MissingCandles):
                 progress = {"stage": "Insufficient data to evaluate", "gaps": error.gaps}

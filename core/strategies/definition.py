@@ -132,8 +132,10 @@ class RuleLogic(Record):
                 raise ValueError("Disabling linked protection requires a positional long strategy.")
             if self.leave or self.maxMinutes or self.maxCandles or self.maxSessions:
                 raise ValueError("Remove the session exit and holding limits for an exit-signal-only strategy.")
-            if any(size.method not in ("Quantity", "Skip") for size in self.long.sizes):
-                raise ValueError("Choose fixed quantity for a strategy without linked protection.")
+            if any(size.method not in ("Quantity", "Capital", "Skip") for size in self.long.sizes):
+                raise ValueError(
+                    "Choose fixed quantity or fixed money (Capital) for a strategy without linked protection."
+                )
             if any(
                 r.measure in ("Risk per trade", "Minimum reward/risk")
                 or r.response in ("Close and suspend", "Terminate")

@@ -58,6 +58,7 @@ let kept = { version: 0, base: 0, saved: null as number | null, values: {} as ob
 beforeEach(() => {
   kept = { version: 0, base: 0, saved: null, values: {} };
   vi.mocked(apiRequest).mockImplementation(async (path, init) => {
+    if (path === "/backtesting/runs") return [] as never;
     if (!path.startsWith("/workspace/")) return [...rows] as never;
     if (init?.method === "PUT") {
       const sent = JSON.parse(init.body as string);
@@ -245,10 +246,69 @@ it("tries a failed result row once more", async () => {
   let calls = 0;
   vi.mocked(apiRequest).mockImplementation(async (path: string) => {
     if (path === "/backtest/result-rows") return [...rows] as never;
+    if (path === "/backtesting/runs") return [] as never;
     if (++calls === 1) throw new Error("clash");
     return row(1).summary as never;
   });
   open("/backtest?section=past");
   expect(await screen.findByText(/before fees/)).toBeInTheDocument();
   expect(calls).toBe(2);
+});
+
+const heading = {
+  id: "11111111-1111-1111-1111-111111111111", name: "RSI-2 · NIFTY 50 · 1d", stock_list: "NIFTY 50",
+  list_date: "2026-12-31", first: "2016-01-01", last: "2025-12-31", started: "2026-06-01T00:00:00+00:00",
+  stocks: 3, finished: 3, done: 2, waiting: 0, failed: 1, stopped: 0, results: ["result-1", "result-2"],
+};
+
+function withRun() {
+  vi.mocked(apiRequest).mockImplementation(async (path) => {
+    if (path === "/backtest/result-rows") return [...rows] as never;
+    if (path === "/backtesting/runs") return [heading] as never;
+    if (path.startsWith("/backtesting/runs/"))
+      return {
+        ...heading,
+        totals: { tested: 1, in_profit: 0, trades: 1, average_return_pct: 1, median_return_pct: 1 },
+        rows: [{
+          instrument: "a", symbol: "STOCK1", state: "completed", evidence: "result-1", reason: null,
+          figures: {
+            first: "2016-01-01", last: "2025-12-31", days: 10, trades: 1, won: 1, lost: 0,
+            average_return_pct: 1, profit: 5, drawdown_pct: 0.1, incomplete_candles: false,
+          },
+        }],
+      } as never;
+    return kept as never;
+  });
+}
+
+it("lists a run of several stocks once and goes from its table to a stock and back", async () => {
+  rows = [row(2), row(1), row(0)];
+  withRun();
+  open("/backtest?section=past");
+  // The run stands for its two stocks; the single result stays.
+  expect(await screen.findByText("2 results · page 1 of 1")).toBeInTheDocument();
+  expect(screen.getByText("3 stocks · 2 done · 0 waiting · 1 failed")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /STOCK2/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "SMACrossOver · STOCK0 · 15m" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "RSI-2 · NIFTY 50 · 1d" }));
+  fireEvent.click(await screen.findByRole("button", { name: "STOCK1" }));
+  expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Chosen result" })).toHaveTextContent("RSI-2 · NIFTY 50 · 1d · STOCK1");
+  fireEvent.click(screen.getByRole("button", { name: "‹ All stocks of RSI-2 · NIFTY 50 · 1d" }));
+  expect(await screen.findByRole("heading", { name: "Results for all stocks" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "‹ All past results" }));
+  expect(screen.getByText("2 results · page 1 of 1")).toBeInTheDocument();
+});
+
+it("opens on the table of all stocks when the latest result is a run", async () => {
+  rows = [row(2), row(1), row(0)];
+  withRun();
+  open();
+  expect(await screen.findByRole("heading", { name: "Results for all stocks" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Chosen result" })).toHaveTextContent("RSI-2 · NIFTY 50 · 1d");
+  expect(getSavedBacktest).not.toHaveBeenCalled();
+  expect(screen.queryByText("New result ready")).toBeNull();
+  // Back on the list, the box still names the run.
+  fireEvent.click(screen.getByRole("button", { name: "‹ All past results" }));
+  expect(screen.getByRole("button", { name: "Chosen result" })).toHaveTextContent("RSI-2 · NIFTY 50 · 1d");
 });

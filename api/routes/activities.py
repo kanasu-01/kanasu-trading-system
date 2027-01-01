@@ -51,6 +51,7 @@ def describe(row, service, *, detail=False):
         result.update(
             strategy=payload["request"]["strategy_id"], instrument=payload["request"]["symbol"],
             walk_forward=bool(payload.get("walk_forward")),
+            run=(payload.get("group") or {}).get("id"),
         )
     if detail:
         result["configuration"] = payload

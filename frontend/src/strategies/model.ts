@@ -112,7 +112,15 @@ export type Setup = {
   overrides: Record<string, string>;
   capital: number;
   settings: import("@/components/orderSettings").Settings;
+  stocks?: Stock[];
+  stock_list?: "NIFTY 50" | null;
+  list_date?: string | null;
 };
+export type Stock = { instrument: string; symbol: string; listed: string | null };
+export const stocksLabel = (setup: { stocks?: Stock[]; stock_list?: string | null; symbol?: string }) =>
+  (setup.stocks?.length ?? 0) > 1
+    ? `${setup.stock_list ?? "Several stocks"} (${setup.stocks!.length} stocks)`
+    : setup.stocks?.[0]?.symbol ?? setup.symbol ?? "";
 export type Entry = {
   exchange?: string;
   instrumentType?: string;

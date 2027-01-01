@@ -51,13 +51,20 @@ def named_setups(request: Request):
     return result
 
 
-def setup_request(service, body):
+def chosen_setup(body):
     with security_store().transaction() as (db, _):
         _, item = load(db, body.strategy)
         if not item or item.state != "Current":
             raise Conflict("Select a current strategy setup.")
-        setup = item.setup_at(body.setup, body.version)
-    book, version = service.market.current()
+        return item.setup_at(body.setup, body.version)
+
+
+def setup_request(service, body, *, instrument=None, current=None):
+    """The request for a setup, or for one stock of a setup that has several."""
+    setup = chosen_setup(body)
+    if instrument:
+        setup = setup.single(instrument)
+    book, version = current or service.market.current()
     if not book:
         raise Conflict("Load verified historical market records in Market Data.")
     listing = next((i for i in book.listings if i.id == setup.signal and i.exchange == setup.exchange), None)
@@ -86,7 +93,8 @@ def setup_request(service, body):
         timeframe=setup.settings.resolution or setup.interval, strategy_id=str(body.strategy),
         start=start, end=end, timezone="Asia/Kolkata", initial_capital=setup.capital,
         strategy_params=Selection(identity=body.strategy, revision=setup.revision, setup=body.setup,
-                                  setup_revision=body.version, execution=setup.settings),
+                                  setup_revision=body.version, execution=setup.settings,
+                                  instrument=instrument),
     )
     return request, version
 
@@ -94,6 +102,13 @@ def setup_request(service, body):
 @router.post("/setups/start", status_code=202)
 def start_named_setup(request: Request, body: StartSetup, request_id: Identity):
     service = workers(request)
+    if len((setup := chosen_setup(body)).stocks) > 1:
+        from api import stock_runs
+
+        try:
+            return stock_runs.start(service, request_id, body, setup)
+        except ValueError as exc:
+            raise Conflict(str(exc)) from exc
     key = str(request_id)
     inputs = body.model_dump(mode="json")
     if existing := service.store.existing(key):

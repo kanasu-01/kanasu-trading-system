@@ -159,9 +159,33 @@ def remove(service, request, activities):
         )
 
 
+def pinned_records(payload):
+    return [payload, payload.get("preparation") or {}, *payload.get("selected", [])]
+
+
+def pin_rows(history, payload):
+    """Revision and stored digest of every pinned price row. Removing prices changes the
+    digest, so this is enough to confirm, under a write lock, what was checked before it."""
+    revisions = sorted({
+        revision for record in pinned_records(payload)
+        for revision in ((record.get("market") or {}).get("archive") or {}).get("versions", ())
+        if revision
+    })
+    found = {}
+    if history is not None:
+        for start in range(0, len(revisions), 500):
+            part = revisions[start:start + 500]
+            marks = ",".join("?" * len(part))
+            found.update(history.execute(
+                f"SELECT revision,digest FROM historical_events WHERE revision IN ({marks})", part
+            ).fetchall())
+    return found
+
+
 def check_pins(history, payload, *, research, restoring=False):
-    """Run under the research write lock on admission, and on consistent backup cuts."""
-    for record in [payload, payload.get("preparation") or {}, *payload.get("selected", [])]:
+    """Run on consistent backup cuts and on admission. It rebuilds every pinned candle, so
+    a large test takes minutes: do not hold the research write lock around it."""
+    for record in pinned_records(payload):
         market = record.get("market") or {}
         pin = market.get("archive")
         if not pin:

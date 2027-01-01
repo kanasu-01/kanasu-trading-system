@@ -20,6 +20,11 @@ class Switch(BaseModel):
     on: bool
 
 
+class StockLimit(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    stocks: int = Field(ge=1, le=600)
+
+
 class StartMoney(BaseModel):
     model_config = ConfigDict(extra="forbid")
     amount: float = Field(gt=0, le=10**12, allow_inf_nan=False)
@@ -64,6 +69,12 @@ def switch_setup(request: Request, setup: UUID, body: Switch):
     return view(paper(request))
 
 
+@router.post("/setups/{setup}/limit")
+def stock_limit(request: Request, setup: UUID, body: StockLimit):
+    paper(request).set_limit(str(setup), body.stocks)
+    return view(paper(request))
+
+
 @router.post("/setups/{setup}/sell")
 def sell(request: Request, setup: UUID):
     paper(request).sell_now(str(setup))
@@ -71,8 +82,10 @@ def sell(request: Request, setup: UUID):
 
 
 @router.get("/chart")
-def price_chart(request: Request, setup: UUID, back: int = 0):
-    return chart(paper(request), str(setup), back=back)
+def price_chart(request: Request, setup: UUID, back: int = 0, stock: str = ""):
+    # A setup with several stocks draws one of them.
+    key = f"{setup}~{stock}" if stock else str(setup)
+    return chart(paper(request), key, back=back)
 
 
 # Practice has its own addresses, so a request for it can never reach the real account.

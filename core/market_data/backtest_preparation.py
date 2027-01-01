@@ -190,7 +190,7 @@ def prepared_strategy(binding, test, warmup, candles):
     })
     completed = [primary for candle in candles if (primary := strategy.completed(candle))]
     # With disclosed gaps the strategy rebuilds during the run instead.
-    if not strategy.gaps and len(completed) < strategy.decision_bars():
+    if not (strategy.gaps or strategy.short_history) and len(completed) < strategy.decision_bars():
         raise Conflict(
             f"Indicator preparation requires {strategy.decision_bars()} complete strategy "
             f"candles. Verified {len(completed)}."

@@ -8,6 +8,7 @@ from api.history_service import fetch
 from api.named_history import as_candle, broker_binding, recover, session_on
 from api.live_service import channel_for
 from core.config.historical_source_policy import HistoricalSourcePolicy
+from core.entities.candle import Candle
 from core.market_data.admission import standalone_archive_rows
 from core.market_data.angelone_local import candles as local_candles
 from core.market_data.archive import Dataset, permit, provider_exchange
@@ -185,6 +186,9 @@ class PaperHistory:
             grant = permit(dataset, "obtain", "use")
             binding = broker_binding(book, listing)
             start, end = slots[0][0], slots[-1][1]
+            daily = dataset.interval == "1d"
+            if daily:  # Angel One stamps a daily candle at the start of its day.
+                start = start.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
             found = fetch(
                 listing,
                 binding.model_copy(update={"start": min(binding.start, start),
@@ -196,5 +200,11 @@ class PaperHistory:
             )
         except (Conflict, KeyError, ValueError, RuntimeError, ConnectionError, TimeoutError):
             return {}
+        if daily:
+            days = {a.astimezone(IST).date(): a for a, _ in slots}
+            return {
+                days[day]: Candle(days[day], c.open, c.high, c.low, c.close, c.volume)
+                for c in found if (day := c.timestamp.astimezone(IST).date()) in days
+            }
         wanted = {a for a, _ in slots}
         return {c.timestamp.astimezone(IST): c for c in found if c.timestamp in wanted}

@@ -3,6 +3,7 @@ import { Dialog } from "@/auth/Dialogs";
 import { money, gain, rate, marketTime } from "@/lib/display";
 import { toUnixSeconds } from "@/chart/utils/time";
 import { formatFillPrice } from "@/chart/utils/price";
+import { download } from "@/lib/csv";
 
 type Cell = number | string | null | undefined;
 type Column<T> = {
@@ -34,23 +35,6 @@ function display(value: Cell, type?: Column<unknown>["type"]) {
     default:
       return value.toLocaleString("en-IN");
   }
-}
-function quote(value: Cell) {
-  const text = value == null ? "N/A" : String(value);
-  const prefix =
-    typeof value === "string" && /^\s*[=+@\-\t\r]/.test(text) ? "'" : "";
-  return '"' + prefix + text.replaceAll('"', '""') + '"';
-}
-function download(name: string, data: Cell[][]) {
-  const csv = data.map((row) => row.map(quote).join(",")).join("\r\n");
-  const url = URL.createObjectURL(
-    new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name + ".csv";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 const pageSize = 25;
 export function RecordsTable<T>({ name, dataset, rows, columns }: Props<T>) {

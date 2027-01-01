@@ -168,6 +168,10 @@ class PracticeService(PaperService):
         self.paths = {}
         self._clear()  # A new run of Kanasu starts Practice from zero.
 
+    def library(self):
+        """Practice plays one stock, so setups with several stocks are not offered."""
+        return [entry for entry in super().library() if not entry.get("members")]
+
     # ------------------------------------------------- the player
 
     def loop(self):
@@ -248,7 +252,7 @@ class PracticeService(PaperService):
     def _day_end(self):
         day = self.now.astimezone(IST).date()
         ends = [
-            s.end for s in self._sessions(None) if s.start.astimezone(IST).date() == day
+            s.end for s in self._sessions(None, day)
         ]
         closing = max(ends, default=datetime.combine(day, time(15, 30), IST))
         return closing + AFTER_CLOSE

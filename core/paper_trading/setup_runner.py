@@ -23,6 +23,7 @@ from core.strategies.conditions import Evaluation
 from core.strategies.library import Binding
 from core.strategies.saved_strategy import SavedStrategy
 from core.market_data.reference import IST
+from core.paper_trading.candles import DayIndex
 
 STRATEGY_FIELDS = (
     "armed", "suspension", "losses", "trades", "held", "held_sessions", "target", "position",
@@ -97,6 +98,8 @@ class SetupRunner:
         self.holds = {}
         self.realized = 0.0
         self.sell_requested = False
+        self.limit = None  # most stocks its several-stock setup may hold at once
+        self._index = None
         self.day_value = 0.0
         self.own = dict(date=None, start=0.0, last=0.0, peak=0.0, day_peak=0.0, losing_days=0)
         self.mark = None
@@ -199,6 +202,7 @@ class SetupRunner:
         self.sell_requested = self.sell_requested and bool(self.position)
         if self.processor.recovering:
             return
+        self.drop_missed_entry(update.timestamp)
         if not self.in_session(update.timestamp):
             return
         marker = (update.timestamp, update.sequence)
@@ -208,6 +212,12 @@ class SetupRunner:
             return
         if self.sell_requested and self.position and "Mandatory" not in self.book.active:
             self.book.request_exit(update.timestamp, self.symbol, "Sell now")
+        if (sale := self.processor.late_sale) is not None:
+            if not self.position:
+                self.processor.late_sale = None
+            elif not {"Exit", "Mandatory"} & set(self.book.active):
+                # A daily candle that arrived late called for a sale.
+                self.book.request_exit(update.timestamp, self.symbol, "Exit", sale)
         self.processor.on_live_market_update(update, False)
         self.observe_results()
 
@@ -215,13 +225,55 @@ class SetupRunner:
         """One completed candle that was watched from start to end."""
         if not self.marked_at or self.marked_at < candle.timestamp:
             self.mark, self.marked_at = candle.close, candle.timestamp
+        daily = self.strategy.resolution == "1d"
+        if daily:
+            # An order from this close waits for the next session, however late the
+            # candle arrived after it.
+            session = self.strategy.at(candle.timestamp)
+            self.drop_missed_entry(session.end)
+            if not self.book.session or self.book.session.start < session.start:
+                self.book.session = session
         self.processor.on_live_completed_candle(candle)
+        if daily:
+            self.book.after_close.clear()
         self.observe_results()
 
     def interrupt(self, at, reason):
-        """A data break. Waiting purchases expire and nothing fills on missed prices."""
+        """A data break. Waiting purchases expire and nothing fills on missed prices.
+
+        One from a daily close waits until the next session has opened.
+        """
         self.processor.recovering = True
-        self.cancel_entry(at, reason)
+        if not self.before_its_open(at):
+            self.cancel_entry(at, reason)
+
+    def before_its_open(self, at):
+        closed = self.book.expired_session
+        return (
+            self.strategy.resolution == "1d" and closed is not None
+            and not any(s.continuous and closed < s.start <= at for s in self.strategy.sessions)
+        )
+
+    def drop_missed_entry(self, at):
+        """A purchase from a daily close is for the next session only."""
+        closed = self.book.expired_session
+        if (
+            self.strategy.resolution == "1d" and self.waiting_entry and closed is not None
+            and any(s.continuous and closed < s.start and s.end <= at
+                    for s in self.strategy.sessions)
+        ):
+            self.cancel_entry(
+                max(at, self.account.last_at), "Its session passed while Kanasu was not running."
+            )
+
+    def missed_daily(self):
+        """The newest daily candle that is still missing and still stops signals."""
+        strategy = self.strategy
+        if strategy.resolution != "1d" or not strategy.gaps:
+            return None
+        start, end = max(strategy.gaps)
+        later = sum(1 for candle in self.processor.series if candle.timestamp >= end)
+        return start if later <= strategy.decision_bars() else None
 
     def resume(self):
         """Prices are arriving again. Missed candles still follow through catch_up."""
@@ -253,17 +305,43 @@ class SetupRunner:
         self.book.expire(session.end, "Session ended")
         self.record(self.book)
 
+    def session_index(self):
+        """This setup's sessions by day, built again only if its calendar is replaced."""
+        if self._index is None or self._index.source is not self.strategy.sessions:
+            self._index = DayIndex(self.strategy.sessions)
+        return self._index
+
+    def sessions_on(self, day):
+        return self.session_index().of.get(day, ())
+
     def in_session(self, at):
         return any(
-            s.continuous and s.known <= at and s.contains(at) for s in self.strategy.sessions
+            s.continuous and s.known <= at and s.contains(at)
+            for s in self.sessions_on(at.astimezone(IST).date())
         )
 
     # ------------------------------------------------- ledger records
+
+    def check_room(self):
+        """Refuse a purchase when the setup already has as many stocks as it may hold."""
+        if self.limit is None:
+            return
+        stem = self.key.partition("~")[0] + "~"
+        taken = set(self.account.holdings()) | {
+            entry.allocation.setup for entry in self.account.reservations().values()
+        }
+        count = sum(1 for key in taken if key != self.key and key.startswith(stem))
+        if count >= self.limit:
+            raise ValueError(
+                f"The setup already has {count} stocks held or being bought. "
+                f"Its limit is {self.limit}."
+            )
 
     def reserve_estimate(self, event_at):
         """Set money aside when a purchase is accepted, or reject it with the reason."""
         entry, strategy, book = self.waiting_entry, self.strategy, self.book
         try:
+            self.check_room()
             listing_at = strategy.terms_time(event_at)
             tick = book.terms_at(listing_at)
             signal = next(
@@ -450,6 +528,7 @@ class SetupRunner:
             mark=self.mark,
             marked_at=stamp(self.marked_at),
             sell_requested=self.sell_requested,
+            late_sale=self.processor.late_sale,
             last_completed=stamp(self.last_completed),
         )
 
@@ -516,6 +595,7 @@ class SetupRunner:
         self.own = dict(state["own"])
         self.mark, self.marked_at = state["mark"], when(state["marked_at"])
         self.sell_requested = state["sell_requested"]
+        self.processor.late_sale = state.get("late_sale")
         self.processor.last_completed = when(state["last_completed"])
 
 

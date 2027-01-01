@@ -8,6 +8,7 @@ const at = (p: { start: string; end: string }) =>
 export function StandaloneFacts({ facts }: { facts: Facts }) {
   const { requested, observed, warmup, gaps, no_trades, excluded_sessions } =
     facts.coverage;
+  const { special_sessions, uncovered_years } = facts.coverage;
   const position = facts.open_position;
   return (
     <section className="space-y-2 text-sm" aria-label="Coverage and assumptions">
@@ -37,6 +38,15 @@ export function StandaloneFacts({ facts }: { facts: Facts }) {
         <p>
           Closed sessions skipped:{" "}
           {excluded_sessions.map((s) => s.date).join(", ")}
+        </p>
+      )}
+      {!!special_sessions?.length && (
+        <p>Special sessions included: {special_sessions.map(at).join(", ")}</p>
+      )}
+      {!!uncovered_years?.length && (
+        <p>
+          No exchange holiday list is held for {uncovered_years.join(", ")}, so
+          a holiday there counts as missing data.
         </p>
       )}
       {!!no_trades?.length && (

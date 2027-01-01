@@ -13,6 +13,7 @@ from time import monotonic
 from api.paper_service import BLOCKED
 from api.paper_view import trades
 from core.market_data.indicators import lines as study_lines
+from core.paper_trading.portfolio import setup_of
 from core.paper_trading.setup_runner import when
 from core.strategies.conditions import (
     ARITHMETIC, COMPARE, CROSS, OUTPUTS, Evaluation,
@@ -215,7 +216,7 @@ def why_not(service, key, control, account):
         return account.problem or "Set the starting money once."
     if key in service.failed:
         return service.failed[key][0]
-    if key in control["on"] and control["all"]:
+    if setup_of(key) in control["on"] and control["all"]:
         return "Preparing earlier candles."
     return "Switch this setup on in Controls to see its live chart."
 

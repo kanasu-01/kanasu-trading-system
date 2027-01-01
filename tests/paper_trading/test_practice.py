@@ -207,7 +207,10 @@ def test_the_chart_opens_with_250_earlier_candles_and_trading_is_unchanged(pract
 
 def test_scrolling_back_loads_more_saved_candles_in_practice(practice, tmp_path):
     days = (DAY - timedelta(days=back) for back in range(1, 29))
-    earlier = [c for day in days if day.weekday() < 5 for c in flat(day)]
+    christmas = (DAY.year - 1, 12, 25)  # An exchange holiday: no session that day.
+    earlier = [c for day in days
+               if day.weekday() < 5 and (day.year, day.month, day.day) != christmas
+               for c in flat(day)]
     path = tmp_path / "longer.sqlite3"
     save(path, "ABC", "5m", earlier + moving_day(DAY))
     service = PracticeService(practice.history.service, path)

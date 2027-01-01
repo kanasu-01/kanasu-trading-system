@@ -101,6 +101,7 @@ def test_no_calendar_downloads_only_gaps_and_preserves_downloaded_candles(backup
     monkeypatch.setattr(named_history, "fetch", fetch)
     _, partial, _, _ = named_history.prepare(service, request, binding, 1, lambda stage: None)
     requests = [missing[1]] if registered else list(missing)
+    requests.append(missing[1])  # Still missing after the blocks, so asked once more.
     assert received == [(at, at + step) for at in requests]
     assert partial["gaps"] == [dict(period="test", interval="5m", start=missing[1].isoformat(),
                                     end=(missing[1] + step).isoformat(), reason="Reason unknown")]

@@ -28,6 +28,7 @@ vi.mock("@/api/paperViewApi", () => ({
     switchSetup: vi.fn(),
     sellNow: vi.fn(),
     chart: vi.fn(),
+    stockLimit: vi.fn(),
   },
   practiceApi: { view: vi.fn(), command: vi.fn(), chart: vi.fn() },
 }));
@@ -235,6 +236,7 @@ beforeEach(() => {
   api.switchSetup.mockReset().mockResolvedValue(view);
   api.sellNow.mockReset().mockResolvedValue(view);
   api.startMoney.mockReset().mockResolvedValue(view);
+  api.stockLimit.mockReset().mockResolvedValue(view);
   api.chart.mockReset().mockResolvedValue(chart);
   rehearsal.chart.mockReset().mockResolvedValue(chart);
   rehearsal.view.mockReset().mockResolvedValue({ ...view, practice });
@@ -294,6 +296,55 @@ describe("Paper Trading screen", () => {
       ),
     );
     expect(screen.getByLabelText("Setup")).toHaveValue("one");
+  });
+
+  it("shows a setup with several stocks under its one switch", async () => {
+    const stock = (symbol: string, holding: boolean) => ({
+      key: `many~${symbol}`,
+      instrument: symbol,
+      symbol,
+      status: holding ? ("Holding" as const) : ("Trading" as const),
+      reason: "",
+      price: 105,
+      price_at: null,
+      price_old: false,
+      position: holding ? setup.position : null,
+      profit: holding ? 15 : 0,
+    });
+    const many: PaperSetup = {
+      ...setup,
+      id: "many",
+      name: "Fifty",
+      symbol: "NIFTY 50",
+      price: null,
+      price_at: null,
+      price_old: false,
+      position: null,
+      reason: "",
+      held: 1,
+      limit: 10,
+      stocks: [stock("AAA", false), stock("BBB", true)],
+    };
+    api.view.mockResolvedValue({ ...view, setups: [many] });
+    api.stockLimit.mockResolvedValue({ ...view, setups: [many] });
+    open("?section=controls");
+    const limit = await screen.findByLabelText(
+      "Most stocks held at once for Fifty",
+    );
+    expect(limit).toHaveValue(10);
+    fireEvent.change(limit, { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save limit" }));
+    await waitFor(() => expect(api.stockLimit).toHaveBeenCalledWith("many", 4));
+    fireEvent.click(screen.getByText("2 stocks · holding 1"));
+    fireEvent.click(screen.getByRole("button", { name: "AAA", hidden: true }));
+    await screen.findByText(/Chart of 3 candles/);
+    expect(api.chart).toHaveBeenLastCalledWith("many", undefined, "AAA");
+    fireEvent.change(screen.getByLabelText("Stock"), {
+      target: { value: "BBB" },
+    });
+    await waitFor(() =>
+      expect(api.chart).toHaveBeenLastCalledWith("many", undefined, "BBB"),
+    );
   });
 
   it("shows one part at a time from the section menu", async () => {

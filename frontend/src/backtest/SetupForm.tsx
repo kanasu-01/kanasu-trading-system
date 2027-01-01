@@ -4,7 +4,7 @@ import { SessionContext } from "@/auth/session";
 import { apiRequest } from "@/api/apiClient";
 import { useMarket } from "@/components/useMarket";
 import { money } from "@/lib/display";
-import type { Setup } from "@/strategies/model";
+import { stocksLabel, type Setup } from "@/strategies/model";
 
 type Choice = Setup & {
   setup: string;
@@ -18,8 +18,17 @@ type Choice = Setup & {
 type Draft = { setup?: string; strategy?: string; version?: number; first?: string; last?: string };
 const choiceKey = (value: Draft) => value.setup ? `${value.strategy}/${value.setup}/${value.version}` : "";
 
+/** The last ten years up to yesterday, offered when no dates are saved. */
+function tenYears() {
+  const day = (value: Date) => value.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const last = new Date(Date.now() - 86_400_000);
+  const first = new Date(last);
+  first.setFullYear(first.getFullYear() - 10);
+  return { first: day(first), last: day(last) };
+}
+
 type Props = {
-  started: (activity: string) => void;
+  started: (activity: string, run?: string) => void;
   draftName?: "backtest-setup" | "walk-forward-setup";
   title?: string;
   endpoint?: string;
@@ -38,7 +47,9 @@ export function SetupForm({
   const request = useRef<{ fingerprint: string; id: string }>(null);
   const { data, status } = useMarket<Choice[]>("/backtesting/setups");
   const saved = session?.forms[draftName];
-  const draft: Draft = JSON.parse(saved?.values.definition || "{}");
+  const stored: Draft = JSON.parse(saved?.values.definition || "{}");
+  // Only Backtest offers ten years; dates you chose are never changed.
+  const draft: Draft = title === "Backtest" ? { ...tenYears(), ...stored } : stored;
   const choice = data?.find((value) => choiceKey(value) === choiceKey(draft));
 
   function edit(values: Draft) {
@@ -61,12 +72,12 @@ export function SetupForm({
     });
     if (request.current?.fingerprint !== body) request.current = { fingerprint: body, id: crypto.randomUUID() };
     try {
-      const result = await apiRequest<{ activity: string }>(endpoint, {
+      const result = await apiRequest<{ activity: string; run?: string }>(endpoint, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Request-ID": request.current.id },
-        body, signal: AbortSignal.timeout(60_000),
+        body, signal: AbortSignal.timeout(180_000),
       }, `The ${title} could not start. Check the activity before retrying.`);
       request.current = null;
-      started(result.activity);
+      started(result.activity, result.run);
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -88,7 +99,7 @@ export function SetupForm({
                 {draft.setup && data && !choice && <option value={choiceKey(draft)} disabled>Saved setup unavailable</option>}
                 {data?.map((value) => (
                   <option key={choiceKey(value)} value={choiceKey(value)}>
-                    {value.name} · {value.exchange} · {value.symbol} · {value.interval} · r{value.revision} · setup v{value.version}
+                    {value.name} · {value.exchange} · {stocksLabel(value)} · {value.interval} · r{value.revision} · setup v{value.version}
                   </option>
                 ))}
               </select>
@@ -100,7 +111,14 @@ export function SetupForm({
           </div>
           {choice && (
             <dl>
-              <div><dt>Signal and execution</dt><dd>{choice.symbol} · {choice.execution_symbol ?? `Contract on ${choice.underlying_symbol}`}</dd></div>
+              {(choice.stocks?.length ?? 0) > 1 ? (
+                <div><dt>Stocks</dt><dd>
+                  {stocksLabel(choice)}{choice.list_date && ` · list of ${choice.list_date}`}. Each stock is tested
+                  separately with the full capital: {choice.stocks!.map((s) => s.symbol).join(", ")}
+                </dd></div>
+              ) : (
+                <div><dt>Signal and execution</dt><dd>{choice.symbol} · {choice.execution_symbol ?? `Contract on ${choice.underlying_symbol}`}</dd></div>
+              )}
               <div><dt>Signal and execution intervals</dt><dd>{choice.interval} · {choice.settings.resolution || choice.interval}</dd></div>
               <div><dt>Capital</dt><dd>{money(choice.capital)} · Results show Profit before fees</dd></div>
               <div><dt>Simulation assumptions</dt><dd>{choice.settings.confirmation} confirmation · Entry {choice.settings.entry.amount} {choice.settings.entry.unit} · Exit {choice.settings.exit.amount} {choice.settings.exit.unit} · {choice.settings.liquidate ? "Request final closure" : "Retain and value open positions"}</dd></div>

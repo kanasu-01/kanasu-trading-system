@@ -6,8 +6,10 @@ import { SessionContext } from "@/auth/session";
 import { PastResults } from "@/backtest/PastResults";
 import { ResultPicker } from "@/backtest/ResultPicker";
 import { tested, title, type Row } from "@/backtest/results";
+import { runKey, runOf, useRunEntries } from "@/backtest/runs";
 import { SectionButton } from "@/backtest/SectionButton";
 import { SetupForm } from "@/backtest/SetupForm";
+import { StockRuns } from "@/backtest/StockRuns";
 import { useSavedView } from "@/backtest/useSavedView";
 import { ResearchActivities } from "@/components/ResearchActivities";
 import { logs } from "@/diagnostics/system";
@@ -53,29 +55,43 @@ export function WalkForwardScreen() {
   const asked = params.get("section");
   const chosen = params.get("result");
   const { rows, error, reload } = useWalkRows();
-  // The result shown by default stays put when a newer one arrives.
+  // A run of several stocks is one entry in the lists.
+  const grouped = useRunEntries(rows, true);
+  const { entries, member } = grouped;
+  // The result or run shown by default stays put when a newer one arrives.
   const [anchor, setAnchor] = useState<{ pinned: string; seen: string }>();
-  if (rows && !anchor) {
-    const newest = rows[0]?.evidence_id ?? "";
-    setAnchor({ pinned: newest, seen: newest });
+  const finished = entries.find((e) => !e.group?.run.waiting)?.evidence_id;
+  if (grouped.ready && !anchor) {
+    setAnchor({ pinned: entries[0]?.evidence_id ?? "", seen: finished ?? "" });
   }
-  const selected = chosen ?? (anchor?.pinned || rows?.[0]?.evidence_id) ?? "";
+  const pinned = anchor?.pinned || entries[0]?.evidence_id || "";
+  const selected = chosen ?? (runOf(pinned) ? "" : pinned);
+  // With nothing asked for, a latest run opens on its table of all stocks.
+  const run = params.get("run") ?? (!asked && !chosen ? runOf(anchor?.pinned ?? "") : "");
   const section: Section | undefined = isSection(asked)
     ? asked
     : chosen
       ? "overview"
-      : anchor
-        ? anchor.pinned
-          ? "overview"
-          : "start"
-        : error
-          ? "start"
-          : undefined;
-  const newest = rows?.[0]?.evidence_id;
-  if (anchor && newest && newest === chosen && newest !== anchor.seen) {
-    setAnchor({ ...anchor, seen: newest });
+      : run
+        ? "past"
+        : anchor
+          ? anchor.pinned
+            ? "overview"
+            : "start"
+          : error
+            ? "start"
+            : undefined;
+  const parent = member.get(selected)?.group?.run;
+  const tableOpen = !!run && (section === "past" || section === "progress");
+  // The box names the run while its table, or no particular stock of it, is chosen.
+  const boxed = tableOpen ? runKey(run) : !chosen ? (parent ? runKey(parent.id) : selected || pinned) : selected;
+  const onScreen = tableOpen ? runKey(run) : selected;
+  if (anchor && finished && finished === onScreen && finished !== anchor.seen) {
+    setAnchor({ ...anchor, seen: finished });
   }
-  const fresh = !!anchor && !!newest && newest !== anchor.seen && newest !== chosen;
+  const fresh =
+    !!anchor && !!finished && finished !== anchor.seen && finished !== onScreen &&
+    !(parent && finished === runKey(parent.id));
   const [submitted, report] = useState("");
   const [view, changeView] = useSavedView("walk-forward-results");
   const [loaded, load] = useState<{ id: string; result?: WalkResult; error?: string }>();
@@ -103,17 +119,20 @@ export function WalkForwardScreen() {
     };
   }, [needed, have, attempt]);
 
-  function go(next: Section, id = chosen) {
-    setParams(id ? { result: id, section: next } : { section: next });
+  function go(next: Section, id = chosen, stocks = run) {
+    setParams({ ...(id ? { result: id } : {}), ...(stocks ? { run: stocks } : {}), section: next });
     document.getElementById("workspace")?.scrollTo?.(0, 0);
   }
   const choose = (id: string) => {
     reload();
-    go(showsResult(section) ? section! : "overview", id);
+    if (runOf(id)) go("past", "", runOf(id));
+    else go(showsResult(section) ? section! : "overview", id);
   };
+  // The section buttons open the lists; an entry in a list opens its table.
+  const jump = (next: Section) => go(next, chosen, next === "past" || next === "progress" ? "" : run);
   function acknowledge(open: boolean) {
-    setAnchor({ pinned: anchor!.pinned, seen: newest! });
-    if (open) choose(newest!);
+    setAnchor({ pinned: anchor!.pinned, seen: finished! });
+    if (open) choose(finished!);
   }
 
   const row = rows?.find((r) => r.evidence_id === selected);
@@ -129,17 +148,18 @@ export function WalkForwardScreen() {
           <>
             <span className="page-name">Walk-Forward</span>
             <ResultPicker
-              rows={rows}
-              selected={selected}
+              rows={rows && entries}
+              selected={boxed}
+              stock={member.get(selected)}
               choose={choose}
               all={(query) => {
                 changeView((current) => ({ ...current, query: query || current.query, page: 0 }));
-                go("past");
+                go("past", chosen, "");
               }}
             />
           </>
         ),
-        end: <SectionButton current={section} choose={go} items={sections} label="Walk-Forward sections" />,
+        end: <SectionButton current={section} choose={jump} items={sections} label="Walk-Forward sections" />,
       }}
     >
       <main className="backtest-screen">
@@ -160,29 +180,58 @@ export function WalkForwardScreen() {
             draftName="walk-forward-setup"
             title="Walk-Forward"
             endpoint="/walk-forward/start"
-            started={(activity) => {
+            started={(activity, stocks) => {
               report(activity);
-              go("progress");
+              grouped.reload();
+              go("progress", chosen, stocks ?? "");
             }}
           />
         </div>
 
         <div className="market" hidden={section !== "progress"}>
           {submitted && <p role="status">Walk-Forward accepted. Follow the activity below.</p>}
-          <ResearchActivities walk submitted={submitted} open={choose} />
+          {section === "progress" && run && (
+            <StockRuns walk selected={run} back={() => go("progress", chosen, "")} backLabel="All runs" open={choose} />
+          )}
+          <ResearchActivities
+            walk
+            submitted={submitted}
+            open={choose}
+            runs={grouped.runs}
+            only={section === "progress" ? run : ""}
+            openRun={(next) => go("progress", chosen, next)}
+            changed={grouped.reload}
+          />
         </div>
 
         {section === "past" && (
           <div className="market">
-            <PastResults rows={rows ?? []} selected={selected} view={view} change={changeView} open={choose} />
+            {run ? (
+              <StockRuns walk selected={run} back={() => go("past", chosen, "")} backLabel="All past results" open={choose} />
+            ) : (
+              <PastResults rows={entries} selected={boxed} view={view} change={changeView} open={choose} />
+            )}
           </div>
         )}
 
         {showsResult(section) && (
           <>
-            {!selected && (
+            {!selected && runOf(pinned) && (
+              <p>
+                Choose a stock in the table to see its result.{" "}
+                <button onClick={() => go("past", "", runOf(pinned))}>Open all stocks</button>
+              </p>
+            )}
+            {!selected && !runOf(pinned) && (
               <p>
                 No result yet. <button onClick={() => go("start")}>Start Walk-Forward</button>
+              </p>
+            )}
+            {parent && (
+              <p>
+                <button className="past-back" onClick={() => go("past", chosen, parent.id)}>
+                  ‹ All stocks of {parent.name}
+                </button>
               </p>
             )}
             {selected && !shown && <p role="status">Opening saved Walk-Forward…</p>}
@@ -202,7 +251,7 @@ export function WalkForwardScreen() {
             {result && (
               <>
                 <p className="result-line">
-                  {row ? title(row) + " · " + tested(row) : result.symbol + " · " + result.interval} · Simulated ·
+                  {row ? title(member.get(selected) ?? row) + " · " + tested(row) : result.symbol + " · " + result.interval} · Simulated ·
                   Before fees
                 </p>
                 {!!result.coverage?.gaps?.length && section !== "data" && (

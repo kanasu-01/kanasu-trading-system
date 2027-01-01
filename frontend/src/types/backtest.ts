@@ -112,6 +112,8 @@ export interface StandaloneFacts {
     }[];
     no_trades?: { start: string; end: string }[];
     excluded_sessions?: { date: string; reason: string }[];
+    special_sessions?: { start: string; end: string; source: string }[];
+    uncovered_years?: number[];
     assumed_sessions?: number;
   };
   assumptions: string[];

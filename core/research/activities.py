@@ -149,6 +149,9 @@ class Activities:
         key = str(UUID(key))
         raw = encode(payload)
         revision = payload.get("revision") if kind == "WFA" else None
+        checked = None
+        if archive is not None and self.existing(key) is None:
+            checked = self._check_pins_first(payload, archive)
         with self.connection(True) as db:
             existing = db.execute("SELECT * FROM activity_attempts WHERE id=?", (key,)).fetchone()
             if existing:
@@ -169,10 +172,7 @@ class Activities:
             ).fetchone():
                 raise Conflict("Existing research request. Check saved results.")
             if archive is not None:
-                from core.market_data.retention import check_pins
-
-                with archive.connection() as history:
-                    check_pins(history, payload, research=db)
+                self._confirm_pins(archive, payload, checked)
             root = key
             if previous:
                 prior = self._get(db, previous)
@@ -223,11 +223,40 @@ class Activities:
                 ORDER BY a.rowid DESC""")
             ]
 
+    def group(self, identity):
+        """The latest attempt for every stock started together, in the setup's order."""
+        with self.connection() as db:
+            return [
+                dict(row)
+                for row in db.execute("""
+                SELECT a.* FROM activity_attempts a
+                WHERE json_extract(a.configuration,'$.group.id')=?
+                AND NOT EXISTS(SELECT 1 FROM activity_attempts n WHERE n.previous=a.id)
+                ORDER BY json_extract(a.configuration,'$.group.order')""", (identity,))
+            ]
+
+    def groups(self, limit=30):
+        """The newest runs over several stocks, newest first."""
+        with self.connection() as db:
+            return [
+                row[0]
+                for row in db.execute("""
+                SELECT json_extract(configuration,'$.group.id') AS run FROM activity_attempts
+                WHERE run IS NOT NULL GROUP BY run ORDER BY min(rowid) DESC LIMIT ?""", (limit,))
+            ]
+
     def claim(self):
+        # The stocks of one run are taken one at a time: together they would download and
+        # save candles over each other. Other activities still run beside them.
         with self.connection(True) as db:
             row = db.execute(
-                "SELECT id FROM activity_attempts WHERE state='queued' "
-                "ORDER BY created,rowid LIMIT 1"
+                """SELECT id FROM activity_attempts WHERE state='queued' AND (
+                       json_extract(configuration,'$.group.id') IS NULL
+                       OR NOT EXISTS (
+                           SELECT 1 FROM activity_attempts
+                           WHERE state IN ('preparing','running','finalizing','stopping')
+                             AND json_extract(configuration,'$.group.id') IS NOT NULL))
+                   ORDER BY created,rowid LIMIT 1"""
             ).fetchone()
             if row:
                 db.execute(
@@ -260,9 +289,24 @@ class Activities:
                 (encode(progress), now(), state, key),
             )
 
-    def bind_backtest_prices(self, key, inputs, archive):
-        from core.market_data.retention import check_pins
+    def _check_pins_first(self, payload, archive):
+        """Check pinned prices before taking the write lock, so other work can still save."""
+        from core.market_data.retention import check_pins, pin_rows
 
+        with self.connection() as db, archive.connection() as history:
+            check_pins(history, payload, research=db)
+            return pin_rows(history, payload)
+
+    @staticmethod
+    def _confirm_pins(archive, payload, checked):
+        from core.market_data.retention import pin_rows
+
+        with archive.connection() as history:
+            if pin_rows(history, payload) != checked:
+                raise Conflict("Prices changed while they were checked. Try again.")
+
+    def bind_backtest_prices(self, key, inputs, archive):
+        checked = self._check_pins_first(configuration(self.get(key)) | inputs, archive)
         with self.connection(True) as db:
             row = self._get(db, key)
             if row["state"] == "stopping":
@@ -271,8 +315,7 @@ class Activities:
             if row["state"] != "preparing" or not payload.get("named_setup") or "market" in payload:
                 raise Conflict("The Backtest data preparation is no longer active.")
             payload.update(inputs)
-            with archive.connection() as history:
-                check_pins(history, payload, research=db)
+            self._confirm_pins(archive, payload, checked)
             raw = encode(payload)
             db.execute("UPDATE activity_attempts SET configuration=?,fingerprint=?,updated=? WHERE id=?",
                        (raw, fingerprint(raw), now(), key))

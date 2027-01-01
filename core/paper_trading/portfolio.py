@@ -12,6 +12,12 @@ from core.paper_trading.setup_runner import SetupRunner, when
 from core.runtime.runtime_context import RuntimeContext
 
 SAVE_SECONDS = 10
+MOST_HELD = 10  # stocks one setup may hold at once, unless the owner changes it
+
+
+def setup_of(key):
+    """A several-stock setup trades each stock under "setup~instrument"."""
+    return key.partition("~")[0]
 
 
 def state_key(key):
@@ -35,17 +41,21 @@ class PaperPortfolio:
         self.problems = {}
         self.saved = {}
         self.on = set()
+        self.limits = {}  # most stocks held at once, by several-stock setup
         self.day = dict(date=None, value=None)
 
     # ------------------------------------------------- values
 
-    def saved_states(self):
-        """Setup states that survived a restart, by setup."""
+    def stored_states(self):
+        """Setup states that survived a restart, as saved, by setup."""
         return {
-            key.removeprefix("setup/"): json.loads(body)
+            key.removeprefix("setup/"): body
             for key, body in self.account.store.states().items()
             if key.startswith("setup/")
         }
+
+    def saved_states(self):
+        return {key: json.loads(body) for key, body in self.stored_states().items()}
 
     def position_value(self, holding):
         runner = self.runners.get(holding.allocation.setup)
@@ -75,13 +85,13 @@ class PaperPortfolio:
             self.account.commit([], {"day": json.dumps(self.day)})
 
     def ordered(self, instrument=None):
-        """Setups in the order they were turned on."""
+        """Setups in the order they were turned on, and their stocks in the list's order."""
         return sorted(
             (
                 r for r in self.runners.values()
                 if instrument is None or r.spec["instrument"] == instrument
             ),
-            key=lambda r: (r.spec["order"], r.key),
+            key=lambda r: (r.spec["order"], r.spec.get("rank", 0), r.key),
         )
 
     # ------------------------------------------------- one operation
@@ -91,6 +101,7 @@ class PaperPortfolio:
         key = runner.key
         try:
             self.roll_day(at)
+            runner.limit = (self.limits.get(setup_of(key), MOST_HELD) if "~" in key else None)
             runner.sync(
                 self.account, self.holdings_value(excluding=key), self.day["value"], at
             )

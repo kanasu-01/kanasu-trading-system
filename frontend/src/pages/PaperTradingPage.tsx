@@ -143,6 +143,93 @@ function Account({ view }: { view: PaperView }) {
   );
 }
 
+/** The most stocks a setup may hold at once. */
+function StockLimit({
+  setup,
+  disabled,
+  save,
+}: {
+  setup: PaperSetup;
+  disabled: boolean;
+  save: (stocks: number) => void;
+}) {
+  const [text, type] = useState<string>();
+  const value = Number(text ?? setup.limit);
+  return (
+    <form
+      className="flex items-center gap-2 text-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        type(undefined);
+        save(value);
+      }}
+    >
+      <label className="flex items-center gap-2">
+        Most stocks held at once
+        <input
+          type="number"
+          className="w-20"
+          min="1"
+          max="600"
+          step="1"
+          aria-label={`Most stocks held at once for ${setup.name}`}
+          value={text ?? String(setup.limit)}
+          onChange={(event) => type(event.target.value)}
+        />
+      </label>
+      {text !== undefined && value !== setup.limit && (
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={disabled || !(Number.isInteger(value) && value >= 1)}
+        >
+          Save limit
+        </Button>
+      )}
+    </form>
+  );
+}
+
+/** Each stock of a setup that has several. */
+function Stocks({
+  setup,
+  chart,
+}: {
+  setup: PaperSetup;
+  chart: (instrument: string) => void;
+}) {
+  return (
+    <details>
+      <summary className="text-sm">
+        {setup.stocks!.length} stocks · holding {setup.held}
+      </summary>
+      <Table
+        title={`Stocks of ${setup.name}`}
+        empty="No stocks."
+        heads={["Stock", "Status", "Last price", "Position", "Profit"]}
+        rows={setup.stocks!.map((stock) => ({
+          key: stock.key,
+          cells: [
+            <button
+              type="button"
+              className="underline"
+              onClick={() => chart(stock.instrument)}
+            >
+              {stock.symbol}
+            </button>,
+            stock.status + (stock.reason ? ` · ${stock.reason}` : ""),
+            money(stock.price) + (stock.price_old ? " · old" : ""),
+            stock.position
+              ? `${stock.position.quantity} at ${money(stock.position.entry_price)}`
+              : "—",
+            gain(stock.profit),
+          ],
+        }))}
+      />
+    </details>
+  );
+}
+
 function Setup({
   setup,
   disabled,
@@ -155,6 +242,7 @@ function Setup({
   sell: () => void;
 }) {
   const held = setup.position;
+  const holds = !!held || !!setup.held;
   return (
     <Card role="group" aria-label={setup.name}>
       <CardContent className="space-y-2 p-4">
@@ -175,9 +263,16 @@ function Setup({
           {setup.reason && ` · ${setup.reason}`}
         </p>
         <p className="text-sm">
-          Last price {money(setup.price)}
-          {setup.price_at && ` at ${marketTime(setup.price_at)}`}
-          {setup.price_old && " · Old price"}
+          {setup.stocks ? (
+            `Holding ${setup.held} of at most ${setup.limit} stocks · ` +
+            `${setup.stocks.length} watched`
+          ) : (
+            <>
+              Last price {money(setup.price)}
+              {setup.price_at && ` at ${marketTime(setup.price_at)}`}
+              {setup.price_old && " · Old price"}
+            </>
+          )}
         </p>
         {held && (
           <p className="text-sm">
@@ -188,13 +283,13 @@ function Setup({
         )}
         <p className="text-sm">
           Own profit {gain(setup.profit)}
-          {held && setup.price_old && " · uses an old price"}
+          {holds && setup.price_old && " · uses an old price"}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={choose}>
             Show chart
           </Button>
-          {held && (
+          {holds && (
             <Button
               variant="destructive"
               disabled={disabled || setup.selling}
@@ -366,7 +461,7 @@ function ChartOverview({
     old ? "Before fees · Uses an old price" : "Before fees";
   const trades = view.trades.filter(
     (trade) =>
-      trade.setup === setup.id &&
+      trade.setup === (setup.key ?? setup.id) &&
       (!trade.sold_at || trade.sold_at.startsWith(today)),
   );
   return (
@@ -375,7 +470,10 @@ function ChartOverview({
         <Box label="Strategies running" value={running} />
         <Box
           label="Open trades"
-          value={view.setups.filter((row) => row.position).length}
+          value={view.setups.reduce(
+            (count, row) => count + (row.held ?? (row.position ? 1 : 0)),
+            0,
+          )}
         />
         <Box
           label="Profit trades today"
@@ -713,8 +811,16 @@ function useEarlier(
 }
 
 /** Real Paper Trading: the live chart. It cannot be paused or moved. */
-function LiveChart({ setup }: { setup: string }) {
-  const earlier = useEarlier(paperApi.chart);
+function LiveChart({ setup, stock }: { setup: string; stock?: string }) {
+  const earlier = useEarlier(
+    useCallback(
+      (id: string, back?: number) => {
+        if (stock) return paperApi.chart(id, back, stock);
+        return back ? paperApi.chart(id, back) : paperApi.chart(id);
+      },
+      [stock],
+    ),
+  );
   const chart = useChart(earlier.load, setup, LIVE_CHART_MS);
   return (
     <>
@@ -1152,6 +1258,8 @@ function RealScreen({
   const page = useView(paperApi.view, POLL_INTERVAL_MS);
   const { view, act } = page;
   const [chart, choose] = useState("");
+  // The stock charted, for a setup with several.
+  const [picked, pick] = useState("");
   const top = useRef<HTMLDivElement>(null);
   // The part first shown stays put when a switch is turned on or off.
   const [first, settle] = useState<Section>();
@@ -1164,12 +1272,20 @@ function RealScreen({
   const disabled = locked || page.unsure;
   const charted =
     view?.setups.find((setup) => setup.id === chart) ??
-    view?.setups.find((setup) => setup.position) ??
+    view?.setups.find((setup) => setup.position || setup.held) ??
     view?.setups[0];
+  const stock =
+    charted?.stocks?.find((item) => item.instrument === picked) ??
+    charted?.stocks?.find((item) => item.position) ??
+    charted?.stocks?.[0];
+  // What the chart page shows: the setup, or the one stock of it being charted.
+  const looking = charted && (stock ? { ...charted, ...stock } : charted);
   const sell = (setup: PaperSetup) => {
     if (
       window.confirm(
-        `Sell ${setup.name} now? It is turned off and sold at the next live price.`,
+        setup.stocks
+          ? `Sell all ${setup.held} stocks of ${setup.name} now? It is turned off and they are sold at their next live prices.`
+          : `Sell ${setup.name} now? It is turned off and sold at the next live price.`,
       )
     )
       void act(() => paperApi.sellNow(setup.id));
@@ -1185,19 +1301,36 @@ function RealScreen({
       beside={
         section === "chart" && charted
           ? (view) => (
-              <label className="flex items-center gap-2">
-                Setup
-                <select
-                  value={charted.id}
-                  onChange={(event) => choose(event.target.value)}
-                >
-                  {view.setups.map((setup) => (
-                    <option key={setup.id} value={setup.id}>
-                      {setup.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <>
+                <label className="flex items-center gap-2">
+                  Setup
+                  <select
+                    value={charted.id}
+                    onChange={(event) => choose(event.target.value)}
+                  >
+                    {view.setups.map((setup) => (
+                      <option key={setup.id} value={setup.id}>
+                        {setup.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {charted.stocks && stock && (
+                  <label className="flex items-center gap-2">
+                    Stock
+                    <select
+                      value={stock.instrument}
+                      onChange={(event) => pick(event.target.value)}
+                    >
+                      {charted.stocks.map((item) => (
+                        <option key={item.key} value={item.instrument}>
+                          {item.symbol}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </>
             )
           : undefined
       }
@@ -1242,6 +1375,27 @@ function RealScreen({
                         {setup.symbol} · {setup.candle} candles · {setup.status}
                         {setup.reason && ` · ${setup.reason}`}
                       </span>
+                      {setup.stocks && (
+                        <div className="w-full space-y-1 pl-6">
+                          <StockLimit
+                            setup={setup}
+                            disabled={disabled}
+                            save={(count) =>
+                              void act(() =>
+                                paperApi.stockLimit(setup.id, count),
+                              )
+                            }
+                          />
+                          <Stocks
+                            setup={setup}
+                            chart={(instrument) => {
+                              choose(setup.id);
+                              pick(instrument);
+                              go("chart");
+                            }}
+                          />
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -1282,14 +1436,18 @@ function RealScreen({
           )}
 
           {section === "chart" &&
-            (charted ? (
+            (charted && looking ? (
               <>
                 <div ref={top}>
-                  <LiveChart key={charted.id} setup={charted.id} />
+                  <LiveChart
+                    key={charted.id + (stock?.instrument ?? "")}
+                    setup={charted.id}
+                    stock={stock?.instrument}
+                  />
                 </div>
                 <ChartOverview
                   view={view}
-                  setup={charted}
+                  setup={looking}
                   open={(id) => {
                     choose(id);
                     top.current?.scrollIntoView?.();

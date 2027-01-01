@@ -116,3 +116,32 @@ it("uses explicit resume with a fresh attempt ID for an interrupted WFA", async 
     ),
   );
 });
+
+it("shows a run of several stocks as one entry and keeps its table on screen", async () => {
+  const run = {
+    id: "run-1", name: "NIFTY list", stock_list: "NIFTY 50", list_date: "2026-12-31",
+    first: "2016-01-01", last: "2025-12-31", started: "2026-12-31T04:00:00+00:00", stocks: 3, finished: 1,
+    done: 1, waiting: 2, failed: 0, stopped: 0, results: ["evidence-a"],
+  };
+  const stock = (id: string, extra: object) => ({
+    ...row, id, activity: id, kind: "Backtest", run: "run-1", progress: {}, ...extra,
+  });
+  const fetch = vi.fn(() => json({
+    ...view,
+    activities: [stock("a", { state: "completed", evidence: "evidence-a" }), stock("b", { state: "queued" })],
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const open = vi.fn();
+  const openRun = vi.fn();
+  render(
+    <MemoryRouter>
+      <ResearchActivities submitted="a" open={open} runs={[run]} openRun={openRun} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("3 stocks · 1 done · 2 waiting · 0 failed")).toBeVisible();
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Open all stocks" }));
+  expect(openRun).toHaveBeenCalledWith("run-1");
+  expect(open).not.toHaveBeenCalled();
+});

@@ -1,6 +1,7 @@
 import base64
 import json
 import math
+import re
 import time
 from datetime import datetime
 from typing import List, Optional
@@ -10,10 +11,13 @@ import pytz
 
 from core.broker.angelone_config import AngelOneConfig
 from core.broker.base_broker import BaseBroker
-from core.broker.market_api import ProviderExpired, SmartConnect
+from core.broker.market_api import (
+    EXPIRED, ProviderExpired, ProviderRefused, SmartConnect,
+)
 from core.entities.candle import Candle
 from core.execution.order import Order
 from core.execution.order_response import OrderResponse, OrderStatus
+from core.logging.events import emit
 from core.logging.logger import get_logger
 from core.market_data.historical_coverage import TimeRange
 from core.market_data.provider_instrument_binding import (
@@ -24,6 +28,33 @@ from core.security.store import security_store
 from core.utils.retry import RetryPolicy
 
 
+# Candle's own messages, which are safe to repeat to the owner.
+CANDLE_FAULTS = (
+    "OHLCV values must be finite.",
+    "High price cannot be lower than open / close",
+    "Low cannot be higher than open / close.",
+    "Volume cannot be negative.",
+)
+
+
+def candle_fault(exc) -> str:
+    return str(exc) if str(exc) in CANDLE_FAULTS else "The row could not be read."
+
+
+def record_refusal(symbol, status, code, too_many=False):
+    """Keep what the broker answered for one stock. Never the reply's own text."""
+    said = [
+        symbol if re.fullmatch(r"[A-Z0-9&_-]{1,25}", symbol) else "stock",
+        code if re.fullmatch(r"[A-Z]{2}\d{4}", str(code)) else "no error code",
+    ]
+    if too_many:
+        said.append("too many requests")
+    emit(
+        "broker_refused", "WARNING", service="Historical Data",
+        module="core.broker.angelone", http_status=status, category=" · ".join(said),
+    )
+
+
 class AngelOneBroker(BaseBroker):
     """
     AngelOne SmartAPI adapter.
@@ -31,6 +62,18 @@ class AngelOneBroker(BaseBroker):
     - Historical data API wired (Phase 10.10-C)
     - Live trading intentionally disabled
     """
+
+    # The most days of candles one historical request may cover.
+    HISTORICAL_LIMITS = {
+        "1m": 30,
+        "3m": 60,
+        "5m": 100,
+        "10m": 100,
+        "15m": 200,
+        "30m": 200,
+        "1h": 400,
+        "1d": 2000,
+    }
 
     def __init__(
         self,
@@ -194,20 +237,14 @@ class AngelOneBroker(BaseBroker):
     # -------------------------------------------------
     # HISTORICAL DATA LIMITS
     # -------------------------------------------------
+    # Seconds to wait before asking again after "too many requests".
+    busy_waits = (2, 5)
+
     def get_historical_limits(self) -> dict:
         """
         Return historical data limits per timeframe for AngelOne SmartAPI.
         """
-        return {
-            "1m": 30,
-            "3m": 60,
-            "5m": 100,
-            "10m": 100,
-            "15m": 200,
-            "30m": 200,
-            "1h": 400,
-            "1d": 2000,
-        }
+        return dict(self.HISTORICAL_LIMITS)
 
     # --------------------------------------------------
     # HISTORICAL DATA (PHASE 10.10-C)
@@ -221,9 +258,13 @@ class AngelOneBroker(BaseBroker):
         end: datetime,
         *,
         provider_binding: ProviderInstrumentBinding | None = None,
+        rejected: list | None = None,
     ) -> List[Candle]:
         """
         Fetch historical candles from AngelOne SmartAPI.
+
+        A row that fails its checks stops the request, unless the caller passes
+        `rejected`: then only that row is left out and (time, reason) is added to it.
         """
 
         if not self.enable_historical_api:
@@ -317,54 +358,74 @@ class AngelOneBroker(BaseBroker):
                 provider_binding.provider_instrument_id
             )
 
-        try:
+        query = {
+            "exchange": exchange,
+            "symboltoken": symbol_token,
+            "interval": interval,
+            "fromdate": start_dt.strftime("%Y-%m-%d %H:%M"),
+            "todate": end_dt.strftime("%Y-%m-%d %H:%M"),
+        }
+        # Told there were too many requests: wait, then ask again.
+        for wait in (*self.busy_waits, None):
+            try:
+                response = self._api.getCandleData(query)
+                break
+            except ProviderExpired as refused:
+                record_refusal(symbol, refused.status, refused.code)
+                self.logger.warning("AngelOne session rejected")
+                self.disconnect("expired")
+                raise RuntimeError("Provider authentication required") from None
+            except ProviderRefused as refused:
+                record_refusal(symbol, refused.status, refused.code, refused.too_many)
+                if refused.too_many and wait:
+                    time.sleep(wait)
+                    continue
+                self.logger.error("AngelOne historical fetch failed")
+                raise RuntimeError("AngelOne historical data request failed") from None
+            except Exception:
+                record_refusal(symbol, None, "")
+                self.logger.error("AngelOne historical fetch failed")
+                raise RuntimeError("AngelOne historical data request failed") from None
 
-            response = self._api.getCandleData(
-                {
-                    "exchange": exchange,
-                    "symboltoken": symbol_token,
-                    "interval": interval,
-                    "fromdate": start_dt.strftime("%Y-%m-%d %H:%M"),
-                    "todate": end_dt.strftime("%Y-%m-%d %H:%M"),
-                }
-            )
-
-        except ProviderExpired:
-            self.disconnect("expired")
-            raise RuntimeError("Provider authentication required") from None
-        except Exception:
-            self.logger.error("AngelOne historical fetch failed")
-            raise RuntimeError("AngelOne historical data request failed") from None
-
-        if isinstance(response, dict) and response.get("errorcode") in {
-            "AG8001", "AG8002", "AG8003", "AB1010"
-        }:
+        if isinstance(response, dict) and response.get("errorcode") in EXPIRED:
+            record_refusal(symbol, None, response["errorcode"])
+            self.logger.warning("AngelOne session rejected (code %s)", response["errorcode"])
             self.disconnect("expired")
             raise RuntimeError("Provider authentication required")
         if not isinstance(response, dict):
             raise RuntimeError("Invalid historical data response from AngelOne")
 
+        # Only a short, well-formed provider code is repeated, never its free text.
+        code = str(response.get("errorcode") or "")
+        code = f" (code {code})" if re.fullmatch(r"[A-Z]{2}\d{4}", code) else ""
+
         if "data" not in response:
-            raise RuntimeError("Missing data in AngelOne historical response")
+            raise RuntimeError("Missing data in AngelOne historical response" + code)
 
         data = response["data"]
         if not isinstance(data, list):
-            raise RuntimeError("Invalid data in AngelOne historical response")
+            raise RuntimeError("Invalid data in AngelOne historical response" + code)
 
         candles: List[Candle] = []
 
         for row in data:
-            ts = datetime.fromisoformat(row[0])
+            ts = None
+            try:
+                ts = datetime.fromisoformat(row[0])
 
-            candles.append(
-                Candle(
-                    timestamp=ts,
-                    open=float(row[1]),
-                    high=float(row[2]),
-                    low=float(row[3]),
-                    close=float(row[4]),
-                    volume=float(row[5]),
+                candles.append(
+                    Candle(
+                        timestamp=ts,
+                        open=float(row[1]),
+                        high=float(row[2]),
+                        low=float(row[3]),
+                        close=float(row[4]),
+                        volume=float(row[5]),
+                    )
                 )
-            )
+            except (ValueError, TypeError, IndexError, KeyError) as exc:
+                if rejected is None:
+                    raise
+                rejected.append((ts, candle_fault(exc)))
 
         return candles

@@ -1,4 +1,5 @@
 import { count, drawdown, matches, profit, runAt, tested, title, type ListView, type Row } from "./results";
+import { counts } from "./runs";
 
 const size = 15;
 const columns: { id: string; name: string; value: (row: Row) => string | number | null | undefined }[] = [
@@ -85,6 +86,7 @@ export function PastResults({ rows, selected, view, change, open }: Props) {
               <tr key={row.evidence_id} aria-current={row.evidence_id === selected || undefined}>
                 <td>
                   <button onClick={() => open(row.evidence_id)}>{title(row)}</button>
+                  {row.group?.members && <small>{counts(row.group.run)}</small>}
                   {row.summary?.incomplete_candles && <small>Incomplete candle coverage</small>}
                 </td>
                 <td>{tested(row)}</td>

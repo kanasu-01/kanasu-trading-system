@@ -1,5 +1,19 @@
 import { apiRequest } from "./apiClient";
 
+/** One stock of a setup that has several. */
+export type PaperStock = Pick<
+  PaperSetup,
+  | "instrument"
+  | "symbol"
+  | "status"
+  | "reason"
+  | "price"
+  | "price_at"
+  | "price_old"
+  | "position"
+  | "profit"
+> & { key: string };
+
 export interface PaperSetup {
   id: string;
   strategy_name: string;
@@ -25,6 +39,13 @@ export interface PaperSetup {
     target: number | null;
   } | null;
   profit: number;
+  /** How many of its stocks hold shares now. */
+  held?: number;
+  /** The most stocks it may hold at once, when it has several. */
+  limit?: number | null;
+  stocks?: PaperStock[];
+  /** The stock being looked at on the chart. */
+  key?: string;
 }
 
 export type PaperAccount =
@@ -163,17 +184,21 @@ const load = (path: string) =>
     "Paper Trading could not be loaded.",
   );
 
-const draw = (path: string, setup: string, back: number) =>
+const draw = (path: string, setup: string, back: number, stock = "") =>
   apiRequest<SetupChart>(
     `/paper-trading${path}?setup=${encodeURIComponent(setup)}` +
-      (back ? `&back=${back}` : ""),
+      (back ? `&back=${back}` : "") +
+      (stock ? `&stock=${encodeURIComponent(stock)}` : ""),
     undefined,
     "The chart could not be loaded.",
   );
 
 export const paperApi = {
   view: () => load("/view"),
-  chart: (setup: string, back = 0) => draw("/chart", setup, back),
+  chart: (setup: string, back = 0, stock = "") =>
+    draw("/chart", setup, back, stock),
+  stockLimit: (id: string, stocks: number) =>
+    send(`/setups/${encodeURIComponent(id)}/limit`, { stocks }),
   switchAll: (on: boolean) => send("/switch", { on }),
   switchSetup: (id: string, on: boolean) =>
     send(`/setups/${encodeURIComponent(id)}/switch`, { on }),

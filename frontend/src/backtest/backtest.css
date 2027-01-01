@@ -163,6 +163,9 @@
 .market .past-filters select {
   width: auto;
 }
+.past-back {
+  color: var(--accent);
+}
 .past-pages {
   justify-content: center;
   margin-top: 0.6rem;

@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { apiRequest } from "@/api/apiClient";
 import { marketTime } from "@/lib/display";
 import { logs, System } from "@/diagnostics/system";
+import { counts, type Heading } from "@/backtest/runs";
 import { Button } from "@/components/ui/button";
 
 type Activity = {
@@ -20,6 +21,8 @@ type Activity = {
   strategy?: string;
   instrument?: string;
   evidence?: string;
+  /** The run of several stocks this activity belongs to. */
+  run?: string;
   progress: {
     stage?: string;
     completed?: number;
@@ -81,7 +84,17 @@ export function ResearchActivities({
   open,
   wfa = false,
   walk = false,
+  runs,
+  only = "",
+  openRun,
+  changed,
 }: {
+  /** Runs of several stocks, each shown as one entry in place of its stocks. */
+  runs?: Heading[];
+  /** Beside one run's table: only its stocks that did not finish. */
+  only?: string;
+  openRun?: (run: string) => void;
+  changed?: () => void;
   submitted: string;
   wfa?: boolean;
   /** Only Walk-Forward runs of named setups. */
@@ -186,7 +199,8 @@ export function ResearchActivities({
   const onUpdate = useEffectEvent((view: Overview) => {
     const item = view.activities.find((a) => a.activity === submitted);
     const result = item?.state === "completed" ? resultOf(item) : undefined;
-    if (item && result && loaded.current !== item.id) {
+    // A run of several stocks keeps its table on screen instead of opening one stock.
+    if (item && !item.run && result && loaded.current !== item.id) {
       loaded.current = item.id;
       open?.(result);
     }
@@ -243,6 +257,8 @@ export function ResearchActivities({
       )
     )
       return;
+    if (path.endsWith("/stop") && !window.confirm("Stop the remaining tests? Finished ones are kept."))
+      return;
     const body = JSON.stringify(input);
     const signature = path + body;
     const id = pending.current.get(signature) ?? crypto.randomUUID();
@@ -266,6 +282,7 @@ export function ResearchActivities({
     } finally {
       setBusy(false);
       refresh((x) => x + 1);
+      changed?.();
     }
   }
   const lost = stale && (
@@ -277,7 +294,12 @@ export function ResearchActivities({
   if (!data) return lost || <p role="status">Loading research activities…</p>;
   const selected =
     detail?.id === expanded && failed !== expanded ? detail : undefined;
-  const activities = data.activities.filter((a) => !wfa || a.kind === "WFA");
+  const activities = data.activities.filter(
+    (a) =>
+      (!wfa || a.kind === "WFA") &&
+      (!runs || (only ? a.run === only && retryable.includes(a.state) : !a.run)),
+  );
+  const entries = only ? [] : (runs ?? []);
   if (selected && !activities.some((a) => a.id === selected.id))
     activities.unshift(selected);
   const filter = query.trim().toLowerCase();
@@ -296,10 +318,12 @@ export function ResearchActivities({
   );
   const selection = chosen.filter((t) => !invalid.includes(t));
   const locked = busy || offline || stale;
+  if (only && !activities.length) return null;
   if (
     !chosen.length &&
     !wfa &&
     !activities.length &&
+    !entries.length &&
     !data.jobs.length &&
     !stale
   )
@@ -321,7 +345,7 @@ export function ResearchActivities({
       aria-label="Research activities"
       className="my-4 rounded-lg border p-4"
     >
-      <h2 className="font-semibold">Research activities</h2>
+      <h2 className="font-semibold">{only ? "Stocks that did not finish" : "Research activities"}</h2>
       <p className="text-sm">
         Up to {data.capacity} at once. You can leave this page while research
         runs.
@@ -344,7 +368,7 @@ export function ResearchActivities({
         </p>
       )}
       {busy && <p role="status">Sending request…</p>}
-      {!activities.length && !walk && (
+      {!activities.length && !entries.length && !walk && (
         <p>No recent {wfa ? "WFA" : "research"} activities.</p>
       )}
       {unavailable && (
@@ -363,6 +387,38 @@ export function ResearchActivities({
         ) : (
           <p role="status">Loading attempt…</p>
         ))}
+      {entries.map((run, i) => (
+        <article
+          key={run.id}
+          className="my-2 border-t py-3 text-sm wrap-anywhere"
+          hidden={i >= 5 && !run.waiting && !all}
+        >
+          <strong>
+            {walk ? "Walk-Forward" : "Backtest"} · {run.name} ·{" "}
+            {run.waiting ? "running" : run.stopped ? "stopped" : "finished"}
+          </strong>
+          <p>{counts(run)}</p>
+          <p>
+            {run.first} to {run.last} · run {marketTime(run.started)}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            {!!run.waiting && (
+              <Button
+                variant="outline"
+                disabled={locked}
+                onClick={() => act("/backtesting/runs/" + run.id + "/stop")}
+              >
+                {walk ? "Cancel" : "Stop"}
+              </Button>
+            )}
+            {openRun && (
+              <Button variant="outline" onClick={() => openRun(run.id)}>
+                Open all stocks
+              </Button>
+            )}
+          </div>
+        </article>
+      ))}
       {activities.map((a, i) => {
         const p = a.progress;
         const name = a.walk_forward ? "Walk-Forward" : a.kind;
@@ -520,7 +576,7 @@ export function ResearchActivities({
           </article>
         );
       })}
-      {activities.length > 5 && (
+      {(activities.length > 5 || entries.length > 5) && (
         <button onClick={() => showAll(!all)}>Recent activity history</button>
       )}
       {(wfa || data.jobs.length > 0) && (

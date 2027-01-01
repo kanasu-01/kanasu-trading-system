@@ -9,6 +9,7 @@ from core.runtime.dataset_context import DatasetContext
 from core.runtime.runtime_context import RuntimeContext
 from core.strategies.base_strategy import BaseStrategy
 from core.strategies.saved_strategy import SavedStrategy
+from core.strategies.signal import SignalType
 from core.strategies.strategy_runner import StrategyRunner
 
 
@@ -41,6 +42,7 @@ class PaperCandleProcessor:
         self.series = CandleSeries()
         self.last_completed = None
         self.recovering = False
+        self.late_sale = None  # close of a late daily candle that called for a sale
         self.strategy_runner = StrategyRunner(strategy)
         self.strategy_runner.start(self.series)
         for bar in history_bars or ():
@@ -249,7 +251,9 @@ class PaperCandleProcessor:
                         self.session_id, book, self.dataset_context.symbol, stamp
                     )
                 primary = self.strategy.completed(candle)
-                if primary:
+                if primary and self.strategy.resolution == "1d" and self._held():
+                    self._note_late_sale(primary)
+                elif primary:
                     self.series.append(primary)
                 self.strategy.armed = False
             else:
@@ -260,6 +264,21 @@ class PaperCandleProcessor:
             if expected_end:
                 self.execution_engine.orders.effective_at = expected_end
         self._pending_intent = None
+
+    def _held(self):
+        portfolio = self.execution_engine.portfolio_manager
+        return portfolio.position_book.get_position(self.dataset_context.symbol)
+
+    def _note_late_sale(self, candle):
+        """A late daily candle never buys. While shares are held it can only sell."""
+        portfolio = self.execution_engine.portfolio_manager
+        self.strategy.prepare_observation(
+            candle.timestamp, portfolio.snapshot(), self.initial_capital, self.fills,
+            self._held(),
+        )
+        self.fills.clear()
+        if self.strategy_runner.on_new_candle(candle) == SignalType.SELL:
+            self.late_sale = candle.close
 
     def on_live_market_update(
         self,

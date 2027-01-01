@@ -18,6 +18,7 @@ from api.paper_trading_application import (
     PaperLifecycleConflict,
     paper_trading_application,
 )
+from api.paper_view import health as named_paper
 from api.routes.backtest_routes import activity
 from core.app.session_manager import provider
 from core.backup.service import Backups
@@ -235,8 +236,9 @@ def browser_event(problem: Literal["browser_error", "connection_lost"]):
 
 def probe(path, query):
     file = Path(path).resolve()
+    # Wait through a writer's short lock before calling the store unavailable.
     with closing(
-        sqlite3.connect(file.as_uri() + "?mode=ro", uri=True, timeout=0.2)
+        sqlite3.connect(file.as_uri() + "?mode=ro", uri=True, timeout=2)
     ) as db:
         return db.execute(query).fetchone()
 
@@ -300,6 +302,8 @@ def status(request: Request = None):
         snapshot = paper.snapshot
         if paper_active and snapshot:
             recovery = paper_trading_application.recovery_state(snapshot.session_id)
+        named = getattr(request.app.state, "paper", None) if request else None
+        named_row = named_paper(named) if named and not paper_active else None
         check("paper_status", PAPER, True)
         if snapshot and snapshot.status == "FAILED":
             add(
@@ -309,6 +313,8 @@ def status(request: Request = None):
             )
         elif paper_active:
             add(PAPER, "Unknown", "Session active. Checking market data.")
+        elif named_row:
+            add(PAPER, *named_row)
         else:
             add(PAPER, "Inactive", "No active simulation in this worker")
     except PaperLifecycleConflict:
@@ -336,7 +342,9 @@ def status(request: Request = None):
         if isinstance(last, str):
             last = datetime.fromisoformat(last)
         stamp = last.timestamp() if last else None
-        fresh = stamp is not None and 0 <= now - stamp <= 60
+        # A price can arrive while this check runs, or be stamped a moment ahead of
+        # this PC's clock. Both are fresh.
+        fresh = stamp is not None and -5 <= time.time() - stamp <= 60
         authenticated = auth == "Authenticated"
         add(
             BROKER,

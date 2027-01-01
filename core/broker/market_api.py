@@ -1,5 +1,6 @@
 """Constrain SmartAPI to authenticated market data and prevent SDK request logging."""
 
+import re
 from urllib.parse import urljoin
 
 import requests
@@ -10,8 +11,43 @@ from core.logging.log_config import secure_provider_logging
 secure_provider_logging()
 
 
+# The broker's codes that say the sign-in is invalid or expired.
+EXPIRED = ("AG8001", "AG8002", "AG8003", "AB1010")
+
+
 class ProviderExpired(RuntimeError):
-    pass
+    def __init__(self, message, status=None, code=""):
+        super().__init__(message)
+        self.status, self.code, self.too_many = status, code, False
+
+
+class ProviderRefused(ConnectionError):
+    """A refusal that does not say the sign-in is over."""
+
+    def __init__(self, message, status=None, code="", too_many=False):
+        super().__init__(message)
+        self.status, self.code, self.too_many = status, code, too_many
+
+
+def refusal(response):
+    """The error code of a refused request, and whether it said there were too many.
+
+    The reply's own text is only looked at here. It is never kept.
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    code = str(body.get("errorcode") or body.get("errorCode") or "")
+    code = code if re.fullmatch(r"[A-Z]{2}\d{4}", code) else ""
+    text = getattr(response, "text", "")
+    said = f"{text if isinstance(text, str) else ''} {body.get('message', '')}".lower()
+    too_many = (
+        response.status_code == 429 or code == "AB1021"
+        or "access rate" in said or "too many" in said
+    )
+    return code, too_many
 
 
 class SmartConnect(SDK):
@@ -38,15 +74,19 @@ class SmartConnect(SDK):
             allow_redirects=False,
             timeout=self.timeout,
         )
-        if response.status_code in (401, 403):
-            raise ProviderExpired("Provider authentication required")
-        if not 200 <= response.status_code < 300:
-            raise ConnectionError("Provider unavailable")
+        status = response.status_code
+        if not 200 <= status < 300:
+            code, too_many = refusal(response)
+            if status == 401 or code in EXPIRED:
+                raise ProviderExpired("Provider authentication required", status, code)
+            raise ProviderRefused("Provider unavailable", status, code, too_many)
         result = response.json()
-        if result.get("errorcode") in {"AG8001", "AG8002", "AG8003", "AB1010"}:
-            raise ProviderExpired("Provider authentication required")
+        if result.get("errorcode") in EXPIRED:
+            raise ProviderExpired(
+                "Provider authentication required", status, result["errorcode"]
+            )
         if result.get("status") is False:
-            raise RuntimeError("Provider request rejected")
+            raise ProviderRefused("Provider request rejected", status, *refusal(response))
         if route in ("api.login", "api.user.profile"):
             data = result.get("data")
             if result.get("status") is not True or not isinstance(data, dict):

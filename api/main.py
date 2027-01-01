@@ -15,6 +15,7 @@ from api.practice_service import PracticeDesk
 from api.research_workers import historical_binding
 from api.routes.activities import router as activities_router
 from api.backtest_workflow import router as backtest_workflow_router
+from api.stock_runs import router as stock_runs_router
 from api.routes.walk_forward import router as walk_forward_router
 from api.routes.market import router as market_router
 from api.routes.charts import router as charts_router
@@ -197,6 +198,7 @@ async def activity_conflict(_request: Request, error: Conflict):
 
 app.include_router(activities_router)
 app.include_router(backtest_workflow_router)
+app.include_router(stock_runs_router)
 app.include_router(walk_forward_router)
 app.include_router(market_router)
 app.include_router(charts_router)

@@ -4,6 +4,7 @@ import secrets
 import sqlite3
 import time
 from datetime import datetime, timezone
+from threading import Timer
 from types import SimpleNamespace
 
 import pytest
@@ -352,3 +353,25 @@ def test_paper_recovery_report_does_not_resume_execution(owner, monkeypatch):
         "api.diagnostics.paper_trading_application.recovery_state", lambda _: "Degraded"
     )
     assert services(owner)["Paper Trading"]["state"] == "Degraded"
+
+
+def test_paper_status_row_shows_the_named_setups(owner, monkeypatch):
+    monkeypatch.setattr("api.diagnostics.named_paper", lambda _: ("Operational", "2 on"))
+    row = services(owner)["Paper Trading"]
+    assert (row["state"], row["detail"]) == ("Operational", "2 on")
+
+
+def test_a_short_database_lock_is_not_reported_as_unavailable(tmp_path):
+    from api.diagnostics import probe
+
+    path = tmp_path / "busy.sqlite3"
+    writer = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    writer.execute("CREATE TABLE t (n)")
+    writer.execute("BEGIN EXCLUSIVE")
+    release = Timer(0.5, writer.commit)
+    release.start()
+    try:
+        assert probe(path, "SELECT count(*) FROM t") == (0,)
+    finally:
+        release.join()
+        writer.close()

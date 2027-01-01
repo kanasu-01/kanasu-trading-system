@@ -280,3 +280,32 @@ def test_explicit_provider_binding_must_cover_requested_range():
         )
 
     assert api.requests == []
+
+
+def test_a_bad_row_is_left_out_only_when_the_caller_collects_it():
+    good = ["2026-01-02T09:15:00+05:30", 100, 101, 99, 100, 10]
+    bad = ["2026-01-02T09:30:00+05:30", 100, 99, 98, 100, 10]
+    short = ["2026-01-02T09:45:00+05:30", 100]
+    broker, _ = broker_with_api_outcome({"data": [good, bad, short]})
+    rejected = []
+
+    candles = broker.get_historical_candles(
+        symbol="RELIANCE", timeframe="15m", start=START, end=END, rejected=rejected,
+    )
+
+    assert [c.timestamp.minute for c in candles] == [15]
+    assert [(stamp.minute, reason) for stamp, reason in rejected] == [
+        (30, "High price cannot be lower than open / close"),
+        (45, "The row could not be read."),
+    ]
+    with pytest.raises(ValueError):
+        fetch(broker)
+
+
+def test_only_a_well_formed_provider_code_is_repeated():
+    broker, _ = broker_with_api_outcome({"data": None, "errorcode": "AB1021", "message": "secret"})
+    with pytest.raises(RuntimeError, match=r"\(code AB1021\)$"):
+        fetch(broker)
+    broker, _ = broker_with_api_outcome({"data": None, "errorcode": "token abc"})
+    with pytest.raises(RuntimeError, match="AngelOne historical response$"):
+        fetch(broker)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "@/api/apiClient";
 import { gain, marketTime } from "@/lib/display";
 import type { SavedBacktestOption } from "@/types/backtest";
+import type { Heading } from "./runs";
 
 export type Summary = {
   strategy: string | null;
@@ -16,6 +17,8 @@ export type Summary = {
 export type Row = SavedBacktestOption & {
   summary: Summary | null;
   failed?: boolean;
+  /** A run of several stocks (with its members), or one of its stocks' results. */
+  group?: { name: string; run: Heading; members?: Row[] };
 };
 
 const address = "/backtest/result-rows";
@@ -87,7 +90,9 @@ export function useResultRows(paused: boolean) {
 }
 
 export const title = (row: Row) =>
-  [row.summary?.strategy, row.symbol, row.timeframe].filter(Boolean).join(" · ");
+  (row.group ? [row.group.name, row.symbol] : [row.summary?.strategy, row.symbol, row.timeframe])
+    .filter(Boolean)
+    .join(" · ");
 
 const day = (value: string, year?: boolean) =>
   new Intl.DateTimeFormat("en-GB", {
@@ -106,18 +111,30 @@ export function tested(row: Row) {
   return day(first, first.slice(0, 4) !== last.slice(0, 4)) + " to " + day(last, true);
 }
 export const runAt = (row: Row) => marketTime(row.created_at);
-export const profit = (row: Row) =>
-  row.summary?.profit == null
+export function profit(row: Row) {
+  const members = row.group?.members;
+  if (members) {
+    if (!members.length) return "No result";
+    if (!members.every((m) => m.summary || m.failed)) return "Loading…";
+    return `${members.filter((m) => (m.summary?.profit ?? 0) > 0).length} of ${members.length} in profit`;
+  }
+  return row.summary?.profit == null
     ? missing(row)
     : gain(row.summary.profit) + (row.summary.before_fees ? " before fees" : " after fees");
-export const count = (row: Row) => row.summary?.trades ?? missing(row);
+}
+export const count = (row: Row) =>
+  row.summary?.trades ?? (row.group?.members && !row.failed ? "Loading…" : missing(row));
 export const drawdown = (row: Row) =>
-  row.summary?.drawdown_pct == null
-    ? missing(row)
-    : row.summary.drawdown_pct.toFixed(2) + "%";
+  row.group?.members
+    ? "Per stock"
+    : row.summary?.drawdown_pct == null
+      ? missing(row)
+      : row.summary.drawdown_pct.toFixed(2) + "%";
 
 export function matches(row: Row, query: string) {
-  const text = [title(row), tested(row), runAt(row), row.evidence_id].join(" ").toLowerCase();
+  // A run is also found by the name of any of its stocks.
+  const stocks = row.group?.members?.map((m) => m.symbol) ?? [];
+  const text = [title(row), tested(row), runAt(row), row.evidence_id, ...stocks].join(" ").toLowerCase();
   return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 }
 

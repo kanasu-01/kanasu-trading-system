@@ -8,9 +8,11 @@ import { logs } from "@/diagnostics/system";
 import type { BacktestRunResponse } from "@/types/backtest";
 import { SetupForm } from "./SetupForm";
 import { PastResults } from "./PastResults";
+import { StockRuns } from "./StockRuns";
 import { ResultPicker } from "./ResultPicker";
 import { ResultSection } from "./ResultSections";
 import { tested, title, useResultRows } from "./results";
+import { runKey, runOf, useRunEntries } from "./runs";
 import { useSavedView } from "./useSavedView";
 import { SectionButton } from "./SectionButton";
 import { isSection, sections, showsResult, type Section } from "./sections";
@@ -25,30 +27,44 @@ export function BacktestScreen() {
   // Figures wait while a result is opening, so the two checks do not compete.
   const [opening, setOpening] = useState(false);
   const { rows, error, reload } = useResultRows(opening);
-  // The result shown by default stays put when a newer one arrives.
+  // A run of several stocks is one entry in the lists.
+  const grouped = useRunEntries(rows, false);
+  const { entries, member } = grouped;
+  // The result or run shown by default stays put when a newer one arrives.
   const [anchor, setAnchor] = useState<{ pinned: string; seen: string }>();
-  if (rows && !anchor) {
-    const newest = rows[0]?.evidence_id ?? "";
-    setAnchor({ pinned: newest, seen: newest });
+  const finished = entries.find((e) => !e.group?.run.waiting)?.evidence_id;
+  if (grouped.ready && !anchor) {
+    setAnchor({ pinned: entries[0]?.evidence_id ?? "", seen: finished ?? "" });
   }
-  const selected = evidence ?? (anchor?.pinned || rows?.[0]?.evidence_id) ?? "";
+  const pinned = anchor?.pinned || entries[0]?.evidence_id || "";
+  const selected = evidence ?? (runOf(pinned) ? "" : pinned);
   const asked = params.get("section");
+  // With nothing asked for, a latest run opens on its table of all stocks.
+  const run = params.get("run") ?? (!asked && !evidence ? runOf(anchor?.pinned ?? "") : "");
   const section: Section | undefined = isSection(asked)
     ? asked
     : evidence
       ? "overview"
-      : anchor
-        ? anchor.pinned
-          ? "overview"
-          : "start"
-        : error
-          ? "start"
-          : undefined;
-  const newest = rows?.[0]?.evidence_id;
-  if (anchor && newest && newest === evidence && newest !== anchor.seen) {
-    setAnchor({ ...anchor, seen: newest });
+      : run
+        ? "past"
+        : anchor
+          ? anchor.pinned
+            ? "overview"
+            : "start"
+          : error
+            ? "start"
+            : undefined;
+  const parent = member.get(selected)?.group?.run;
+  const tableOpen = !!run && (section === "past" || section === "progress");
+  // The box names the run while its table, or no particular stock of it, is chosen.
+  const boxed = tableOpen ? runKey(run) : !evidence ? (parent ? runKey(parent.id) : selected || pinned) : selected;
+  const onScreen = tableOpen ? runKey(run) : selected;
+  if (anchor && finished && finished === onScreen && finished !== anchor.seen) {
+    setAnchor({ ...anchor, seen: finished });
   }
-  const fresh = !!anchor && !!newest && newest !== anchor.seen && newest !== evidence;
+  const fresh =
+    !!anchor && !!finished && finished !== anchor.seen && finished !== onScreen &&
+    !(parent && finished === runKey(parent.id));
   const [submitted, report] = useState("");
   const [view, changeView] = useSavedView();
   const [loaded, load] = useState<Loaded>();
@@ -74,14 +90,17 @@ export function BacktestScreen() {
     };
   }, [needed, have, attempt]);
 
-  function go(next: Section, id = evidence) {
-    setParams(id ? { evidence: id, section: next } : { section: next });
+  function go(next: Section, id = evidence, stocks = run) {
+    setParams({ ...(id ? { evidence: id } : {}), ...(stocks ? { run: stocks } : {}), section: next });
     document.getElementById("workspace")?.scrollTo?.(0, 0);
   }
-  const choose = (id: string) => go(showsResult(section) ? section! : "overview", id);
+  const choose = (id: string) =>
+    runOf(id) ? go("past", "", runOf(id)) : go(showsResult(section) ? section! : "overview", id);
+  // The section buttons open the lists; an entry in a list opens its table.
+  const jump = (next: Section) => go(next, evidence, next === "past" || next === "progress" ? "" : run);
   function acknowledge(open: boolean) {
-    setAnchor({ pinned: anchor!.pinned, seen: newest! });
-    if (open) choose(newest!);
+    setAnchor({ pinned: anchor!.pinned, seen: finished! });
+    if (open) choose(finished!);
   }
 
   const row = rows?.find((r) => r.evidence_id === selected);
@@ -98,17 +117,18 @@ export function BacktestScreen() {
           <>
             <span className="page-name">Backtest</span>
             <ResultPicker
-              rows={rows}
-              selected={selected}
+              rows={rows && entries}
+              selected={boxed}
+              stock={member.get(selected)}
               choose={choose}
               all={(query) => {
                 changeView((current) => ({ ...current, query: query || current.query, page: 0 }));
-                go("past");
+                go("past", evidence, "");
               }}
             />
           </>
         ),
-        end: <SectionButton current={section} choose={go} items={sections} />,
+        end: <SectionButton current={section} choose={jump} items={sections} />,
       }}
     >
       <main className="backtest-screen">
@@ -123,29 +143,57 @@ export function BacktestScreen() {
         <div className="market" hidden={section !== "start"}>
           <p>Choose a saved setup and dates. All orders are simulated.</p>
           <SetupForm
-            started={(activity) => {
+            started={(activity, stocks) => {
               report(activity);
-              go("progress");
+              grouped.reload();
+              go("progress", evidence, stocks ?? "");
             }}
           />
         </div>
 
         <div className="market" hidden={section !== "progress"}>
           {submitted && <p role="status">Backtest accepted. Follow the activity below.</p>}
-          <ResearchActivities submitted={submitted} open={choose} />
+          {section === "progress" && run && (
+            <StockRuns selected={run} back={() => go("progress", evidence, "")} backLabel="All runs" open={choose} />
+          )}
+          <ResearchActivities
+            submitted={submitted}
+            open={choose}
+            runs={grouped.runs}
+            only={section === "progress" ? run : ""}
+            openRun={(next) => go("progress", evidence, next)}
+            changed={grouped.reload}
+          />
         </div>
 
         {section === "past" && (
           <div className="market">
-            <PastResults rows={rows ?? []} selected={selected} view={view} change={changeView} open={choose} />
+            {run ? (
+              <StockRuns selected={run} back={() => go("past", evidence, "")} backLabel="All past results" open={choose} />
+            ) : (
+              <PastResults rows={entries} selected={boxed} view={view} change={changeView} open={choose} />
+            )}
           </div>
         )}
 
         {showsResult(section) && (
           <>
-            {!selected && (
+            {!selected && runOf(pinned) && (
+              <p>
+                Choose a stock in the table to see its result.{" "}
+                <button onClick={() => go("past", "", runOf(pinned))}>Open all stocks</button>
+              </p>
+            )}
+            {!selected && !runOf(pinned) && (
               <p>
                 No result yet. <button onClick={() => go("start")}>Start Backtest</button>
+              </p>
+            )}
+            {parent && (
+              <p>
+                <button className="past-back" onClick={() => go("past", evidence, parent.id)}>
+                  ‹ All stocks of {parent.name}
+                </button>
               </p>
             )}
             {selected && !shown && <p role="status">Opening saved Backtest…</p>}
@@ -165,7 +213,7 @@ export function BacktestScreen() {
             {result && (
               <>
                 <p className="result-line">
-                  {row ? title(row) + " · " + tested(row) : result.symbol + " · " + result.timeframe} · Simulated ·{" "}
+                  {row ? title(member.get(selected) ?? row) + " · " + tested(row) : result.symbol + " · " + result.timeframe} · Simulated ·{" "}
                   {result.standalone ? "Profit before fees" : "Profit after recorded charges"}
                 </p>
                 {!!gaps && section !== "data" && <p role="alert">Incomplete candle coverage. See Data &amp; Assumptions.</p>}

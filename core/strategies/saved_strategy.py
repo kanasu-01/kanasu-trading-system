@@ -68,6 +68,8 @@ class SavedStrategy(BaseStrategy):
         # Set only for standalone named Backtests: before fees, with approved assumptions.
         self.defer_fill_terms = market.get("defer_fill_terms", False)
         self.gaps = [spans(g) for g in market.get("gaps", ())]
+        # A recently listed stock starts with less than the usual preparation.
+        self.short_history = bool(market.get("short_history"))
         self.skips = self.gaps + [spans(g) for g in market.get("no_trades", ())]
         self.coverage = None
         self.assumed_terms = []
@@ -640,8 +642,9 @@ class SavedStrategy(BaseStrategy):
         evaluation = Evaluation(rows, self.context)
         entry = evaluation.read(side.entry)
         exit_rule = evaluation.read(side.exit)
-        required = self.decision_bars() if self.gaps else 0
-        rebuilding = bool(self.gaps) and len(rows) <= required
+        cautious = bool(self.gaps) or self.short_history
+        required = self.decision_bars() if cautious else 0
+        rebuilding = cautious and len(rows) <= required
         entry_result = None if rebuilding else entry.result
         exit_result = None if rebuilding else exit_rule.result
         self.debug = {

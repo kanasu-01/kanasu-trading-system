@@ -19,6 +19,18 @@ def day_slots(sessions, resolution, day):
     return list(slots(spans, resolution))
 
 
+class DayIndex:
+    """A list of trading sessions grouped by day. A setup keeps months of sessions, and
+    reading them all for every price is too slow once many stocks are watched."""
+
+    def __init__(self, sessions):
+        self.source = sessions
+        self.of = {}
+        for session in sessions:
+            self.of.setdefault(session.start.astimezone(IST).date(), []).append(session)
+        self.days = sorted(self.of)
+
+
 class CandleBuilder:
     """One stock and candle size.
 

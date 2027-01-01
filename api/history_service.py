@@ -9,6 +9,7 @@ from threading import Lock, Thread
 from core.app.session_manager import provider
 from core.backup.config import BackupError
 from core.backup.service import Backups
+from core.broker.angelone import AngelOneBroker
 from core.broker.broker_factory import create_angelone_broker
 from core.logging.events import emit
 from core.market_data.archive import (
@@ -40,7 +41,29 @@ def connected():
     return provider.status()["authentication"] == "Authenticated"
 
 
-def fetch(item, binding, interval, period, exchange, *, delay=0):
+def block_days(interval):
+    """The most days of candles the connected broker allows in one request."""
+    return AngelOneBroker.HISTORICAL_LIMITS[interval]
+
+
+def usable_reply(candles, period, rejected):
+    """One reply's candles in order, leaving out only those that cannot be trusted."""
+    found, disputed = {}, set()
+    for candle in candles:
+        stamp = candle.timestamp
+        if stamp.utcoffset() is None:
+            rejected.append((None, "The candle time had no time zone."))
+        elif not period.start <= stamp < period.end:
+            continue
+        elif found.setdefault(stamp, candle) != candle:
+            disputed.add(stamp)
+    rejected.extend((stamp, "Two different candles arrived for one time.") for stamp in disputed)
+    return tuple(found[stamp] for stamp in sorted(found) if stamp not in disputed)
+
+
+def fetch(item, binding, interval, period, exchange, *, delay=0, rejected=None):
+    """Request one period. With `rejected`, the period is one broker block and a bad
+    candle is left out and listed there instead of failing the whole request."""
     broker = create_angelone_broker(paper_mode=True, enable_historical_api=True)
     adapter = BindingAwareHistoricalFeedProvider(
         HistoricalFeed(broker, request_delay_sec=delay)
@@ -56,11 +79,20 @@ def fetch(item, binding, interval, period, exchange, *, delay=0):
         effective_to=binding.end,
     )
     with _historical_fetch:
-        return adapter.fetch(
-            DatasetContext(item.symbol, interval, "Asia/Kolkata"),
-            TimeRange(period.start, period.end),
-            provider_binding=bound,
-        ).candles
+        if rejected is None:
+            return adapter.fetch(
+                DatasetContext(item.symbol, interval, "Asia/Kolkata"),
+                TimeRange(period.start, period.end),
+                provider_binding=bound,
+            ).candles
+        try:
+            candles = broker.get_historical_candles(
+                symbol=item.symbol, timeframe=interval, start=period.start, end=period.end,
+                provider_binding=bound, rejected=rejected,
+            )
+        finally:
+            time.sleep(delay)
+    return usable_reply(candles, period, rejected)
 
 
 def backup():

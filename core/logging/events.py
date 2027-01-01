@@ -34,7 +34,10 @@ MESSAGES = {
     "history_error": "Historical storage check failed",
     "history_missing": "Required historical coverage is unavailable",
     "history_failed": "Historical retrieval failed",
+    "block_failed": "A historical download block failed. The other blocks continue.",
+    "block_stopped": "Historical download stopped after three failed blocks in a row.",
     "broker_auth": "Provider authentication failed",
+    "broker_refused": "A broker request was refused or failed",
     "market_gap": "Market data interrupted. Reconciliation required.",
     "protection_only": "Reconciliation failed. Entry restrictions remain in force.",
     "paper_failed": "Paper Trading stopped with a runtime failure",
@@ -74,6 +77,22 @@ REJECTIONS = (
 )
 for n, reason in enumerate(REJECTIONS):
     MESSAGES[f"rejected_{n}"] = "Trade rejected · " + reason
+# Why one downloaded candle was left out, by event code.
+CANDLE_FAULTS = {
+    "candle_high": "High price cannot be lower than open / close",
+    "candle_low": "Low cannot be higher than open / close.",
+    "candle_range": "High and low must include open and close.",
+    "candle_volume": "Volume cannot be negative.",
+    "candle_finite": "OHLCV values must be finite.",
+    "candle_time": "The candle time had no time zone.",
+    "candle_twice": "Two different candles arrived for one time.",
+    "candle_forming": "Still forming or awaiting publication.",
+    "candle_values": "The values are not valid.",
+    "candle_row": "The row could not be read.",
+}
+MESSAGES.update({
+    code: "Downloaded candle left out · " + text for code, text in CANDLE_FAULTS.items()
+})
 
 context = ContextVar("diagnostics", default=MappingProxyType({}))
 _current = None
